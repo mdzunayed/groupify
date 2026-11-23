@@ -54,10 +54,10 @@ export default function Rides() {
       <Button label="Back to home" onPress={() => router.replace("/home")} />
     </StateScreen>;
   }
-  return <RideWorkspace key={`${userId}:${sessionId}`} getToken={getToken} />;
+  return <RideWorkspace key={`${userId}:${sessionId}`} identityKey={userId} getToken={getToken} />;
 }
 
-function RideWorkspace({ getToken }: { getToken: () => Promise<string | null> }) {
+function RideWorkspace({ identityKey, getToken }: { identityKey: string; getToken: () => Promise<string | null> }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const [opened, setOpened] = useState(false);
@@ -377,7 +377,7 @@ function RideWorkspace({ getToken }: { getToken: () => Promise<string | null> })
         {selected.state === "active" ? <>
           <Button label={selected.joined ? "Leave ride" : "Join ride"} disabled={unavailable || commandReload} loading={busy === "command"} onPress={() => command(selected.joined ? "leave" : "join")} />
           {selected.joined && Platform.OS === "android" && Constants.appOwnership !== "expo" ?
-            (busy !== "command" ? <ForegroundRideSharing key={`${community?.id}:${selected.id}`} api={api} communityId={community!.id} rideId={selected.id} /> : null) :
+            (busy !== "command" ? <ForegroundRideSharing key={`${community?.id}:${selected.id}`} api={api} identityKey={identityKey} communityId={community!.id} rideId={selected.id} /> : null) :
             <StateNotice title="Location sharing" message={selected.joined
               ? "Foreground location sharing needs an Android development build. You can still check recent rider points below; background tracking is being developed."
               : "Join this ride to become eligible for a separate location-sharing choice. Joining alone does not collect or share your position."} />}
