@@ -7,7 +7,7 @@ import { openLocationQueue } from '../../src/lib/location-queue';
 import { RidesApiError, type createRidesApi, type RideLocationSample } from '../../src/lib/rides-api';
 
 jest.mock('expo-crypto', () => ({ randomUUID: () => '00000000-0000-4000-8000-000000000009' }));
-jest.mock('expo-location', () => ({ Accuracy: { High: 4 }, requestForegroundPermissionsAsync: jest.fn(), watchPositionAsync: jest.fn() }));
+jest.mock('expo-location', () => ({ Accuracy: { High: 4, Balanced: 3 }, requestForegroundPermissionsAsync: jest.fn(), watchPositionAsync: jest.fn() }));
 jest.mock('../../src/lib/location-queue', () => ({ openLocationQueue: jest.fn() }));
 
 const communityId = '00000000-0000-4000-8000-000000000001';
@@ -146,4 +146,31 @@ it('pauses collection, retains an encrypted pending point, and retries after a n
   await waitFor(() => expect(setLocationConsent).toHaveBeenCalledWith(communityId, rideId, false));
   expect(pending).toHaveLength(0);
   expect(screen.getByText(/server confirmed consent was revoked/i)).toBeVisible();
+});
+
+it('slows native foreground updates after repeated stationary readings and restores moving settings', async () => {
+  const callbacks: Array<(value: Location.LocationObject) => void> = [];
+  const removals: Array<jest.Mock> = [];
+  permission.mockResolvedValue({ status: 'granted' } as Awaited<ReturnType<typeof permission>>);
+  watch.mockImplementation(async (_options, callback) => {
+    callbacks.push(callback);
+    const remove = jest.fn(); removals.push(remove);
+    return { remove };
+  });
+  const view = await render(<ForegroundRideSharing api={api} identityKey={identityKey} communityId={communityId} rideId={rideId} />);
+  await user.press(screen.getByRole('button', { name: 'Start foreground location sharing' }));
+  await waitFor(() => expect(watch).toHaveBeenCalledTimes(1));
+  expect(watch.mock.calls[0][0]).toEqual({ accuracy: Location.Accuracy.High, timeInterval: 10000, distanceInterval: 10 });
+  for (let i = 1; i <= 3; i++) {
+    await act(async () => callbacks[0]({ timestamp: Date.now(), coords: { latitude: 23.8, longitude: 90.4, accuracy: 10, speed: 0.1 } } as Location.LocationObject));
+    await waitFor(() => expect(queue.remove).toHaveBeenCalledTimes(i));
+  }
+  await waitFor(() => expect(watch).toHaveBeenCalledTimes(2));
+  expect(removals[0]).toHaveBeenCalledTimes(1);
+  expect(watch.mock.calls[1][0]).toEqual({ accuracy: Location.Accuracy.Balanced, timeInterval: 60000, distanceInterval: 0 });
+  await act(async () => callbacks[1]({ timestamp: Date.now(), coords: { latitude: 23.8, longitude: 90.4, accuracy: 120, speed: 3.2 } } as Location.LocationObject));
+  await waitFor(() => expect(watch).toHaveBeenCalledTimes(3));
+  expect(removals[1]).toHaveBeenCalledTimes(1);
+  expect(watch.mock.calls[2][0]).toEqual({ accuracy: Location.Accuracy.High, timeInterval: 10000, distanceInterval: 10 });
+  await view.unmount();
 });

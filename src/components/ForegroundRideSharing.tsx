@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { AppState, Platform, View } from "react-native";
 import type { LocationObject, LocationSubscription } from "expo-location";
 
+import { initialLocationState, nextLocationState, shouldProbeMoving, type LocationMode } from "../lib/adaptive-location-policy";
 import { openLocationQueue } from "../lib/location-queue";
 import type { LocationQueue } from "../lib/location-queue-types";
 import { createRidesApi, RidesApiError, type RideLocationSample } from "../lib/rides-api";
@@ -13,6 +14,11 @@ import { StateNotice } from "./StateNotice";
 type Client = ReturnType<typeof createRidesApi>;
 type Phase = "idle" | "requesting" | "waiting" | "captured" | "uploaded" | "queued" | "stopping" | "stopped" | "denied" | "error";
 const maxOfflinePauseMs = 5 * 60 * 1000;
+function watchOptions(mode: LocationMode) {
+  return mode === "moving"
+    ? { accuracy: Location.Accuracy.High, timeInterval: 10000, distanceInterval: 10 }
+    : { accuracy: Location.Accuracy.Balanced, timeInterval: 60000, distanceInterval: 0 };
+}
 
 export function ForegroundRideSharing({ api, identityKey, communityId, rideId }: { api: Client; identityKey: string; communityId: string; rideId: string }) {
   const currentApi = useRef(api);
@@ -29,6 +35,8 @@ export function ForegroundRideSharing({ api, identityKey, communityId, rideId }:
   const grantAttempted = useRef(false);
   const flushing = useRef(false);
   const queuedSince = useRef<number | null>(null);
+  const adaptive = useRef(initialLocationState());
+  const switching = useRef(false);
   const epoch = useRef(0);
   const mounted = useRef(true);
   useEffect(() => { currentApi.current = api; }, [api]);
@@ -65,8 +73,14 @@ export function ForegroundRideSharing({ api, identityKey, communityId, rideId }:
     mounted.current = true;
     const listener = AppState.addEventListener("change", (state) => { if (state !== "active") void stop(true); });
     const retry = setInterval(() => {
-      if (queuedSince.current === null || !queue.current || AppState.currentState !== "active") return;
-      if (Date.now() - queuedSince.current > maxOfflinePauseMs) {
+      if (AppState.currentState !== "active") return;
+      const now = Date.now();
+      if (!switching.current && subscription.current && shouldProbeMoving(adaptive.current, now)) {
+        adaptive.current = { ...initialLocationState(), lastChangeAt: now };
+        void switchMode("moving", epoch.current);
+      }
+      if (queuedSince.current === null || !queue.current) return;
+      if (now - queuedSince.current > maxOfflinePauseMs) {
         void stop(true).then((clean) => { if (clean && mounted.current) { setPhase("error"); setMessage("Offline retry time expired. Collection stopped and pending points were discarded."); } });
       } else void flush(epoch.current);
     }, 15000);
@@ -131,11 +145,36 @@ export function ForegroundRideSharing({ api, identityKey, communityId, rideId }:
     if (mounted.current) { setPhase("captured"); setMessage(null); }
     try {
       const count = await pending;
-      if (run === epoch.current && mounted.current) { setQueuedCount(count); void flush(run); }
+      if (run === epoch.current && mounted.current) {
+        setQueuedCount(count);
+        if (!switching.current) {
+          const next = nextLocationState(adaptive.current, position.coords.speed, accuracy, Date.now());
+          const changed = next.mode !== adaptive.current.mode;
+          adaptive.current = next;
+          if (changed) void switchMode(next.mode, run);
+        }
+        void flush(run);
+      }
     } catch {
       if (run === epoch.current) { const clean = await stop(true); if (mounted.current) { setPhase("error");
         setMessage(clean ? "Encrypted location storage failed. Collection stopped." : "Encrypted location storage and cleanup failed. Retry cleanup."); } }
     } finally { if (pendingAdd.current === pending) pendingAdd.current = null; }
+  }
+
+  async function switchMode(mode: LocationMode, run: number) {
+    if (switching.current || run !== epoch.current || !subscription.current) return;
+    switching.current = true;
+    subscription.current.remove(); subscription.current = null;
+    try {
+      const watching = await Location.watchPositionAsync(watchOptions(mode),
+        (position) => { void onPosition(position, run); }, () => { if (run === epoch.current) void stop(true); });
+      if (run !== epoch.current || AppState.currentState !== "active") {
+        watching.remove(); if (run === epoch.current) await stop(false);
+      } else subscription.current = watching;
+    } catch {
+      if (run === epoch.current) { const clean = await stop(true); if (mounted.current) { setPhase("error");
+        setMessage(clean ? "GPS update settings failed. Collection stopped." : "GPS settings failed and cleanup could not be confirmed. Retry cleanup."); } }
+    } finally { switching.current = false; }
   }
 
   async function start() {
@@ -163,7 +202,8 @@ export function ForegroundRideSharing({ api, identityKey, communityId, rideId }:
       grant.current = null;
       if (run !== epoch.current) return;
       if (AppState.currentState !== "active") { await stop(false); return; }
-      const watching = await Location.watchPositionAsync({ accuracy: Location.Accuracy.High, timeInterval: 10000, distanceInterval: 10 },
+      adaptive.current = initialLocationState();
+      const watching = await Location.watchPositionAsync(watchOptions(adaptive.current.mode),
         (position) => { void onPosition(position, run); }, () => { if (run === epoch.current) void stop(true); });
       if (run !== epoch.current || AppState.currentState !== "active") {
         watching.remove(); if (run === epoch.current) await stop(false);
