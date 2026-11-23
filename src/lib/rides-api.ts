@@ -9,6 +9,9 @@ export type RoutePlan = Readonly<{ id: string; communityId: string; revision: nu
 export type RideIntent = { mode: "immediate" } | { mode: "scheduled"; scheduledFor: string };
 export type RouteInput = { expectedRevision: number; destination: RidePoint | null; breakpoints: readonly RidePoint[] };
 export type RideEvent = Readonly<{ sequence: string; rideId: string; kind: "created" | "started" | "ended"; occurredAt: string }>;
+export type RideLocationConsent = Readonly<{ rideId: string; communityId: string; consented: boolean }>;
+export type RideLocationSample = Readonly<{ sampleId: string; capturedAt: string; latitude: number; longitude: number; accuracyM: number }>;
+export type RideLocationReceipt = Readonly<{ sampleId: string; receivedAt: string }>;
 type Options = { baseUrl: string | undefined; getToken: () => Promise<string | null>; fetcher?: ProfileTransport };
 type Response = Awaited<ReturnType<ProfileTransport>>;
 export class RidesApiError extends Error {
@@ -92,6 +95,27 @@ export function createRidesApi(options: Options) {
 
   return Object.freeze({
     bootstrap: accounts.bootstrap,
+    async locationConsent(communityId: string, id: string, signal?: AbortSignal): Promise<RideLocationConsent> {
+      const value = await request(path(communityId, id) + "/location-consent", "GET", undefined, undefined, signal);
+      if (!exact(value, "communityId,consented,rideId") || value.communityId !== communityId || value.rideId !== id ||
+          typeof value.consented !== "boolean") fail("protocol");
+      return Object.freeze({ communityId, rideId: id, consented: value.consented });
+    },
+    async setLocationConsent(communityId: string, id: string, consented: boolean, signal?: AbortSignal): Promise<RideLocationConsent> {
+      if (typeof consented !== "boolean") fail("invalid");
+      const value = await request(path(communityId, id) + "/location-consent", "PUT", { consented }, undefined, signal);
+      if (!exact(value, "communityId,consented,rideId") || value.communityId !== communityId || value.rideId !== id ||
+          value.consented !== consented) fail("protocol");
+      return Object.freeze({ communityId, rideId: id, consented });
+    },
+    async uploadLocationSample(communityId: string, id: string, sample: RideLocationSample, signal?: AbortSignal): Promise<RideLocationReceipt> {
+      if (!uuid(sample.sampleId) || !instant(sample.capturedAt) || !Number.isFinite(sample.latitude) || Math.abs(sample.latitude) > 90 ||
+          !Number.isFinite(sample.longitude) || Math.abs(sample.longitude) > 180 || !Number.isFinite(sample.accuracyM) ||
+          sample.accuracyM < 0 || sample.accuracyM > 10000) fail("invalid");
+      const value = await request(path(communityId, id) + "/location-samples", "POST", sample, undefined, signal);
+      if (!exact(value, "receivedAt,sampleId") || value.sampleId !== sample.sampleId || !instant(value.receivedAt)) fail("protocol");
+      return Object.freeze({ sampleId: sample.sampleId, receivedAt: value.receivedAt });
+    },
     async events(communityId: string, after?: string, signal?: AbortSignal) {
       if (after !== undefined && !eventCursor(after)) return fail("invalid");
       const value = await request(`/v1/communities/${identifier(communityId)}/ride-events${after === undefined ? "" : `?after=${after}`}`,
