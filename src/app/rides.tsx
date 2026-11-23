@@ -1,13 +1,15 @@
 import { useAuth } from "@clerk/expo";
+import Constants from "expo-constants";
 import { fetch as expoFetch } from "expo/fetch";
 import { randomUUID } from "expo-crypto";
 import { useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef, useState } from "react";
-import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { AppState, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Button } from "../components/Button";
+import { RideMap } from "../components/RideMap";
 import { StateNotice } from "../components/StateNotice";
 import { StateScreen } from "../components/StateScreen";
 import { TextField } from "../components/TextField";
@@ -79,6 +81,7 @@ function RideWorkspace({ getToken }: { getToken: () => Promise<string | null> })
   const [eventBaseline, setEventBaseline] = useState<string | null>(null);
   const [eventUpdates, setEventUpdates] = useState<RideEvent[]>([]);
   const [eventWarning, setEventWarning] = useState(false);
+  const [mapPick, setMapPick] = useState<"destination" | "breakpoint" | null>(null);
   const [busy, setBusy] = useState<Operation | null>(null);
   const [blocked, setBlocked] = useState(false);
   const pending = useRef(false);
@@ -154,7 +157,7 @@ function RideWorkspace({ getToken }: { getToken: () => Promise<string | null> })
       if (kind === "authentication" || kind === "forbidden") {
         setCommunities([]); setCommunity(null); setRides([]); setSelected(null); setPlan(null);
         setDraft({ destination: null, breakpoints: [] }); setCreation(null); setCommunityCreation(null); setCommunityName("");
-        setEventBaseline(null); setEventUpdates([]); setOpened(false); setBlocked(true);
+        setEventBaseline(null); setEventUpdates([]); setMapPick(null); setOpened(false); setBlocked(true);
         setNotice({ title: "Rides unavailable", message: "Your account cannot access these rides. Return home and check your sign-in status.", error: true });
       } else if (operation === "route" && kind !== "invalid") {
         setRouteReload(true);
@@ -182,7 +185,7 @@ function RideWorkspace({ getToken }: { getToken: () => Promise<string | null> })
 
   function showDetail(value: { detail: Awaited<ReturnType<NonNullable<typeof api>["get"]>>; route: RoutePlan }) {
     setSelected(value.detail.ride); setRole(value.detail.role); setPlan(value.route); setDraft(editPlan(value.route));
-    setRouteReload(false); setCommandReload(false); setEndConfirmation(false);
+    setRouteReload(false); setCommandReload(false); setEndConfirmation(false); setMapPick(null);
   }
   function open() {
     void run("open", async (client, signal) => { await client.bootstrap(signal); return client.communities(undefined, signal); }, (page) => {
@@ -192,7 +195,7 @@ function RideWorkspace({ getToken }: { getToken: () => Promise<string | null> })
   function openCommunity(value: Community, more = false) {
     void run("list", async (client, signal) => ({ baseline: more ? null : await client.events(value.id, undefined, signal),
       page: await client.list(value.id, more ? rideCursor ?? undefined : undefined, signal) }), ({ baseline, page }) => {
-      setCommunity(value); setRole(page.role); setSelected(null); setPlan(null); setRouteReload(false);
+      setCommunity(value); setRole(page.role); setSelected(null); setPlan(null); setRouteReload(false); setMapPick(null);
       if (baseline) { setEventBaseline(baseline.nextCursor); setEventUpdates([]); setEventWarning(false); }
       if (page.role === "Member" && creation) {
         setCreation(null);
@@ -262,6 +265,14 @@ function RideWorkspace({ getToken }: { getToken: () => Promise<string | null> })
     void run("route", (client, signal) => client.saveRoute(community.id, selected.id, input, signal), (saved) => {
       setPlan(saved); setDraft(editPlan(saved)); setNotice({ title: "Route saved", message: "The destination and breakpoint order have been saved." });
     });
+  }
+  function pickPoint(point: RidePoint) {
+    if (!mapPick || !editableRoute) return;
+    const selectedPoint = { latitude: String(point.latitude), longitude: String(point.longitude) };
+    setDraft((current) => mapPick === "destination" ? { ...current, destination: selectedPoint }
+      : { ...current, breakpoints: [...current.breakpoints, selectedPoint] });
+    setMapPick(null);
+    setNotice({ title: "Waypoint selected", message: "Save the route to keep the selected point and update the map preview." });
   }
   function editPoint(index: number | null, field: keyof PointDraft, value: string) {
     setDraft((current) => index === null
@@ -341,6 +352,14 @@ function RideWorkspace({ getToken }: { getToken: () => Promise<string | null> })
         <Text style={styles.body}>{rideLabel(selected)}</Text>
         <Text style={styles.subheading}>{selected.state === "draft" ? "Draft" : selected.state === "active" ? "Active" : "Completed"}{selected.joined ? " · Joined" : ""}</Text>
         <Text accessibilityRole="header" style={styles.subheading}>Route</Text>
+        <RideMap plan={plan} onPick={mapPick ? pickPoint : undefined} />
+        {editableRoute && Platform.OS === "android" && Constants.appOwnership !== "expo" ? <>
+          <Text style={styles.body}>The map shows saved waypoints. Select a point on the map, then save the route to keep it.</Text>
+          <Button label={mapPick === "destination" ? "Cancel map selection" : "Choose destination on map"} variant="text"
+            disabled={unavailable} onPress={() => setMapPick((current) => current === "destination" ? null : "destination")} />
+          <Button label={mapPick === "breakpoint" ? "Cancel breakpoint selection" : "Add breakpoint from map"} variant="text"
+            disabled={unavailable} onPress={() => setMapPick((current) => current === "breakpoint" ? null : "breakpoint")} />
+        </> : null}
         {editableRoute ? <>
           {draft.destination ? pointFields(draft.destination, null) : <Button label="Add destination" variant="text" disabled={unavailable} onPress={() => setDraft((current) => ({ ...current, destination: blankPoint() }))} />}
           {draft.breakpoints.map((point, index) => pointFields(point, index))}

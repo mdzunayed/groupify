@@ -33,6 +33,8 @@ The current app requires `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` at runtime. Copy th
 
 The optional development rider-details screen also needs a trusted HTTPS `EXPO_PUBLIC_GROUPIFY_API_URL` and a separately configured development backend. Opening that screen makes no request until the rider chooses **Open rider details**. See [the profile client guide](docs/05-development/profile-client.md) for setup, partial text-profile behavior and validation limits.
 
+The signed-in Rides screen supports the development community and ride workflows described in [the ride contract](docs/03-api/development-rides.md). The [Phase 8 map preview](docs/05-development/map-route-foundation.md) displays saved waypoints on an Android development build. It uses a bundled coordinate background by default. A licensed public HTTPS map style can be configured through `EXPO_PUBLIC_GROUPIFY_MAP_STYLE_URL` after provider review; no provider key or tile source is bundled.
+
 ## Verify the project
 
 ```bash

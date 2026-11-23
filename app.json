@@ -11,6 +11,10 @@
       "icon": "./assets/brand/groupify-app-icon.png"
     },
     "android": {
+      "blockedPermissions": [
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#FFFFFF",
         "foregroundImage": "./assets/brand/groupify-adaptive-foreground.png",
@@ -35,7 +39,8 @@
       "@clerk/expo",
       "expo-secure-store",
       "expo-status-bar",
-      "expo-web-browser"
+      "expo-web-browser",
+      "@maplibre/maplibre-react-native"
     ],
     "experiments": {
       "typedRoutes": true,
