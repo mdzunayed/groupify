@@ -2,8 +2,8 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Groupify development HTTP API",
-    "version": "0.9.0",
-    "description": "Implemented health, protected development account/bootstrap, self-profile text, own-community discovery, community creation, scoped ride workflows and lifecycle event reconciliation. Development identity is disabled by default and unavailable in production. Current community members may view and explicitly join/leave active rides; Leaders and Co-leaders manage creation, routes and lifecycle. Map/routing, location tracking, chat/PTT/SOS, production identity and native-device evidence remain unfinished; no phase acceptance is implied. A separate development location-consent endpoint records explicit rider intent; it does not request device permission or collect GPS data. A guarded development location-sample upload records one opted-in active participant sample at a time; it does not activate device GPS or expose a live map."
+    "version": "0.10.0",
+    "description": "Implemented health, protected development account/bootstrap, self-profile text, own-community discovery, community creation, scoped ride workflows and lifecycle event reconciliation. Development identity is disabled by default and unavailable in production. Current community members may view and explicitly join/leave active rides; Leaders and Co-leaders manage creation, routes and lifecycle. Map/routing, location tracking, chat/PTT/SOS, production identity and native-device evidence remain unfinished; no phase acceptance is implied. A separate development location-consent endpoint records explicit rider intent; it does not request device permission or collect GPS data. A guarded development location-sample upload records one opted-in active participant sample at a time; it does not activate device GPS or expose a live map. A ride-scoped development last-known read returns only recent points from currently consented, active participants to another current active participant; no background collection or tile provider is implied."
   },
   "security": [],
   "tags": [
@@ -1297,6 +1297,77 @@
           }
         }
       }
+    },
+    "/v1/communities/{communityId}/rides/{rideId}/locations": {
+      "get": {
+        "operationId": "listDevelopmentRideLastKnownLocations",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "List recent last-known positions for current active participants",
+        "description": "The caller must currently participate in the active ride. Only current active accounts with current community membership, current ride participation and an unrevoked consent qualify. Their latest sample must be from the current grant and join and no more than 15 minutes old. No position is returned after leave, end, membership removal, deactivation or consent revocation. Pages cover at most 50 eligible participants and may be empty while a non-null nextCursor remains. No display names or historical paths are exposed.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Page after this eligible participant account ID; pages contain up to 50 eligible participants, some of whom may have no recent point."
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RideLocationPage"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2200,6 +2271,79 @@
             "format": "date-time"
           }
         }
+      },
+      "RideLiveLocation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "accountId",
+          "latitude",
+          "longitude",
+          "accuracyM",
+          "capturedAt",
+          "receivedAt"
+        ],
+        "properties": {
+          "accountId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "latitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          },
+          "accuracyM": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "capturedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "receivedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RideLocationPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rideId",
+          "communityId",
+          "locations",
+          "nextCursor"
+        ],
+        "properties": {
+          "rideId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "communityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "locations": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "$ref": "#/components/schemas/RideLiveLocation"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          }
+        }
       }
     },
     "headers": {
@@ -2681,6 +2825,33 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/LocationSampleReceipt"
+            }
+          }
+        }
+      },
+      "RideLocationPage": {
+        "description": "Recent scoped positions only, with no-store and server request ID.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RideLocationPage"
             }
           }
         }

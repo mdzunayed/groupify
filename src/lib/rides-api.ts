@@ -12,6 +12,9 @@ export type RideEvent = Readonly<{ sequence: string; rideId: string; kind: "crea
 export type RideLocationConsent = Readonly<{ rideId: string; communityId: string; consented: boolean }>;
 export type RideLocationSample = Readonly<{ sampleId: string; capturedAt: string; latitude: number; longitude: number; accuracyM: number }>;
 export type RideLocationReceipt = Readonly<{ sampleId: string; receivedAt: string }>;
+export type RideLiveLocation = Readonly<{ accountId: string; latitude: number; longitude: number; accuracyM: number;
+  capturedAt: string; receivedAt: string }>;
+export type RideLocationPage = Readonly<{ rideId: string; communityId: string; locations: readonly RideLiveLocation[]; nextCursor: string | null }>;
 type Options = { baseUrl: string | undefined; getToken: () => Promise<string | null>; fetcher?: ProfileTransport };
 type Response = Awaited<ReturnType<ProfileTransport>>;
 export class RidesApiError extends Error {
@@ -115,6 +118,25 @@ export function createRidesApi(options: Options) {
       const value = await request(path(communityId, id) + "/location-samples", "POST", sample, undefined, signal);
       if (!exact(value, "receivedAt,sampleId") || value.sampleId !== sample.sampleId || !instant(value.receivedAt)) fail("protocol");
       return Object.freeze({ sampleId: sample.sampleId, receivedAt: value.receivedAt });
+    },
+    async locations(communityId: string, id: string, after?: string, signal?: AbortSignal): Promise<RideLocationPage> {
+      if (after !== undefined && !uuid(after)) fail("invalid");
+      const value = await request(path(communityId, id) + "/locations" + (after ? `?after=${after}` : ""), "GET", undefined, undefined, signal);
+      if (!exact(value, "communityId,locations,nextCursor,rideId") || value.communityId !== communityId || value.rideId !== id ||
+          !Array.isArray(value.locations) || value.locations.length > 50 || !(value.nextCursor === null || uuid(value.nextCursor)) ||
+          (after !== undefined && value.nextCursor !== null && value.nextCursor <= after)) fail("protocol");
+      let previous = "";
+      const locations = value.locations.map((item): RideLiveLocation => {
+        if (!exact(item, "accountId,accuracyM,capturedAt,latitude,longitude,receivedAt") || !uuid(item.accountId) ||
+            item.accountId <= previous || typeof item.latitude !== "number" || !Number.isFinite(item.latitude) || Math.abs(item.latitude) > 90 ||
+            typeof item.longitude !== "number" || !Number.isFinite(item.longitude) || Math.abs(item.longitude) > 180 ||
+            typeof item.accuracyM !== "number" || !Number.isFinite(item.accuracyM) || item.accuracyM < 0 || item.accuracyM > 10000 ||
+            !instant(item.capturedAt) || !instant(item.receivedAt)) fail("protocol");
+        previous = item.accountId;
+        return Object.freeze({ accountId: item.accountId, latitude: item.latitude, longitude: item.longitude,
+          accuracyM: item.accuracyM, capturedAt: item.capturedAt, receivedAt: item.receivedAt });
+      });
+      return Object.freeze({ rideId: id, communityId, locations: Object.freeze(locations), nextCursor: value.nextCursor });
     },
     async events(communityId: string, after?: string, signal?: AbortSignal) {
       if (after !== undefined && !eventCursor(after)) return fail("invalid");

@@ -20,6 +20,7 @@ const execute = promisify(execFile);
 const leader = 'Bearer consent-leader', member = 'Bearer consent-member';
 const scope = '/v1/communities/{communityId}/rides/{rideId}/location-consent';
 const sampleScope = '/v1/communities/{communityId}/rides/{rideId}/location-samples';
+const locationScope = '/v1/communities/{communityId}/rides/{rideId}/locations';
 let app, url, admin, actors, accounts, community;
 const previous = { NODE_ENV: process.env.NODE_ENV, GROUPIFY_DEV_WS_ENABLED: process.env.GROUPIFY_DEV_WS_ENABLED };
 
@@ -69,6 +70,7 @@ function request(path, method = 'GET', body, actor = member, headers = {}) {
 function ridePath(id) { return `/v1/communities/${community}/rides/${id}`; }
 function path(id) { return `${ridePath(id)}/location-consent`; }
 function samplePath(id) { return `${ridePath(id)}/location-samples`; }
+function locationPath(id) { return `${ridePath(id)}/locations`; }
 async function checked(response, status, route = scope, method = 'get') {
   assert.equal(response.status, status, await response.clone().text());
   const value = await assertDocumentedResponse(response, route, method);
@@ -231,4 +233,73 @@ test('retention command removes expired captured or received samples and preserv
   const result = await execute(process.execPath, ['dist/tracking/purge-location-samples.js'], { cwd: new URL('../', import.meta.url), env: process.env });
   assert.match(result.stdout, /"event":"location_samples_purged","deleted":1/);
   assert.deepEqual((await admin.query('SELECT sample_id FROM ride_location_samples WHERE ride_id = $1', [id])).rows.map((row) => row.sample_id), [second.sampleId]);
+});
+
+test('only current active participants see recent points from currently consented riders', async () => {
+  const id = await ride(); await action(id, 'start');
+  await checked(await request(locationPath(id), 'GET'), 403, locationScope);
+  await action(id, 'join', member); await action(id, 'join', leader);
+  await set(id, true); await set(id, true, leader);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  const capturedAt = new Date().toISOString();
+  await checked(await request(samplePath(id), 'POST', { sampleId: randomUUID(), capturedAt, latitude: 23.81, longitude: 90.41, accuracyM: 7 }), 200, sampleScope, 'post');
+  await checked(await request(samplePath(id), 'POST', { sampleId: randomUUID(), capturedAt, latitude: 23.82, longitude: 90.42, accuracyM: 8 }, leader), 200, sampleScope, 'post');
+  const page = await checked(await request(locationPath(id)), 200, locationScope);
+  assert.equal(page.nextCursor, null);
+  assert.deepEqual(page.locations.map((row) => row.accountId).sort(), [...accounts].sort());
+  assert.deepEqual(page.locations.map((row) => [row.latitude, row.longitude]).sort(), [[23.81, 90.41], [23.82, 90.42]]);
+  assert.ok(!JSON.stringify(page).includes('private-consent-fixture-marker'));
+  await checked(await request(locationPath(id) + '?accountId=' + accounts[0]), 400, locationScope);
+  await checked(await request(locationPath(id) + '?after=invalid'), 400, locationScope);
+  await checked(await request(`/v1/communities/${accounts[0]}/rides/${id}/locations`), 403, locationScope);
+  await action(id, 'leave', member);
+  assert.deepEqual((await checked(await request(locationPath(id),  'GET', undefined, leader), 200, locationScope)).locations.map((row) => row.accountId), [accounts[0]]);
+  await action(id, 'join', member);
+  assert.deepEqual((await checked(await request(locationPath(id), 'GET', undefined, leader), 200, locationScope)).locations.map((row) => row.accountId), [accounts[0]]);
+  await set(id, true);
+  assert.deepEqual((await checked(await request(locationPath(id), 'GET', undefined, leader), 200, locationScope)).locations.map((row) => row.accountId), [accounts[0]]);
+  await action(id, 'end');
+  await checked(await request(locationPath(id), 'GET', undefined, leader), 409, locationScope);
+});
+
+test('a revocation in progress completes before a location page can expose its point', async () => {
+  const id = await ride(); await action(id, 'start'); await action(id, 'join', member); await action(id, 'join', leader);
+  await set(id, true); await new Promise((resolve) => setTimeout(resolve, 5));
+  await checked(await request(samplePath(id), 'POST', { sampleId: randomUUID(), capturedAt: new Date().toISOString(), latitude: 1, longitude: 2, accuracyM: 3 }), 200, sampleScope, 'post');
+  await admin.query('BEGIN');
+  try {
+    await admin.query('UPDATE ride_location_consents SET revoked_at = clock_timestamp() WHERE ride_id = $1 AND account_id = $2', [id, accounts[1]]);
+    let finished = false;
+    const page = request(locationPath(id), 'GET', undefined, leader)
+      .then((response) => checked(response, 200, locationScope))
+      .then((value) => { finished = true; return value; });
+    await new Promise((resolve) => setTimeout(resolve, 35));
+    assert.equal(finished, false);
+    await admin.query('COMMIT');
+    assert.deepEqual((await page).locations, []);
+  } catch (error) { await admin.query('ROLLBACK'); throw error; }
+});
+
+test('location pages advance through eligible participants without exposing sample-free accounts', async () => {
+  const id = await ride(); await action(id, 'start'); await action(id, 'join', member);
+  const extras = [];
+  try {
+    for (let index = 0; index < 51; index++) {
+      const account = (await admin.query('INSERT INTO accounts DEFAULT VALUES RETURNING id')).rows[0].id;
+      extras.push(account);
+      await admin.query("INSERT INTO community_memberships (community_id, account_id, role) VALUES ($1, $2, 'Member')", [community, account]);
+      await admin.query('INSERT INTO ride_participants (ride_id, account_id, first_joined_at, joined_at) VALUES ($1, $2, clock_timestamp(), clock_timestamp())', [id, account]);
+      await admin.query('INSERT INTO ride_location_consents (ride_id, account_id, granted_at) VALUES ($1, $2, clock_timestamp())', [id, account]);
+    }
+    const first = await checked(await request(locationPath(id)), 200, locationScope);
+    assert.deepEqual(first.locations, []);
+    assert.ok(first.nextCursor);
+    const second = await checked(await request(locationPath(id) + '?after=' + first.nextCursor), 200, locationScope);
+    assert.deepEqual(second.locations, []); assert.equal(second.nextCursor, null);
+  } finally {
+    await admin.query('DELETE FROM ride_location_consents WHERE ride_id = $1 AND account_id = ANY($2::uuid[])', [id, extras]);
+    await admin.query('DELETE FROM ride_participants WHERE ride_id = $1 AND account_id = ANY($2::uuid[])', [id, extras]);
+    await admin.query('DELETE FROM community_memberships WHERE community_id = $1 AND account_id = ANY($2::uuid[])', [community, extras]);
+    await admin.query('DELETE FROM accounts WHERE id = ANY($1::uuid[])', [extras]);
+  }
 });

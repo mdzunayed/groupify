@@ -7,7 +7,7 @@ const sampleId = '00000000-0000-4000-8000-000000000009';
 const requestId = '00000000-0000-4000-8000-000000000003';
 const capturedAt = '2026-11-23T10:00:00.000Z';
 const receivedAt = '2026-11-23T10:00:01.000Z';
-const queued = [{ communityId, rideId, consented: true }, { sampleId, receivedAt }];
+const queued: unknown[] = [{ communityId, rideId, consented: true }, { sampleId, receivedAt }];
 const calls: { url: string; method: string; body?: string; authorization?: string }[] = [];
 const fetcher: ProfileTransport = async (url, init) => {
   calls.push({ url, method: init.method, body: init.body, authorization: init.headers.Authorization });
@@ -36,4 +36,15 @@ it('refuses a receipt for a different sample before reporting an upload', async 
   const client = createRidesApi({ baseUrl: 'https://api.example.test', getToken: async () => 'fixture-token', fetcher });
   await expect(client.uploadLocationSample(communityId, rideId,
     { sampleId, capturedAt, latitude: 23.8, longitude: 90.4, accuracyM: 5 })).rejects.toMatchObject({ kind: 'protocol' } satisfies Partial<RidesApiError>);
+});
+
+it('accepts only scoped, ordered last-known pages and never requests them implicitly', async () => {
+  const point = { accountId: sampleId, latitude: 23.81, longitude: 90.41, accuracyM: 5, capturedAt, receivedAt };
+  queued.splice(0, queued.length, { rideId, communityId, locations: [point], nextCursor: null });
+  const client = createRidesApi({ baseUrl: 'https://api.example.test', getToken: async () => 'fixture-token', fetcher });
+  expect(calls).toHaveLength(0);
+  expect((await client.locations(communityId, rideId)).locations).toEqual([point]);
+  expect(calls[0].url).toBe(`https://api.example.test/v1/communities/${communityId}/rides/${rideId}/locations`);
+  queued.push({ rideId, communityId, locations: [point, { ...point, accountId: rideId }], nextCursor: null });
+  await expect(client.locations(communityId, rideId)).rejects.toMatchObject({ kind: 'protocol' } satisfies Partial<RidesApiError>);
 });

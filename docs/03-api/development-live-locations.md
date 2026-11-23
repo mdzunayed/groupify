@@ -1,0 +1,9 @@
+# Development ride last-known locations
+
+Status: P9 visibility foundation in review. See [ADR-033](../01-architecture/architecture-decisions/ADR-033-ride-scoped-last-known-locations.md) and the [OpenAPI contract](openapi.json).
+
+`GET /v1/communities/{communityId}/rides/{rideId}/locations` requires the caller's current active account, community membership and participation in an active ride. It returns recent positions only for other or own active members who currently retain community membership, active participation and an unrevoked separate consent. Each point must be from that member's latest grant and join, and no more than 15 minutes old. The response includes `rideId`, `communityId`, `locations` and `nextCursor`, with no-store and a request ID. A location has account ID, latitude, longitude, accuracy in metres, capture time and server receipt time. It exposes no profile name or path history.
+
+Pages cover up to 50 eligible consenting participants, including those with no recent point. Therefore `locations` can be empty while `nextCursor` is non-null. Pass `?after=<nextCursor>` to continue. The app stops after 20 pages and shows an error instead of silently treating a partial set as complete. A current rider must explicitly choose **Show current rider locations**; polling stops and data clears on hide, app background or failed refresh. An acknowledged upload means the server received it; the read result means it was available to a current participant at that request, not that any particular rider saw it.
+
+The route is limited to the disabled-by-default non-production development verifier. Physical-device GPS/map and live Clerk behavior have not been validated. Without a configured licensed provider, the Android map has coordinate markers on a bundled blank style and no road imagery.

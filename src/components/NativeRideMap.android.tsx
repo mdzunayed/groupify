@@ -1,25 +1,11 @@
-import { Camera, GeoJSONSource, Layer, Map, type StyleSpecification } from "@maplibre/maplibre-react-native";
+import { Camera, GeoJSONSource, Layer, Map } from "@maplibre/maplibre-react-native";
 import type { FeatureCollection, LineString, Point } from "geojson";
 import { StyleSheet, Text, View } from "react-native";
 
 import type { RidePoint, RoutePlan } from "../lib/rides-api";
 import { colors, spacing, typography } from "../theme/tokens";
+import { configuredMapStyle } from "./map-style.android";
 
-const emptyStyle: StyleSpecification = {
-  version: 8,
-  name: "Groupify waypoint preview",
-  sources: {},
-  layers: [{ id: "background", type: "background", paint: { "background-color": "#E8F0EC" } }],
-};
-function configuredStyle(): string | StyleSpecification {
-  const raw = process.env.EXPO_PUBLIC_GROUPIFY_MAP_STYLE_URL?.trim();
-  if (!raw) return emptyStyle;
-  try {
-    const url = new URL(raw);
-    if (url.protocol === "https:" && url.hostname && !url.username && !url.password && !url.hash) return url.toString();
-  } catch { /* Unconfigured styles use the bundled coordinate preview. */ }
-  return emptyStyle;
-}
 function coordinate(point: RidePoint): [number, number] { return [point.longitude, point.latitude]; }
 function points(plan: RoutePlan): RidePoint[] { return [...plan.breakpoints, ...(plan.destination ? [plan.destination] : [])]; }
 function camera(plan: RoutePlan) {
@@ -47,7 +33,7 @@ function markers(values: RidePoint[]): FeatureCollection<Point> {
 }
 
 export function RideMap({ plan, onPick }: { plan: RoutePlan; onPick?: (point: RidePoint) => void }) {
-  const style = configuredStyle();
+  const style = configuredMapStyle();
   const view = camera(plan);
   return <View style={styles.group}>
     <View style={styles.frame} accessibilityLabel="Saved ride waypoint map">

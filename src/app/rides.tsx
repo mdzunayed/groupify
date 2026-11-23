@@ -9,6 +9,7 @@ import { AppState, Platform, Pressable, ScrollView, StyleSheet, Text, View } fro
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Button } from "../components/Button";
+import { ActiveRideLocations } from "../components/ActiveRideLocations";
 import { ForegroundRideSharing } from "../components/ForegroundRideSharing";
 import { RideMap } from "../components/RideMap";
 import { StateNotice } from "../components/StateNotice";
@@ -378,8 +379,10 @@ function RideWorkspace({ getToken }: { getToken: () => Promise<string | null> })
           {selected.joined && Platform.OS === "android" && Constants.appOwnership !== "expo" ?
             (busy !== "command" ? <ForegroundRideSharing key={`${community?.id}:${selected.id}`} api={api} communityId={community!.id} rideId={selected.id} /> : null) :
             <StateNotice title="Location sharing" message={selected.joined
-              ? "Foreground location sharing needs an Android development build. Background tracking and the shared map are still being developed."
+              ? "Foreground location sharing needs an Android development build. You can still check recent rider points below; background tracking is being developed."
               : "Join this ride to become eligible for a separate location-sharing choice. Joining alone does not collect or share your position."} />}
+          {selected.joined && busy !== "command" ? <ActiveRideLocations key={`locations:${community?.id}:${selected.id}`}
+            api={api} communityId={community!.id} rideId={selected.id} /> : null}
           {canManage ? <>
             {endConfirmation ? <>
               <StateNotice title="End this ride?" message="Ending the ride closes active participation and adds it to completed ride history." />
