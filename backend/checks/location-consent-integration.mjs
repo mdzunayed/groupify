@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, before, beforeEach, test } from 'node:test';
 import { createRequire } from 'node:module';
+import { randomUUID } from 'node:crypto';
+import { promisify } from 'node:util';
+import { execFile } from 'node:child_process';
 import { UnauthorizedException } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import pg from 'pg';
@@ -12,8 +15,11 @@ const { DevelopmentIdentityService } = require('../dist/identity/development-ide
 const { CommunityCreationService } = require('../dist/communities/community-creation.service.js');
 const { LocationConsentService } = require('../dist/tracking/location-consent.service.js');
 const migration = require('../migrations/1795402800000_ride_location_consent.cjs');
+const sampleMigration = require('../migrations/1795406400000_ride_location_samples.cjs');
+const execute = promisify(execFile);
 const leader = 'Bearer consent-leader', member = 'Bearer consent-member';
 const scope = '/v1/communities/{communityId}/rides/{rideId}/location-consent';
+const sampleScope = '/v1/communities/{communityId}/rides/{rideId}/location-samples';
 let app, url, admin, actors, accounts, community;
 const previous = { NODE_ENV: process.env.NODE_ENV, GROUPIFY_DEV_WS_ENABLED: process.env.GROUPIFY_DEV_WS_ENABLED };
 
@@ -62,6 +68,7 @@ function request(path, method = 'GET', body, actor = member, headers = {}) {
 }
 function ridePath(id) { return `/v1/communities/${community}/rides/${id}`; }
 function path(id) { return `${ridePath(id)}/location-consent`; }
+function samplePath(id) { return `${ridePath(id)}/location-samples`; }
 async function checked(response, status, route = scope, method = 'get') {
   assert.equal(response.status, status, await response.clone().text());
   const value = await assertDocumentedResponse(response, route, method);
@@ -168,4 +175,60 @@ test('strict request shape, isolation, deferred rollback and populated downgrade
   try { await assert.rejects(admin.query(down), (error) => error.code === 'P0001'); }
   finally { await admin.query('ROLLBACK'); }
   assert.equal((await get(id)).consented, true);
+});
+
+test('sample upload requires current participation and consent; exact retries preserve the receipt', async () => {
+  const id = await ride(); await action(id, 'start'); await action(id, 'join', member);
+  const input = { sampleId: randomUUID(), capturedAt: new Date().toISOString(), latitude: 23.810334, longitude: 90.412518,
+    accuracyM: 8.25 };
+  await checked(await request(samplePath(id), 'POST', input), 403, sampleScope, 'post');
+  await set(id, true);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  input.capturedAt = new Date().toISOString();
+  const first = await checked(await request(samplePath(id), 'POST', input), 200, sampleScope, 'post');
+  assert.deepEqual(await checked(await request(samplePath(id), 'POST', input), 200, sampleScope, 'post'), first);
+  assert.equal((await admin.query('SELECT COUNT(*)::int AS count FROM ride_location_samples WHERE ride_id = $1', [id])).rows[0].count, 1);
+  await checked(await request(samplePath(id), 'POST', { ...input, latitude: 23.9 }), 409, sampleScope, 'post');
+  await checked(await request(samplePath(id), 'POST', { ...input, sampleId: randomUUID(), capturedAt: new Date(0).toISOString() }), 409, sampleScope, 'post');
+  await checked(await request(samplePath(id), 'POST', { ...input, sampleId: randomUUID(), latitude: 91 }), 400, sampleScope, 'post');
+  await checked(await request(samplePath(id), 'POST', { ...input, sampleId: randomUUID(), accountId: accounts[1] }), 400, sampleScope, 'post');
+  await checked(await request(samplePath(id), 'POST', input, member, { 'Content-Type': 'text/plain' }), 415, sampleScope, 'post');
+  await checked(await request(`/v1/communities/${accounts[0]}/rides/${id}/location-samples`, 'POST', input), 403, sampleScope, 'post');
+  await action(id, 'leave', member);
+  await checked(await request(samplePath(id), 'POST', { ...input, sampleId: randomUUID() }), 403, sampleScope, 'post');
+  await action(id, 'join', member);
+  await checked(await request(samplePath(id), 'POST', { ...input, sampleId: randomUUID() }), 403, sampleScope, 'post');
+  await set(id, true);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await checked(await request(samplePath(id), 'POST', { ...input, sampleId: randomUUID(), capturedAt: new Date().toISOString() }), 200, sampleScope, 'post');
+  await action(id, 'end');
+  await checked(await request(samplePath(id), 'POST', { ...input, sampleId: randomUUID() }), 409, sampleScope, 'post');
+});
+
+test('sample timestamps reject pre-grant data; guarded downgrade preserves records', async () => {
+  const id = await ride(); await action(id, 'start'); await action(id, 'join', member);
+  const beforeGrant = new Date().toISOString(); await set(id, true);
+  const input = { sampleId: randomUUID(), capturedAt: beforeGrant, latitude: 0, longitude: 0, accuracyM: 1 };
+  await checked(await request(samplePath(id), 'POST', input), 409, sampleScope, 'post');
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  const valid = { ...input, capturedAt: new Date().toISOString() };
+  await checked(await request(samplePath(id), 'POST', valid), 200, sampleScope, 'post');
+  let down; sampleMigration.down({ sql: (value) => { down = value; } });
+  await admin.query('BEGIN');
+  try { await assert.rejects(admin.query(down), (error) => error.code === 'P0001'); }
+  finally { await admin.query('ROLLBACK'); }
+  assert.equal((await admin.query('SELECT COUNT(*)::int AS count FROM ride_location_samples WHERE ride_id = $1', [id])).rows[0].count, 1);
+});
+
+test('retention command removes expired captured or received samples and preserves recent ones', async () => {
+  const id = await ride(); await action(id, 'start'); await action(id, 'join', member); await set(id, true);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  const first = { sampleId: randomUUID(), capturedAt: new Date().toISOString(), latitude: 1, longitude: 2, accuracyM: 3 };
+  await checked(await request(samplePath(id), 'POST', first), 200, sampleScope, 'post');
+  const second = { ...first, sampleId: randomUUID() };
+  await checked(await request(samplePath(id), 'POST', second), 200, sampleScope, 'post');
+  await admin.query("UPDATE ride_location_samples SET received_at = clock_timestamp() - interval '31 days' WHERE sample_id = $1", [first.sampleId]);
+  const result = await execute(process.execPath, ['dist/tracking/purge-location-samples.js'], { cwd: new URL('../', import.meta.url), env: process.env });
+  assert.match(result.stdout, /"event":"location_samples_purged","deleted":1/);
+  assert.deepEqual((await admin.query('SELECT sample_id FROM ride_location_samples WHERE ride_id = $1', [id])).rows.map((row) => row.sample_id), [second.sampleId]);
 });

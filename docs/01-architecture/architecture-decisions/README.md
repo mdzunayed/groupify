@@ -34,5 +34,6 @@ Records labeled **Proposed** are recommendations for evaluation, not selections 
 | [ADR-028](ADR-028-community-ride-workflows.md) | In review | Owner-approved community ride workflows, inherited roles and durable lifecycle events |
 | [ADR-029](ADR-029-map-renderer-foundation.md) | In review | MapLibre Android waypoint renderer without a selected tile or routing provider |
 | [ADR-030](ADR-030-ride-location-consent-boundary.md) | In review | Separate ride location consent and transactional revocation boundary |
+| [ADR-031](ADR-031-development-location-sample-ingestion.md) | In review | Scoped development location samples and bounded 30-day purge command |
 
 The [system architecture](../system-architecture.md), [flows](../flows-and-security.md), [operations](../operations-and-testing.md), and [research/cost model](../research-cost-capacity.md) use these records as their decision register. The owner requested work through the roadmap on separate phase branches for review; that request does not itself approve the proposed decisions.

@@ -2,8 +2,8 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Groupify development HTTP API",
-    "version": "0.8.0",
-    "description": "Implemented health, protected development account/bootstrap, self-profile text, own-community discovery, community creation, scoped ride workflows and lifecycle event reconciliation. Development identity is disabled by default and unavailable in production. Current community members may view and explicitly join/leave active rides; Leaders and Co-leaders manage creation, routes and lifecycle. Map/routing, location tracking, chat/PTT/SOS, production identity and native-device evidence remain unfinished; no phase acceptance is implied. A separate development location-consent endpoint records explicit rider intent; it does not request device permission or collect GPS data."
+    "version": "0.9.0",
+    "description": "Implemented health, protected development account/bootstrap, self-profile text, own-community discovery, community creation, scoped ride workflows and lifecycle event reconciliation. Development identity is disabled by default and unavailable in production. Current community members may view and explicitly join/leave active rides; Leaders and Co-leaders manage creation, routes and lifecycle. Map/routing, location tracking, chat/PTT/SOS, production identity and native-device evidence remain unfinished; no phase acceptance is implied. A separate development location-consent endpoint records explicit rider intent; it does not request device permission or collect GPS data. A guarded development location-sample upload records one opted-in active participant sample at a time; it does not activate device GPS or expose a live map."
   },
   "security": [],
   "tags": [
@@ -1223,6 +1223,80 @@
           }
         }
       }
+    },
+    "/v1/communities/{communityId}/rides/{rideId}/location-samples": {
+      "post": {
+        "operationId": "uploadDevelopmentRideLocationSample",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "Upload one consented active-ride location sample",
+        "description": "Requires development identity, active account, current community membership, active ride, current participation and a separate current location consent. The sample must be captured after the current grant and ride start, within the last 30 days and at most one minute ahead. A matching sample ID retry returns the original receipt; conflicting reuse fails. No other participant location is returned. Device collection, offline queue and live map are separate work.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocationSampleInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/LocationSampleReceipt"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2072,6 +2146,60 @@
             "type": "boolean"
           }
         }
+      },
+      "LocationSampleInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sampleId",
+          "capturedAt",
+          "latitude",
+          "longitude",
+          "accuracyM"
+        ],
+        "properties": {
+          "sampleId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "capturedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "latitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          },
+          "accuracyM": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 10000
+          }
+        }
+      },
+      "LocationSampleReceipt": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sampleId",
+          "receivedAt"
+        ],
+        "properties": {
+          "sampleId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "receivedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
       }
     },
     "headers": {
@@ -2526,6 +2654,33 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/LocationConsent"
+            }
+          }
+        }
+      },
+      "LocationSampleReceipt": {
+        "description": "Committed sample receipt; no coordinate or participant information is returned.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/LocationSampleReceipt"
             }
           }
         }

@@ -13,6 +13,7 @@
     "test:integration:docker": "bash scripts/test-integration.sh",
     "migrate:up": "node-pg-migrate up",
     "migrate:down": "node-pg-migrate down",
+    "location:purge": "node dist/tracking/purge-location-samples.js",
     "test:contract": "npm run build && node --test checks/openapi.mjs",
     "test:identity": "npm run build && node --test checks/development-identity.mjs",
     "test:process": "npm run build && node --test checks/process-lifecycle.mjs",

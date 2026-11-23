@@ -6,6 +6,7 @@ import { ActiveRideAuthorizationService, type AuthorizedActiveRide } from "../ri
 
 type ConsentRow = { granted_at: Date; revoked_at: Date | null };
 export type LocationConsent = Readonly<{ rideId: string; communityId: string; consented: boolean }>;
+export type AuthorizedLocationRide = AuthorizedActiveRide & Readonly<{ consentGrantedAt: Date }>;
 
 function rideIdentifier(value: unknown): asserts value is string {
   if (typeof value !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) {
@@ -48,14 +49,14 @@ export class LocationConsentService {
   }
 
   withConsent<T>(authorization: unknown, communityId: unknown, rideId: unknown,
-    operation: (client: Client, context: AuthorizedActiveRide) => Promise<T>): Promise<T> {
+    operation: (client: Client, context: AuthorizedLocationRide) => Promise<T>): Promise<T> {
     return this.activeRides.withParticipant(authorization, communityId, rideId, async (client, context) => {
       const consent = await client.query<ConsentRow>(`
         SELECT granted_at, revoked_at FROM ride_location_consents
         WHERE ride_id = $1 AND account_id = $2 AND revoked_at IS NULL FOR SHARE
       `, [context.rideId, context.accountId]);
       if (!consent.rows[0]) throw new ForbiddenException("Location sharing consent is required");
-      return operation(client, context);
+      return operation(client, Object.freeze({ ...context, consentGrantedAt: consent.rows[0].granted_at }));
     });
   }
 

@@ -4,11 +4,13 @@ import { CommunitiesModule } from "../communities/communities.module";
 import { RidesModule } from "../rides/rides.module";
 import { LocationConsentController } from "./location-consent.controller";
 import { LocationConsentService } from "./location-consent.service";
+import { LocationSampleController } from "./location-sample.controller";
+import { LocationSampleService } from "./location-sample.service";
 
 @Module({
   imports: [CommunitiesModule, RidesModule],
-  controllers: [LocationConsentController],
-  providers: [LocationConsentService],
-  exports: [LocationConsentService],
+  controllers: [LocationConsentController, LocationSampleController],
+  providers: [LocationConsentService, LocationSampleService],
+  exports: [LocationConsentService, LocationSampleService],
 })
 export class TrackingModule {}
