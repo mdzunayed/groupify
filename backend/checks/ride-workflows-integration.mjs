@@ -1,0 +1,333 @@
+import assert from "node:assert/strict";
+import { after, afterEach, before, beforeEach, test } from "node:test";
+import { randomUUID } from "node:crypto";
+import { createRequire } from "node:module";
+import { UnauthorizedException } from "@nestjs/common";
+import { NestFactory } from "@nestjs/core";
+import pg from "pg";
+import { assertDocumentedResponse } from "./api-contract.mjs";
+
+const require = createRequire(import.meta.url);
+const { AppModule } = require("../dist/app.module.js");
+const { DevelopmentIdentityService } = require("../dist/identity/development-identity.service.js");
+const { CommunityCreationService } = require("../dist/communities/community-creation.service.js");
+const { ActiveRideAuthorizationService } = require("../dist/rides/active-ride-authorization.service.js");
+const migration = require("../migrations/1795395600000_ride_workflows.cjs");
+const first = "Bearer workflow-leader", second = "Bearer workflow-co-leader", member = "Bearer workflow-member";
+const scope = "/v1/communities/{communityId}/rides";
+const eventScope = "/v1/communities/{communityId}/ride-events";
+const empty = { destination: null, breakpoints: [] };
+const plan = { destination: { latitude: 23.8, longitude: 90.4 }, breakpoints: [{ latitude: 23.7, longitude: 90.3 }] };
+const previous = { NODE_ENV: process.env.NODE_ENV, GROUPIFY_DEV_WS_ENABLED: process.env.GROUPIFY_DEV_WS_ENABLED };
+let app, url, admin, actors, accounts, communities, community;
+
+before(async () => {
+  assert.ok(process.env.DATABASE_URL, "Use the disposable integration database");
+  process.env.NODE_ENV = "test"; process.env.GROUPIFY_DEV_WS_ENABLED = "false";
+  admin = new pg.Client({ connectionString: process.env.DATABASE_URL }); await admin.connect();
+  app = await NestFactory.create(AppModule, { logger: false });
+  app.get(DevelopmentIdentityService).verifyBearer = async (header) => {
+    const identity = actors.get(header);
+    if (!identity) throw new UnauthorizedException("private-fixture-marker");
+    return identity;
+  };
+  await app.listen(0, "127.0.0.1"); url = await app.getUrl();
+});
+after(async () => {
+  await app?.close(); await admin?.end();
+  for (const [key, value] of Object.entries(previous)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
+});
+async function fixtureCommunity(actor) {
+  const value = await app.get(CommunityCreationService).create(actor, "Workflow fixture");
+  communities.push(value.id); return value.id;
+}
+beforeEach(async () => {
+  actors = new Map(); accounts = []; communities = [];
+  for (const header of [first, second, member]) {
+    const id = (await admin.query("INSERT INTO accounts DEFAULT VALUES RETURNING id")).rows[0].id; accounts.push(id);
+    const identity = { provider: "clerk", issuer: "https://workflow-fixture.example.test", subject: `user_fixture_${id}`, sessionId: "sess_fixture" };
+    actors.set(header, identity);
+    await admin.query("INSERT INTO external_identities (account_id, provider, issuer, subject) VALUES ($1, $2, $3, $4)", [id, identity.provider, identity.issuer, identity.subject]);
+  }
+  community = await fixtureCommunity(first);
+  await admin.query("INSERT INTO community_memberships (community_id, account_id, role) VALUES ($1, $2, 'Co-leader'), ($1, $3, 'Member')", [community, accounts[1], accounts[2]]);
+});
+afterEach(async () => {
+  communities = (await admin.query("SELECT id FROM communities WHERE created_by = ANY($1::uuid[])", [accounts])).rows.map((row) => row.id);
+  await admin.query("DELETE FROM ride_creation_requests WHERE community_id = ANY($1::uuid[])", [communities]);
+  await admin.query("DELETE FROM ride_participants WHERE ride_id IN (SELECT id FROM rides WHERE community_id = ANY($1::uuid[]))", [communities]);
+  await admin.query("DELETE FROM community_creation_requests WHERE community_id = ANY($1::uuid[])", [communities]);
+  await admin.query("DELETE FROM rides WHERE community_id = ANY($1::uuid[])", [communities]);
+  await admin.query("DELETE FROM community_memberships WHERE community_id = ANY($1::uuid[])", [communities]);
+  await admin.query("DELETE FROM communities WHERE id = ANY($1::uuid[])", [communities]);
+  await admin.query("DELETE FROM external_identities WHERE account_id = ANY($1::uuid[])", [accounts]);
+  await admin.query("DELETE FROM accounts WHERE id = ANY($1::uuid[])", [accounts]);
+});
+function request(path, method = "GET", body, actor = first, headers = {}) {
+  return fetch(url + path, { method, headers: { Authorization: actor, ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...headers },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+}
+function base(id) { return `/v1/communities/${community}/rides${id ? `/${id}` : ""}`; }
+async function checked(response, status, path, method = "get") {
+  assert.equal(response.status, status);
+  assert.equal(response.headers.get("set-cookie"), null);
+  const value = await assertDocumentedResponse(response, path, method);
+  assert.ok(!JSON.stringify(value).includes("private-fixture-marker"));
+  return value;
+}
+async function draft(key, input = { mode: "immediate" }, actor = first) {
+  return checked(await request(base(), "POST", input, actor, key ? { "Idempotency-Key": key } : {}), 201, scope, "post");
+}
+async function command(id, action, actor = first) {
+  return checked(await request(`${base(id)}/${action}`, "POST", {}, actor), 200, `${scope}/{rideId}/${action}`, "post");
+}
+async function detail(id, actor = first) { return checked(await request(base(id), "GET", undefined, actor), 200, `${scope}/{rideId}`); }
+async function events(after, actor = first, communityId = community) {
+  return checked(await request(`/v1/communities/${communityId}/ride-events${after === undefined ? "" : `?after=${after}`}`, "GET", undefined, actor), 200, eventScope);
+}
+async function route(id, input, actor = first) {
+  return checked(await request(`${base(id)}/route`, input ? "PUT" : "GET", input, actor), 200, `${scope}/{rideId}/route`, input ? "put" : "get");
+}
+
+test("current memberships support discovery, route editing, explicit participation and completed history", async () => {
+  const mine = await checked(await request("/v1/me/communities", "GET", undefined, member), 200, "/v1/me/communities");
+  assert.deepEqual(mine, { communities: [{ id: community, name: "Workflow fixture", role: "Member" }], nextCursor: null });
+  const ride = await draft(randomUUID());
+  assert.equal((await detail(ride.id, member)).ride.joined, false);
+  const saved = await route(ride.id, { expectedRevision: 0, ...plan }, second);
+  assert.deepEqual(await route(ride.id, undefined, member), saved);
+  await command(ride.id, "start");
+  assert.equal((await detail(ride.id)).ride.joined, false);
+  assert.deepEqual(await command(ride.id, "join", member), { id: ride.id, communityId: community, joined: true, role: "Member" });
+  assert.equal((await detail(ride.id, member)).ride.joined, true);
+  await command(ride.id, "leave", member);
+  assert.equal((await detail(ride.id, member)).ride.joined, false);
+  await command(ride.id, "join", member);
+  await command(ride.id, "end", second);
+  const history = await detail(ride.id, member);
+  assert.equal(history.ride.state, "completed"); assert.equal(history.ride.joined, false);
+  assert.deepEqual(await route(ride.id, undefined, member), saved);
+});
+
+test("committed creation/start/end changes are visible to members exactly once and membership revocation closes the feed", async () => {
+  assert.deepEqual(await events(undefined, member), { events: [], nextCursor: "0", hasMore: false });
+  const key = randomUUID(); const ride = await draft(key);
+  await command(ride.id, "start"); await command(ride.id, "start");
+  await command(ride.id, "end"); await command(ride.id, "end"); await draft(key);
+  const page = await events("0", member);
+  assert.deepEqual(page.events.map((event) => [event.sequence, event.rideId, event.kind]),
+    [["1", ride.id, "created"], ["2", ride.id, "started"], ["3", ride.id, "ended"]]);
+  assert.equal(page.nextCursor, "3"); assert.equal(page.hasMore, false);
+  assert.deepEqual(await events(page.nextCursor, member), { events: [], nextCursor: "3", hasMore: false });
+  assert.deepEqual(await events(undefined, member), { events: [], nextCursor: "3", hasMore: false });
+  const other = await fixtureCommunity(member);
+  assert.deepEqual(await events("0", member, other), { events: [], nextCursor: "0", hasMore: false });
+  for (const cursor of ["-1", "01", "1.0", "9223372036854775808", "private-fixture-marker"]) {
+    await checked(await request(`/v1/communities/${community}/ride-events?after=${cursor}`, "GET", undefined, member), 400, eventScope);
+  }
+  await checked(await request(`/v1/communities/${community}/ride-events?after=0&after=1`, "GET", undefined, member), 400, eventScope);
+  await admin.query("DELETE FROM community_memberships WHERE community_id = $1 AND account_id = $2", [community, accounts[2]]);
+  await checked(await request(`/v1/communities/${community}/ride-events?after=0`, "GET", undefined, member), 403, eventScope);
+});
+
+test("event pages retain commit order across concurrent ride creation and rolled-back writes", async () => {
+  const left = new pg.Client({ connectionString: process.env.DATABASE_URL });
+  const right = new pg.Client({ connectionString: process.env.DATABASE_URL });
+  await Promise.all([left.connect(), right.connect()]);
+  try {
+    await left.query("BEGIN");
+    const firstRide = (await left.query("INSERT INTO rides (community_id, created_by, mode) VALUES ($1, $2, 'immediate') RETURNING id", [community, accounts[0]])).rows[0].id;
+    await right.query("BEGIN");
+    let finished = false;
+    const secondWrite = right.query("INSERT INTO rides (community_id, created_by, mode) VALUES ($1, $2, 'immediate') RETURNING id", [community, accounts[0]])
+      .then((value) => { finished = true; return value.rows[0].id; });
+    await new Promise((resolve) => setTimeout(resolve, 35));
+    assert.equal(finished, false, "The later event must wait for the first transaction's cursor lock");
+    await left.query("COMMIT");
+    const secondRide = await secondWrite; await right.query("COMMIT");
+    assert.deepEqual((await events("0")).events.map((event) => [event.sequence, event.rideId]),
+      [["1", firstRide], ["2", secondRide]]);
+    await left.query("BEGIN");
+    await left.query("INSERT INTO rides (community_id, created_by, mode) VALUES ($1, $2, 'immediate')", [community, accounts[0]]);
+    await left.query("ROLLBACK");
+    assert.deepEqual(await events("2"), { events: [], nextCursor: "2", hasMore: false });
+  } finally {
+    await Promise.allSettled([left.query("ROLLBACK"), right.query("ROLLBACK")]);
+    await Promise.all([left.end(), right.end()]);
+  }
+});
+
+test("event pagination drains fifty at a time without duplicate cursors", async () => {
+  await admin.query(`INSERT INTO rides (community_id, created_by, mode) SELECT $1, $2, 'immediate' FROM generate_series(1, 57)`, [community, accounts[0]]);
+  const firstPage = await events("0", member);
+  assert.equal(firstPage.events.length, 50); assert.equal(firstPage.nextCursor, "50"); assert.equal(firstPage.hasMore, true);
+  const secondPage = await events(firstPage.nextCursor, member);
+  assert.equal(secondPage.events.length, 7); assert.equal(secondPage.nextCursor, "57"); assert.equal(secondPage.hasMore, false);
+  assert.equal(new Set([...firstPage.events, ...secondPage.events].map((event) => event.rideId)).size, 57);
+});
+
+test("active participant capability closes on leave, completion and membership removal", async () => {
+  const access = app.get(ActiveRideAuthorizationService);
+  const ride = await draft();
+  let entered = 0;
+  const use = (actor = member) => access.withParticipant(actor, community, ride.id, async (_client, context) => {
+    entered++;
+    assert.equal(context.rideId, ride.id); return context.role;
+  });
+  await assert.rejects(use(), (error) => error.status === 409);
+  await command(ride.id, "start");
+  await assert.rejects(use(), (error) => error.status === 403);
+  await command(ride.id, "join", member);
+  assert.equal(await use(), "Member");
+  await command(ride.id, "leave", member);
+  await assert.rejects(use(), (error) => error.status === 403);
+  await command(ride.id, "join", member);
+  await admin.query("DELETE FROM community_memberships WHERE community_id = $1 AND account_id = $2", [community, accounts[2]]);
+  await assert.rejects(use(), (error) => error.status === 403);
+  await command(ride.id, "join", second);
+  await command(ride.id, "end");
+  await assert.rejects(use(second), (error) => error.status === 409);
+  assert.equal(entered, 1);
+});
+
+test("idempotent creation serializes matching requests and refuses changed intent after fresh authorization", async () => {
+  const key = randomUUID();
+  const receipts = await Promise.all(Array.from({ length: 6 }, (_, i) => draft(i % 2 ? key.toUpperCase() : key)));
+  assert.ok(receipts.every((receipt) => receipt.id === receipts[0].id));
+  assert.equal((await admin.query("SELECT count(*)::int AS count FROM rides WHERE community_id = $1", [community])).rows[0].count, 1);
+  const different = { mode: "scheduled", scheduledFor: "2099-01-01T00:00:00.000Z" };
+  await checked(await request(base(), "POST", different, first, { "Idempotency-Key": key }), 409, scope, "post");
+  await command(receipts[0].id, "start");
+  assert.deepEqual(await draft(key), receipts[0]);
+  assert.equal((await detail(receipts[0].id)).ride.state, "active");
+  await admin.query("UPDATE community_memberships SET role = 'Member' WHERE community_id = $1 AND account_id = $2", [community, accounts[0]]);
+  await checked(await request(base(), "POST", { mode: "immediate" }, first, { "Idempotency-Key": key }), 403, scope, "post");
+});
+
+test("participation retries preserve join/leave instants and roles always reflect the current community", async () => {
+  const ride = await draft();
+  await checked(await request(`${base(ride.id)}/join`, "POST", {}, member), 409, `${scope}/{rideId}/join`, "post");
+  await command(ride.id, "start");
+  await command(ride.id, "join", second);
+  const selected = async () => (await admin.query("SELECT * FROM ride_participants WHERE ride_id = $1 AND account_id = $2", [ride.id, accounts[1]])).rows[0];
+  const initial = await selected();
+  await command(ride.id, "join", second); assert.deepEqual(await selected(), initial);
+  await command(ride.id, "leave", second); const left = await selected();
+  await command(ride.id, "leave", second); assert.deepEqual(await selected(), left);
+  await admin.query("UPDATE community_memberships SET role = 'Member' WHERE community_id = $1 AND account_id = $2", [community, accounts[1]]);
+  assert.equal((await command(ride.id, "join", second)).role, "Member");
+  const rejoined = await selected(); assert.equal(rejoined.left_at, null); assert.deepEqual(rejoined.first_joined_at, initial.first_joined_at);
+  await admin.query("DELETE FROM community_memberships WHERE community_id = $1 AND account_id = $2", [community, accounts[1]]);
+  await checked(await request(`${base(ride.id)}/join`, "POST", {}, second), 403, `${scope}/{rideId}/join`, "post");
+  await checked(await request(base(ride.id), "GET", undefined, second), 403, `${scope}/{rideId}`);
+});
+
+test("member route writes and cross-community reads fail while selectors and invalid payloads cannot mutate", async () => {
+  const ride = await draft();
+  await checked(await request(`${base(ride.id)}/route`, "PUT", { expectedRevision: 0, ...plan }, member), 403, `${scope}/{rideId}/route`, "put");
+  for (const body of [{ expectedRevision: 0, ...empty, actorId: accounts[1] }, { expectedRevision: 0, destination: { latitude: 91, longitude: 0 }, breakpoints: [] }]) {
+    await checked(await request(`${base(ride.id)}/route`, "PUT", body), 400, `${scope}/{rideId}/route`, "put");
+  }
+  const other = await fixtureCommunity(member);
+  await checked(await request(`/v1/communities/${other}/rides/${ride.id}`, "GET", undefined, member), 404, `${scope}/{rideId}`);
+  await checked(await request(`/v1/communities/${other}/rides`), 403, scope);
+  await command(ride.id, "start");
+  for (const action of ["join", "leave"]) {
+    await checked(await request(`${base(ride.id)}/${action}`, "POST", { tracking: true }, member), 400, `${scope}/{rideId}/${action}`, "post");
+  }
+  for (const path of [base() + "?actorId=private-fixture-marker", base() + "?after=bad", base() + `?after=${ride.id}&after=${ride.id}`, "/v1/me/communities?role=Leader"]) {
+    await checked(await request(path), 400, path.startsWith("/v1/me") ? "/v1/me/communities" : scope);
+  }
+  assert.equal((await route(ride.id)).revision, 0);
+});
+
+test("route HTTP saves enforce revisions and state while response schemas reject data drift", async () => {
+  const ride = await draft();
+  const saved = await route(ride.id, { expectedRevision: 0, ...plan });
+  await checked(await request(`${base(ride.id)}/route`, "PUT", { expectedRevision: 0, ...empty }), 409, `${scope}/{rideId}/route`, "put");
+  await command(ride.id, "start");
+  await checked(await request(`${base(ride.id)}/route`, "PUT", { expectedRevision: 1, ...empty }), 409, `${scope}/{rideId}/route`, "put");
+  assert.deepEqual(await route(ride.id), saved);
+  const headers = { "Content-Type": "application/json", "Cache-Control": "no-store", "X-Request-Id": randomUUID() };
+  for (const body of [{ ...saved, privateField: true }, { ...saved, destination: { latitude: 91, longitude: 0 } }, { ...saved, revision: -1 }]) {
+    await assert.rejects(assertDocumentedResponse(new Response(JSON.stringify(body), { headers }), `${scope}/{rideId}/route`));
+  }
+});
+
+test("creation and participation commit failures roll back without successful receipts or membership", async () => {
+  const key = randomUUID();
+  await admin.query(`CREATE FUNCTION fixture_workflow_rejection() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'private-fixture-marker'; END $$;
+    CREATE CONSTRAINT TRIGGER fixture_request_rejection AFTER INSERT ON ride_creation_requests DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fixture_workflow_rejection()`);
+  try {
+    await checked(await request(base(), "POST", { mode: "immediate" }, first, { "Idempotency-Key": key }), 503, scope, "post");
+    assert.equal((await admin.query("SELECT count(*)::int AS count FROM rides WHERE community_id = $1", [community])).rows[0].count, 0);
+  } finally { await admin.query("DROP TRIGGER fixture_request_rejection ON ride_creation_requests"); }
+  const ride = await draft(key); await command(ride.id, "start");
+  await admin.query("CREATE CONSTRAINT TRIGGER fixture_join_rejection AFTER INSERT OR UPDATE ON ride_participants DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fixture_workflow_rejection()");
+  try {
+    await checked(await request(`${base(ride.id)}/join`, "POST", {}, member), 503, `${scope}/{rideId}/join`, "post");
+    assert.equal((await detail(ride.id, member)).ride.joined, false);
+  } finally { await admin.query("DROP TRIGGER fixture_join_rejection ON ride_participants; DROP FUNCTION fixture_workflow_rejection()"); }
+});
+
+test("ride pagination handles tied creation times without repeating or skipping a ride", async () => {
+  await admin.query(`INSERT INTO rides (community_id, created_by, mode, created_at)
+    SELECT $1, $2, 'immediate', '2026-01-01T00:00:00.123456Z'::timestamptz FROM generate_series(1, 57)`, [community, accounts[0]]);
+  const firstPage = await checked(await request(base(), "GET", undefined, member), 200, scope);
+  assert.equal(firstPage.rides.length, 50); assert.ok(firstPage.nextCursor);
+  const secondPage = await checked(await request(base() + "?after=" + firstPage.nextCursor, "GET", undefined, member), 200, scope);
+  assert.equal(secondPage.rides.length, 7); assert.equal(secondPage.nextCursor, null);
+  assert.equal(new Set([...firstPage.rides, ...secondPage.rides].map((ride) => ride.id)).size, 57);
+  const outsider = await fixtureCommunity(member);
+  const other = await checked(await request(`/v1/communities/${outsider}/rides`, "POST", { mode: "immediate" }, member), 201, scope, "post");
+  const emptyPage = await checked(await request(base() + "?after=" + other.id), 200, scope);
+  assert.deepEqual(emptyPage.rides, []);
+});
+
+test("racing join and end preserves history while completed rides confer no current participation", async () => {
+  const ride = await draft(); await command(ride.id, "start");
+  const responses = await Promise.all([request(`${base(ride.id)}/join`, "POST", {}, member), request(`${base(ride.id)}/end`, "POST", {})]);
+  assert.ok([200, 409].includes(responses[0].status));
+  await checked(responses[0], responses[0].status, `${scope}/{rideId}/join`, "post");
+  await checked(responses[1], 200, `${scope}/{rideId}/end`, "post");
+  const value = await detail(ride.id, member);
+  assert.equal(value.ride.state, "completed"); assert.equal(value.ride.joined, false);
+  await checked(await request(`${base(ride.id)}/join`, "POST", {}, member), 409, `${scope}/{rideId}/join`, "post");
+});
+
+test("workflow downgrade protects populated request receipts and participation history", async () => {
+  const ride = await draft(randomUUID()); await command(ride.id, "start"); await command(ride.id, "join", member);
+  let down; migration.down({ sql: (value) => { down = value; } });
+  await admin.query("BEGIN");
+  try { await assert.rejects(admin.query(down), (error) => error.code === "P0001"); }
+  finally { await admin.query("ROLLBACK"); }
+  assert.equal((await detail(ride.id, member)).ride.joined, true);
+});
+
+test("any active account creates one community under concurrent keyed retries with an initial Leader", async () => {
+  const key = randomUUID();
+  const create = (name, actor = member) => request("/v1/communities", "POST", { name }, actor, { "Idempotency-Key": key });
+  const responses = await Promise.all(Array.from({ length: 5 }, (_, i) => create(i % 2 ? "  Cafe\u0301 rides  " : "Café rides")));
+  const receipts = [];
+  for (const response of responses) receipts.push(await checked(response, 201, "/v1/communities", "post"));
+  assert.ok(receipts.every((value) => value.id === receipts[0].id));
+  const created = receipts[0];
+  const rows = (await admin.query("SELECT account_id, role FROM community_memberships WHERE community_id = $1", [created.id])).rows;
+  assert.deepEqual(rows, [{ account_id: accounts[2], role: "Leader" }]);
+  await checked(await create("Different name"), 409, "/v1/communities", "post");
+  const fresh = await checked(await request(`/v1/communities/${created.id}/rides`, "GET", undefined, member), 200, scope);
+  assert.equal(fresh.role, "Leader"); assert.deepEqual(fresh.rides, []);
+  await admin.query("UPDATE accounts SET state = 'deactivated' WHERE id = $1", [accounts[2]]);
+  await checked(await create("Café rides"), 403, "/v1/communities", "post");
+});
+
+test("community creation commit rejection rolls back the request receipt, community and membership", async () => {
+  const before = (await admin.query("SELECT count(*)::int AS count FROM communities WHERE created_by = $1", [accounts[0]])).rows[0].count;
+  await admin.query(`CREATE FUNCTION fixture_community_request_rejection() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'private-fixture-marker'; END $$;
+    CREATE CONSTRAINT TRIGGER fixture_community_request_commit AFTER INSERT ON community_creation_requests DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fixture_community_request_rejection()`);
+  try {
+    await checked(await request("/v1/communities", "POST", { name: "Rejected fixture" }, first, { "Idempotency-Key": randomUUID() }), 503, "/v1/communities", "post");
+    assert.equal((await admin.query("SELECT count(*)::int AS count FROM communities WHERE created_by = $1", [accounts[0]])).rows[0].count, before);
+    assert.equal((await admin.query("SELECT count(*)::int AS count FROM community_creation_requests WHERE account_id = $1", [accounts[0]])).rows[0].count, 0);
+  } finally { await admin.query("DROP TRIGGER fixture_community_request_commit ON community_creation_requests; DROP FUNCTION fixture_community_request_rejection()"); }
+});

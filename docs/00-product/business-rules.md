@@ -9,7 +9,9 @@ Each bullet below is explicitly labeled as an **Approved decision** or **Open qu
 - **Approved decision:** The role vocabulary is exactly **Leader**, **Co-leader**, and **Member**. A separate Owner role is not approved.
 - **Approved decision:** A community creator becomes its Leader. Leaders manage roles and membership; Leaders and Co-leaders manage rides and invitations.
 - **Approved decision — 2026-11-14:** The community's Leaders and Co-leaders manage ride start and end. The owner explicitly selected community authority for these operations.
-- **Open question:** Are community and ride leadership assigned separately? Role-assignment details, succession, invitation methods, and community-to-ride membership boundaries remain open. Separate leadership is an assumption requiring confirmation, not an established relationship.
+- **Approved decision — 2026-11-23:** Current community members can view its rides and explicitly join or leave an active ride. Ride roles inherit current community Leader, Co-leader and Member roles. Participation requires an explicit join. Tracking requires a separate opt-in.
+- **Approved decision — 2026-11-23:** Any active, signed-in rider may create a community and becomes its initial Leader.
+- **Open question:** Role-assignment details, succession and invitation methods remain open. Current ride roles inherit community roles under the 2026-11-23 participation decision.
 
 ## Active-ride location and data lifecycle
 

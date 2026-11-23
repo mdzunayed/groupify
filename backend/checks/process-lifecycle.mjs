@@ -28,12 +28,12 @@ async function unusedPort() {
   await new Promise((resolve) => server.close(resolve));
   return port;
 }
-function start(port) {
+function start(port, overrides = {}) {
   // Preserve platform network/CA settings, but isolate application credentials/data.
   const environment = { ...process.env, PORT: String(port), HOST: "127.0.0.1", NODE_ENV: "test",
     DATABASE_URL: "", REDIS_URL: "", GROUPIFY_DEV_AUTH_ENABLED: "false", GROUPIFY_DEV_WS_ENABLED: "false",
     CLERK_ISSUER: "", CLERK_AUDIENCE: "", CLERK_AUTHORIZED_PARTIES: "",
-    CLERK_PUBLISHABLE_KEY: "", CLERK_SECRET_KEY: "", CLERK_JWT_KEY: "" };
+    CLERK_PUBLISHABLE_KEY: "", CLERK_SECRET_KEY: "", CLERK_JWT_KEY: "", GROUPIFY_DEV_WEB_ORIGINS: "", ...overrides };
   const child = spawn(process.execPath, [serverPath], { env: environment, stdio: ["ignore", "pipe", "pipe"] });
   const result = { child, stdout: "", stderr: "", closed: false };
   child.stdout.on("data", (chunk) => { result.stdout += chunk; });
@@ -149,5 +149,27 @@ test("a bind failure closes application resources and reports startup failure", 
     assert.ok(events(process).some((event) => event.event === "startup_failed" && event.reason === "bootstrap_error"));
   } finally {
     await new Promise((resolve) => occupied.close(resolve));
+  }
+});
+
+test("development browser CORS exposes required headers only to explicitly configured origins", async () => {
+  for (const mode of ["development", "production"]) {
+    const port = await unusedPort();
+    const process = start(port, { NODE_ENV: mode, GROUPIFY_DEV_WEB_ORIGINS: "https://app.example.test" });
+    const url = await live(process, port);
+    const allowed = await fetch(`${url}/v1/me/communities`, { method: "OPTIONS", headers: {
+      Origin: "https://app.example.test", "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "authorization,idempotency-key",
+    } });
+    assert.equal(allowed.headers.get("access-control-allow-origin"), mode === "development" ? "https://app.example.test" : null);
+    assert.equal(allowed.headers.get("access-control-allow-credentials"), null);
+    if (mode === "development") {
+      assert.equal(allowed.status, 204);
+      assert.ok(allowed.headers.get("access-control-allow-headers").toLowerCase().includes("idempotency-key"));
+      const liveResponse = await fetch(`${url}/health/live`, { headers: { Origin: "https://app.example.test" } });
+      assert.ok(liveResponse.headers.get("access-control-expose-headers").includes("X-Request-Id"));
+    }
+    const refused = await fetch(`${url}/health/live`, { headers: { Origin: "https://other.example.test" } });
+    assert.notEqual(refused.headers.get("access-control-allow-origin"), "https://other.example.test");
+    process.child.kill("SIGTERM"); await within(process.exit);
   }
 });

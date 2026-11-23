@@ -31,5 +31,6 @@ Records labeled **Proposed** are recommendations for evaluation, not selections 
 | [ADR-025](ADR-025-internal-ride-draft-creation.md) | In review | Internal immediate/scheduled drafts under current community ride-management authority |
 | [ADR-026](ADR-026-community-ride-lifecycle.md) | In review | Owner-confirmed community start/end authority and internal serialized transitions |
 | [ADR-027](ADR-027-ride-route-representation.md) | In review | Internal draft destination and ordered breakpoints with revision checks |
+| [ADR-028](ADR-028-community-ride-workflows.md) | In review | Owner-approved community ride workflows, inherited roles and durable lifecycle events |
 
 The [system architecture](../system-architecture.md), [flows](../flows-and-security.md), [operations](../operations-and-testing.md), and [research/cost model](../research-cost-capacity.md) use these records as their decision register. The owner requested work through the roadmap on separate phase branches for review; that request does not itself approve the proposed decisions.

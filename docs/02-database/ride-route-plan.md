@@ -4,8 +4,9 @@ The internal route representation follows
 [ADR-027](../01-architecture/architecture-decisions/ADR-027-ride-route-representation.md)
 and PR-07. This increment is in review.
 
-`RidesModule` exports `RideRouteService`. Both methods reuse the current active
-account and community Leader or Co-leader `manage_rides` transaction.
+`RidesModule` exports `RideRouteService`. Reads use current active account and
+community membership; replacements require current Leader or Co-leader
+`manage_rides` authority. See [ADR-028](../01-architecture/architecture-decisions/ADR-028-community-ride-workflows.md).
 
 - `get(authorization, communityId, rideId)` returns the current committed plan.
 - `replace(authorization, communityId, rideId, input)` replaces the full draft
@@ -39,7 +40,7 @@ integer revisions return 409. Read and reconcile after an uncertain commit
 outcome. A blind retry with the old revision cannot overwrite newer intent.
 
 Replacement locks the same ride row used by start/end and permits draft state
-only. Active and completed plans remain readable by current authorized managers.
+only. Active and completed plans remain readable by current community members.
 Invalid input returns 400. A missing or differently scoped ride returns 404
 after community authorization. Account and membership failures retain the
 existing authorization status. The shared transaction returns a successful
@@ -58,7 +59,6 @@ constraints, stale edits, competing edits, lifecycle races, demotion locks,
 deferred commit rollback and populated migration handling. The full migration
 cycle also applies and removes the new functions and columns.
 
-The service is available to internal consumers. A future client/API increment
-needs a reviewed visibility contract and planned-coordinate retention/erasure
-handling. Map/routing providers, geometry, active rerouting, arrival, join/leave
-and participant capabilities remain open roadmap work.
+The service is available through scoped development HTTP and app flows. Planned
+coordinate retention/erasure handling remains open. Map/routing providers,
+geometry, active rerouting and arrival remain later roadmap work.

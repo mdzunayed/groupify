@@ -1,5 +1,10 @@
 # Internal community ride start/end
 
+This page records the original internal increment. The current HTTP/app workflow,
+participation boundary and lifecycle events are documented in
+[ADR-028](../01-architecture/architecture-decisions/ADR-028-community-ride-workflows.md)
+and [development rides](../03-api/development-rides.md).
+
 Status: partial T059/P7 implementation in review. The owner confirmed2026-11-14:
 “Community Leader/Co-leaders manage start and end”. This records authority only;
 it does not accept a phase or settle participation/other ride roles. See

@@ -5,11 +5,18 @@ import { RideCreationService } from "./ride-creation.service";
 import { RideLifecycleService } from "./ride-lifecycle.service";
 import { RideRouteService } from "./ride-route.service";
 import { RidesController } from "./rides.controller";
+import { RideRoutesController } from "./ride-routes.controller";
+import { RideQueryService } from "./ride-query.service";
+import { RideParticipationService } from "./ride-participation.service";
+import { RideWorkflowsController } from "./ride-workflows.controller";
+import { RideEventsService } from "./ride-events.service";
+import { RideEventsController } from "./ride-events.controller";
+import { ActiveRideAuthorizationService } from "./active-ride-authorization.service";
 
 @Module({
   imports: [CommunitiesModule],
-  controllers: [RidesController],
-  providers: [RideCreationService, RideLifecycleService, RideRouteService],
-  exports: [RideCreationService, RideLifecycleService, RideRouteService],
+  controllers: [RidesController, RideRoutesController, RideWorkflowsController, RideEventsController],
+  providers: [RideCreationService, RideLifecycleService, RideRouteService, RideQueryService, RideParticipationService, RideEventsService, ActiveRideAuthorizationService],
+  exports: [RideCreationService, RideLifecycleService, RideRouteService, RideQueryService, RideParticipationService, RideEventsService, ActiveRideAuthorizationService],
 })
 export class RidesModule {}

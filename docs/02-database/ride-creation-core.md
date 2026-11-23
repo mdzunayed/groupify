@@ -1,5 +1,10 @@
 # Internal ride draft creation
 
+This page records the original internal increment. The current HTTP/app workflow,
+idempotency and member visibility are documented in
+[ADR-028](../01-architecture/architecture-decisions/ADR-028-community-ride-workflows.md)
+and [development rides](../03-api/development-rides.md).
+
 Status: partial P7 creation increment in review, not phase acceptance. See
 [ADR-025](../01-architecture/architecture-decisions/ADR-025-internal-ride-draft-creation.md).
 Immediate and scheduled ride workflows remain unfinished.

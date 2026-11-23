@@ -34,7 +34,10 @@ export class RidesController {
       if (!Number.isFinite(scheduledFor.getTime()) || scheduledFor.toISOString() !== value.scheduledFor) throw new BadRequestException("Ride schedule is invalid");
       intent = { mode: "scheduled", scheduledFor };
     } else throw new BadRequestException("Ride intent is invalid");
-    const ride = await this.rides.create(authorization, communityId, intent);
+    const key = request.headers["idempotency-key"];
+    const ride = key === undefined
+      ? await this.rides.create(authorization, communityId, intent)
+      : await this.rides.create(authorization, communityId, intent, key);
     response.setHeader("Cache-Control", "no-store");
     return { id: ride.id, communityId: ride.communityId, mode: ride.mode, scheduledFor: ride.scheduledFor, state: ride.state };
   }

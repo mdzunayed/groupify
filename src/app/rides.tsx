@@ -1,0 +1,393 @@
+import { useAuth } from "@clerk/expo";
+import { fetch as expoFetch } from "expo/fetch";
+import { randomUUID } from "expo-crypto";
+import { useRouter } from "expo-router";
+import { StatusBar } from "expo-status-bar";
+import { useEffect, useRef, useState } from "react";
+import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { Button } from "../components/Button";
+import { StateNotice } from "../components/StateNotice";
+import { StateScreen } from "../components/StateScreen";
+import { TextField } from "../components/TextField";
+import { ProfileApiError } from "../lib/profile-api";
+import { createRidesApi, RidesApiError, type Community, type CommunityRole, type Ride, type RideEvent, type RideIntent, type RidePoint, type RoutePlan } from "../lib/rides-api";
+import { colors, spacing, typography } from "../theme/tokens";
+
+type PointDraft = { latitude: string; longitude: string };
+type RouteDraft = { destination: PointDraft | null; breakpoints: PointDraft[] };
+type Operation = "open" | "communities" | "community-create" | "list" | "detail" | "create" | "route" | "command";
+const blankPoint = (): PointDraft => ({ latitude: "", longitude: "" });
+function editPlan(plan: RoutePlan): RouteDraft {
+  const edit = (point: RidePoint) => ({ latitude: String(point.latitude), longitude: String(point.longitude) });
+  return { destination: plan.destination === null ? null : edit(plan.destination), breakpoints: plan.breakpoints.map(edit) };
+}
+function coordinates(value: PointDraft): RidePoint {
+  const decimal = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
+  if (!decimal.test(value.latitude.trim()) || !decimal.test(value.longitude.trim())) throw new RidesApiError("invalid");
+  const latitude = Number(value.latitude), longitude = Number(value.longitude);
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) throw new RidesApiError("invalid");
+  return { latitude, longitude };
+}
+function schedule(date: string, time: string): string {
+  if (!/^(?!0000)\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) throw new RidesApiError("invalid");
+  const value = new Date(`${date}T${time}:00`);
+  const expected = date.split("-").map(Number).concat(time.split(":").map(Number));
+  const actual = [value.getFullYear(), value.getMonth() + 1, value.getDate(), value.getHours(), value.getMinutes()];
+  if (actual.some((part, index) => part !== expected[index]) || value.getTime() <= Date.now()) throw new RidesApiError("invalid");
+  return value.toISOString();
+}
+function rideLabel(ride: Ride) {
+  return `${ride.mode === "scheduled" ? "Scheduled ride" : "Immediate ride"} · ${new Date(ride.scheduledFor ?? ride.createdAt).toLocaleString()}`;
+}
+
+export default function Rides() {
+  const { isLoaded, isSignedIn, userId, sessionId, getToken } = useAuth();
+  const router = useRouter();
+  if (!isLoaded || !isSignedIn || !userId || !sessionId) {
+    return <StateScreen title="Rides unavailable" message="Return home and check your sign-in status.">
+      <Button label="Back to home" onPress={() => router.replace("/home")} />
+    </StateScreen>;
+  }
+  return <RideWorkspace key={`${userId}:${sessionId}`} getToken={getToken} />;
+}
+
+function RideWorkspace({ getToken }: { getToken: () => Promise<string | null> }) {
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const [opened, setOpened] = useState(false);
+  const [communities, setCommunities] = useState<Community[]>([]);
+  const [communityCursor, setCommunityCursor] = useState<string | null>(null);
+  const [communityName, setCommunityName] = useState("");
+  const [communityCreation, setCommunityCreation] = useState<{ name: string; key: string } | null>(null);
+  const [community, setCommunity] = useState<Community | null>(null);
+  const [role, setRole] = useState<CommunityRole>("Member");
+  const [rides, setRides] = useState<Ride[]>([]);
+  const [rideCursor, setRideCursor] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Ride | null>(null);
+  const [plan, setPlan] = useState<RoutePlan | null>(null);
+  const [draft, setDraft] = useState<RouteDraft>({ destination: null, breakpoints: [] });
+  const [routeReload, setRouteReload] = useState(false);
+  const [commandReload, setCommandReload] = useState(false);
+  const [mode, setMode] = useState<"immediate" | "scheduled">("immediate");
+  const [date, setDate] = useState("");
+  const [time, setTime] = useState("");
+  const [creation, setCreation] = useState<{ key: string; intent: RideIntent } | null>(null);
+  const [endConfirmation, setEndConfirmation] = useState(false);
+  const [notice, setNotice] = useState<{ title: string; message: string; error?: boolean } | null>(null);
+  const [eventBaseline, setEventBaseline] = useState<string | null>(null);
+  const [eventUpdates, setEventUpdates] = useState<RideEvent[]>([]);
+  const [eventWarning, setEventWarning] = useState(false);
+  const [busy, setBusy] = useState<Operation | null>(null);
+  const [blocked, setBlocked] = useState(false);
+  const pending = useRef(false);
+  const active = useRef(true);
+  const controller = useRef<AbortController | null>(null);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; controller.current?.abort(); };
+  }, []);
+  const eventCommunityId = community?.id;
+  useEffect(() => {
+    if (!eventCommunityId || eventBaseline === null || blocked) return;
+    const communityId = eventCommunityId;
+    const abort = new AbortController();
+    let cursor = eventBaseline;
+    let checking = false;
+    let foreground = AppState.currentState === "active";
+    let client: ReturnType<typeof createRidesApi>;
+    try { client = createRidesApi({ baseUrl: process.env.EXPO_PUBLIC_GROUPIFY_API_URL, getToken, fetcher: expoFetch }); }
+    catch { return; }
+    async function check() {
+      if (!foreground || checking || abort.signal.aborted) return;
+      checking = true;
+      try {
+        let hasMore = true;
+        for (let page = 0; page < 10 && hasMore; page++) {
+          const result = await client.events(communityId, cursor, abort.signal);
+          if (abort.signal.aborted) return;
+          cursor = result.nextCursor; hasMore = result.hasMore;
+          if (result.events.length) setEventUpdates((current) => {
+            const unique = new Map([...result.events, ...current].map((event) => [event.sequence, event]));
+            return [...unique.values()].sort((left, right) => BigInt(right.sequence) > BigInt(left.sequence) ? 1 : -1).slice(0, 10);
+          });
+        }
+        setEventWarning(false);
+      } catch (error) {
+        if (abort.signal.aborted) return;
+        if (error instanceof RidesApiError && (error.kind === "authentication" || error.kind === "forbidden")) {
+          setCommunities([]); setCommunity(null); setRides([]); setSelected(null); setPlan(null);
+          setDraft({ destination: null, breakpoints: [] }); setCreation(null); setCommunityCreation(null);
+          setCommunityName(""); setEventUpdates([]); setOpened(false); setBlocked(true);
+        } else setEventWarning(true);
+      } finally { checking = false; }
+    }
+    const subscription = AppState.addEventListener("change", (state) => {
+      foreground = state === "active";
+      if (foreground) void check();
+    });
+    const timer = setInterval(() => { void check(); }, 15000);
+    void check();
+    return () => { abort.abort(); clearInterval(timer); subscription?.remove(); };
+  }, [eventCommunityId, eventBaseline, blocked, getToken]);
+  let api: ReturnType<typeof createRidesApi> | null = null;
+  try { api = createRidesApi({ baseUrl: process.env.EXPO_PUBLIC_GROUPIFY_API_URL, getToken, fetcher: expoFetch }); }
+  catch { /* The configuration notice provides the next action. */ }
+
+  const canManage = role === "Leader" || role === "Co-leader";
+  const editableRoute = canManage && selected?.state === "draft";
+  const dirtyRoute = plan !== null && JSON.stringify(draft) !== JSON.stringify(editPlan(plan));
+  const unavailable = !!busy || blocked;
+
+  async function run<T>(operation: Operation, work: (client: NonNullable<typeof api>, signal: AbortSignal) => Promise<T>, apply: (value: T) => void) {
+    if (!api || pending.current || blocked) return;
+    pending.current = true;
+    const abort = new AbortController(); controller.current = abort;
+    setBusy(operation); setNotice(null);
+    try {
+      const value = await work(api, abort.signal);
+      if (active.current && !abort.signal.aborted) apply(value);
+    } catch (error) {
+      if (!active.current || abort.signal.aborted) return;
+      const kind = error instanceof RidesApiError || error instanceof ProfileApiError ? error.kind : "unavailable";
+      if (kind === "authentication" || kind === "forbidden") {
+        setCommunities([]); setCommunity(null); setRides([]); setSelected(null); setPlan(null);
+        setDraft({ destination: null, breakpoints: [] }); setCreation(null); setCommunityCreation(null); setCommunityName("");
+        setEventBaseline(null); setEventUpdates([]); setOpened(false); setBlocked(true);
+        setNotice({ title: "Rides unavailable", message: "Your account cannot access these rides. Return home and check your sign-in status.", error: true });
+      } else if (operation === "route" && kind !== "invalid") {
+        setRouteReload(true);
+        setNotice({ title: kind === "conflict" ? "The saved route changed" : "Route save could not be confirmed",
+          message: "Your edits are still here. Reload the saved route before saving again. Reload replaces unsaved edits.", error: true });
+      } else if (operation === "community-create") {
+        if (kind === "invalid") setCommunityCreation(null);
+        setNotice({ title: kind === "invalid" ? "Check the community name" : "Community creation could not be confirmed",
+          message: kind === "invalid" ? "Use a name of up to 100 characters without control characters." : "Retry the same community request to safely recover its result.", error: true });
+      } else if (operation === "create") {
+        if (kind === "invalid") setCreation(null);
+        setNotice({ title: kind === "invalid" ? "Check the ride time" : "Creation could not be confirmed",
+          message: kind === "invalid" ? "Choose a valid future date and time in your device timezone." : "Retry the same creation request to safely recover its result.", error: true });
+      } else if (operation === "command") {
+        setCommandReload(true);
+        setNotice({ title: "Ride update could not be confirmed", message: "Refresh the ride to check its current state before making another change.", error: true });
+      } else {
+        setNotice({ title: kind === "invalid" ? "Check the coordinates" : kind === "conflict" ? "The ride changed" : "Rides could not be loaded",
+          message: kind === "invalid" ? "Enter decimal latitude from −90 to 90 and longitude from −180 to 180." : "Refresh to check the latest ride state before trying again.", error: true });
+      }
+    } finally {
+      if (active.current && !abort.signal.aborted) { pending.current = false; setBusy(null); }
+    }
+  }
+
+  function showDetail(value: { detail: Awaited<ReturnType<NonNullable<typeof api>["get"]>>; route: RoutePlan }) {
+    setSelected(value.detail.ride); setRole(value.detail.role); setPlan(value.route); setDraft(editPlan(value.route));
+    setRouteReload(false); setCommandReload(false); setEndConfirmation(false);
+  }
+  function open() {
+    void run("open", async (client, signal) => { await client.bootstrap(signal); return client.communities(undefined, signal); }, (page) => {
+      setCommunities(page.communities); setCommunityCursor(page.nextCursor); setOpened(true);
+    });
+  }
+  function openCommunity(value: Community, more = false) {
+    void run("list", async (client, signal) => ({ baseline: more ? null : await client.events(value.id, undefined, signal),
+      page: await client.list(value.id, more ? rideCursor ?? undefined : undefined, signal) }), ({ baseline, page }) => {
+      setCommunity(value); setRole(page.role); setSelected(null); setPlan(null); setRouteReload(false);
+      if (baseline) { setEventBaseline(baseline.nextCursor); setEventUpdates([]); setEventWarning(false); }
+      if (page.role === "Member" && creation) {
+        setCreation(null);
+        setNotice({ title: "Ride management permission changed", message: "Your current community role can view and join active rides." });
+      }
+      setRides((current) => more ? [...new Map([...current, ...page.rides].map((ride) => [ride.id, ride])).values()] : page.rides);
+      setRideCursor(page.nextCursor);
+    });
+  }
+  function createCommunity() {
+    if (!api || pending.current || blocked) return;
+    const normalized = communityName.normalize("NFC").trim();
+    if (!communityCreation && (!normalized || Array.from(normalized).length > 100 || /[\p{Cc}\p{Cs}]/u.test(normalized))) {
+      setNotice({ title: "Check the community name", message: "Use a name of up to 100 characters without control characters.", error: true }); return;
+    }
+    let request = communityCreation;
+    try { request ??= { name: normalized, key: randomUUID() }; }
+    catch { setNotice({ title: "Community creation unavailable", message: "Please try a configured development build.", error: true }); return; }
+    const intention = request;
+    setCommunityCreation(intention);
+    void run("community-create", async (client, signal) => {
+      const created = await client.createCommunity(intention.name, intention.key, signal);
+      const baseline = await client.events(created.id, undefined, signal);
+      return { created, baseline, page: await client.list(created.id, undefined, signal) };
+    }, ({ created, baseline, page }) => {
+      const selectedCommunity = { ...created, role: page.role };
+      setCommunities((current) => [...current.filter((item) => item.id !== created.id), selectedCommunity]);
+      setCommunity(selectedCommunity); setRole(page.role); setRides(page.rides); setRideCursor(page.nextCursor);
+      setEventBaseline(baseline.nextCursor); setEventUpdates([]); setEventWarning(false);
+      setCommunityCreation(null); setCommunityName("");
+    });
+  }
+  function openRide(id: string) {
+    if (!community) return;
+    void run("detail", async (client, signal) => ({ detail: await client.get(community.id, id, signal), route: await client.route(community.id, id, signal) }), showDetail);
+  }
+  function createRide() {
+    if (!community || !api || pending.current || blocked) return;
+    let intention = creation;
+    if (!intention) {
+      try {
+        intention = { key: randomUUID(), intent: mode === "immediate" ? { mode } : { mode, scheduledFor: schedule(date, time) } };
+      } catch {
+        setNotice({ title: "Check the ride time", message: "Choose a valid future date and time in your device timezone.", error: true }); return;
+      }
+    }
+    const request = intention;
+    setCreation(request);
+    void run("create", async (client, signal) => {
+      const id = await client.create(community.id, request.intent, request.key, signal);
+      return { detail: await client.get(community.id, id, signal), route: await client.route(community.id, id, signal) };
+    }, (value) => { setCreation(null); showDetail(value); });
+  }
+  function command(action: "start" | "end" | "join" | "leave") {
+    if (!community || !selected) return;
+    void run("command", async (client, signal) => {
+      if (action === "start" || action === "end") await client.transition(community.id, selected.id, action, signal);
+      else await client.participate(community.id, selected.id, action === "join", signal);
+      return { detail: await client.get(community.id, selected.id, signal), route: await client.route(community.id, selected.id, signal) };
+    }, showDetail);
+  }
+  function saveRoute() {
+    if (!community || !selected || !plan || routeReload) return;
+    let input;
+    try { input = { expectedRevision: plan.revision, destination: draft.destination === null ? null : coordinates(draft.destination), breakpoints: draft.breakpoints.map(coordinates) }; }
+    catch { setNotice({ title: "Check the coordinates", message: "Enter decimal latitude from −90 to 90 and longitude from −180 to 180.", error: true }); return; }
+    void run("route", (client, signal) => client.saveRoute(community.id, selected.id, input, signal), (saved) => {
+      setPlan(saved); setDraft(editPlan(saved)); setNotice({ title: "Route saved", message: "The destination and breakpoint order have been saved." });
+    });
+  }
+  function editPoint(index: number | null, field: keyof PointDraft, value: string) {
+    setDraft((current) => index === null
+      ? { ...current, destination: { ...current.destination!, [field]: value } }
+      : { ...current, breakpoints: current.breakpoints.map((point, position) => position === index ? { ...point, [field]: value } : point) });
+  }
+  function movePoint(index: number, direction: number) {
+    setDraft((current) => {
+      const points = [...current.breakpoints];
+      [points[index], points[index + direction]] = [points[index + direction], points[index]];
+      return { ...current, breakpoints: points };
+    });
+  }
+  function pointFields(point: PointDraft, index: number | null) {
+    const label = index === null ? "Destination" : `Breakpoint ${index + 1}`;
+    return <View style={styles.group} key={label}>
+      <Text style={styles.subheading}>{label}</Text>
+      <TextField label={`${label} latitude`} value={point.latitude} keyboardType="numbers-and-punctuation" editable={!unavailable} onChangeText={(value) => editPoint(index, "latitude", value)} />
+      <TextField label={`${label} longitude`} value={point.longitude} keyboardType="numbers-and-punctuation" editable={!unavailable} onChangeText={(value) => editPoint(index, "longitude", value)} />
+      {index === null ? <Button label="Remove destination" variant="text" disabled={unavailable} onPress={() => setDraft((current) => ({ ...current, destination: null }))} /> : <>
+        <Button label={`Move breakpoint ${index + 1} up`} variant="text" disabled={unavailable || index === 0} onPress={() => movePoint(index, -1)} />
+        <Button label={`Move breakpoint ${index + 1} down`} variant="text" disabled={unavailable || index === draft.breakpoints.length - 1} onPress={() => movePoint(index, 1)} />
+        <Button label={`Remove breakpoint ${index + 1}`} variant="text" disabled={unavailable} onPress={() => setDraft((current) => ({ ...current, breakpoints: current.breakpoints.filter((_, position) => position !== index) }))} />
+      </>}
+    </View>;
+  }
+
+  return <ScrollView style={styles.screen} keyboardShouldPersistTaps="handled" contentContainerStyle={[
+    styles.content, { paddingTop: insets.top + spacing.lg, paddingBottom: insets.bottom + spacing.xl },
+  ]}>
+    <StatusBar style="dark" />
+    <Text accessibilityRole="header" style={styles.title}>{selected ? "Ride details" : community ? community.name : "Rides"}</Text>
+    {!api ? <StateNotice title="Rides unavailable" message="Rides are not available in this build. Please use a configured development build." /> : <>
+      {!opened && !blocked ? <Button label="Load rides" loading={busy === "open"} disabled={unavailable} onPress={open} /> : null}
+      {opened && !community ? <>
+        {communities.length === 0 ? <StateNotice title="No communities yet" message="Rides appear here when you belong to a community." /> : null}
+        {communities.map((item) => <Button key={item.id} label={item.name} variant="text" disabled={unavailable || !!communityCreation} onPress={() => openCommunity(item)} />)}
+        {communityCursor ? <Button label="More communities" disabled={unavailable} onPress={() => {
+          void run("communities", (client, signal) => client.communities(communityCursor, signal), (page) => {
+            setCommunities((current) => [...new Map([...current, ...page.communities].map((item) => [item.id, item])).values()]); setCommunityCursor(page.nextCursor);
+          });
+        }} /> : null}
+        <Button label="Refresh communities" variant="text" disabled={unavailable} onPress={open} />
+        <View style={styles.group}>
+          <Text accessibilityRole="header" style={styles.subheading}>Create a community</Text>
+          <TextField label="Community name" value={communityName} editable={!unavailable && !communityCreation} onChangeText={setCommunityName} />
+          <Button label={communityCreation ? "Retry community creation" : "Create community"} disabled={unavailable} loading={busy === "community-create"} onPress={createCommunity} />
+        </View>
+      </> : null}
+      {community && !selected ? <>
+        {rides.length === 0 ? <StateNotice title="No rides yet" message="Your community has no rides to show." /> : null}
+        {rides.map((ride) => <View key={ride.id} style={styles.group}>
+          <Text style={styles.body}>{ride.state === "draft" ? "Draft" : ride.state === "active" ? "Active" : "Completed"}{ride.joined ? " · Joined" : ""}</Text>
+          <Button label={rideLabel(ride)} variant="text" disabled={unavailable} onPress={() => openRide(ride.id)} />
+        </View>)}
+        {rideCursor ? <Button label="More rides" disabled={unavailable} onPress={() => openCommunity(community, true)} /> : null}
+        <Button label="Refresh rides" variant="text" disabled={unavailable} onPress={() => openCommunity(community)} />
+        {canManage ? <View style={styles.group}>
+          <Text accessibilityRole="header" style={styles.subheading}>Create a ride</Text>
+          <View accessibilityRole="radiogroup" style={styles.row}>
+            {(["immediate", "scheduled"] as const).map((value) => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: mode === value, disabled: unavailable || !!creation }} disabled={unavailable || !!creation} onPress={() => setMode(value)} style={styles.choice}>
+              <Text style={[styles.body, mode === value && styles.chosen]}>{value === "immediate" ? "Immediate" : "Scheduled"}</Text>
+            </Pressable>)}
+          </View>
+          {mode === "scheduled" ? <>
+            <Text style={styles.body}>Use your device timezone, {Intl.DateTimeFormat().resolvedOptions().timeZone}.</Text>
+            <TextField label="Scheduled date" placeholder="YYYY-MM-DD" value={date} editable={!unavailable && !creation} onChangeText={setDate} />
+            <TextField label="Scheduled time" placeholder="HH:mm" value={time} editable={!unavailable && !creation} onChangeText={setTime} />
+          </> : null}
+          <Button label={creation ? "Retry creation" : "Create ride"} loading={busy === "create"} disabled={unavailable} onPress={createRide} />
+        </View> : null}
+        <Button label="Back to communities" variant="text" disabled={unavailable || !!creation} onPress={() => {
+          setCommunity(null); setRides([]); setEventBaseline(null); setEventUpdates([]); setNotice(null);
+        }} />
+      </> : null}
+      {selected && plan ? <>
+        <Text style={styles.body}>{rideLabel(selected)}</Text>
+        <Text style={styles.subheading}>{selected.state === "draft" ? "Draft" : selected.state === "active" ? "Active" : "Completed"}{selected.joined ? " · Joined" : ""}</Text>
+        <Text accessibilityRole="header" style={styles.subheading}>Route</Text>
+        {editableRoute ? <>
+          {draft.destination ? pointFields(draft.destination, null) : <Button label="Add destination" variant="text" disabled={unavailable} onPress={() => setDraft((current) => ({ ...current, destination: blankPoint() }))} />}
+          {draft.breakpoints.map((point, index) => pointFields(point, index))}
+          <Button label="Add breakpoint" variant="text" disabled={unavailable} onPress={() => setDraft((current) => ({ ...current, breakpoints: [...current.breakpoints, blankPoint()] }))} />
+          <Button label="Save route" loading={busy === "route"} disabled={unavailable || routeReload || !dirtyRoute} onPress={saveRoute} />
+        </> : <>
+          {plan.destination ? <Text style={styles.body}>Destination · {plan.destination.latitude}, {plan.destination.longitude}</Text> : null}
+          {plan.breakpoints.map((point, index) => <Text key={index} style={styles.body}>Breakpoint {index + 1} · {point.latitude}, {point.longitude}</Text>)}
+          {!plan.destination && plan.breakpoints.length === 0 ? <Text style={styles.body}>No route has been set.</Text> : null}
+        </>}
+        <Button label={dirtyRoute || routeReload ? "Reload saved route" : "Refresh ride"} variant="text" disabled={unavailable} onPress={() => openRide(selected.id)} />
+        {canManage && selected.state === "draft" ? <Button label="Start ride" disabled={unavailable || dirtyRoute || routeReload || commandReload} loading={busy === "command"} onPress={() => command("start")} /> : null}
+        {selected.state === "active" ? <>
+          <Button label={selected.joined ? "Leave ride" : "Join ride"} disabled={unavailable || commandReload} loading={busy === "command"} onPress={() => command(selected.joined ? "leave" : "join")} />
+          <StateNotice title="Location sharing" message="Location tracking is being developed. Joining records your participation in this ride." />
+          {canManage ? <>
+            {endConfirmation ? <>
+              <StateNotice title="End this ride?" message="Ending the ride closes active participation and adds it to completed ride history." />
+              <Button label="Confirm end ride" disabled={unavailable || commandReload} onPress={() => command("end")} />
+              <Button label="Keep ride active" variant="text" disabled={unavailable} onPress={() => setEndConfirmation(false)} />
+            </> : <Button label="End ride" variant="text" disabled={unavailable || commandReload} onPress={() => setEndConfirmation(true)} />}
+          </> : null}
+        </> : null}
+        <Button label={dirtyRoute ? "Discard edits and return to rides" : "Back to rides"} variant="text" disabled={unavailable} onPress={() => { if (community) openCommunity(community); }} />
+      </> : null}
+      {community && eventUpdates.length > 0 ? <View style={styles.group}>
+        <Text accessibilityRole="header" style={styles.subheading}>Ride updates</Text>
+        {eventUpdates.map((event) => <View key={event.sequence} style={styles.group}>
+          <Text style={styles.body}>Ride {event.kind} · {new Date(event.occurredAt).toLocaleString()}</Text>
+          <Button label={`View ${event.kind} ride`} variant="text" disabled={unavailable} onPress={() => openRide(event.rideId)} />
+        </View>)}
+      </View> : null}
+      {community && eventWarning ? <StateNotice title="Ride updates unavailable" message="Refresh rides to check for recent changes." /> : null}
+    </>}
+    {notice ? <StateNotice kind={notice.error ? "error" : "info"} title={notice.title} message={notice.message} /> : null}
+    {!community ? <Button label="Back to home" variant="text" disabled={!!busy} onPress={() => router.replace("/home")} /> : null}
+  </ScrollView>;
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.background },
+  content: { paddingHorizontal: spacing.xl, gap: spacing.lg },
+  title: { ...typography.heading2, color: colors.text },
+  subheading: { ...typography.heading3, color: colors.text },
+  body: { ...typography.body, color: colors.text },
+  group: { gap: spacing.md, paddingVertical: spacing.md },
+  row: { flexDirection: "row", flexWrap: "wrap", gap: spacing.md },
+  choice: { minHeight: 48, padding: spacing.md, justifyContent: "center" },
+  chosen: { color: colors.brand, fontFamily: "Inter_700Bold" },
+});

@@ -60,10 +60,10 @@ with no implicit reactivation or phone-based merge. Its single explicit developm
 HTTP route never creates from an arbitrary login/protected request.
 
 `CommunitiesModule` imports accounts and owns atomic community/initial Leader
-creation. Its controller is a separately opted-in non-production preview;
-unresolved creator eligibility is not silently enabled by identity configuration.
-There is no membership mutation or ride/location grant. See
-[creation scope and open dependencies](../02-database/community-creation-core.md).
+creation and own-community discovery. The owner approved any active signed-in
+rider as a creator. Development HTTP remains bound to the default-off identity
+verifier and unavailable in production. There is no membership mutation or
+location grant. See [creation scope](../03-api/development-community-creation.md).
 
 The module also exports a current-membership management capability transaction
 using the approved Leader/Co-leader grants. It locks membership through protected

@@ -90,10 +90,14 @@ try {
   await assertDocumentedResponse(ready, "/health/ready");
   const community = "11111111-1111-4111-8111-111111111111";
   const ride = "22222222-2222-4222-8222-222222222222";
-  for (const [path, method, body, documentedPath = path] of [["/v1/accounts/bootstrap", "POST", {}], ["/v1/me/profile", "GET", undefined],
+  for (const [path, method, body, documentedPath = path] of [["/v1/accounts/bootstrap", "POST", {}], ["/v1/me/communities", "GET", undefined], ["/v1/me/profile", "GET", undefined],
     ["/v1/communities", "POST", { name: "container-fixture-private-marker" }],
     [`/v1/communities/${community}/rides`, "POST", { mode: "immediate" }, "/v1/communities/{communityId}/rides"],
-    ...["start", "end"].map((action) => [`/v1/communities/${community}/rides/${ride}/${action}`, "POST", {}, `/v1/communities/{communityId}/rides/{rideId}/${action}`])]) {
+    ...["start", "end", "join", "leave"].map((action) => [`/v1/communities/${community}/rides/${ride}/${action}`, "POST", {}, `/v1/communities/{communityId}/rides/{rideId}/${action}`]),
+    [`/v1/communities/${community}/rides`, "GET", undefined, "/v1/communities/{communityId}/rides"],
+    [`/v1/communities/${community}/rides/${ride}`, "GET", undefined, "/v1/communities/{communityId}/rides/{rideId}"],
+    [`/v1/communities/${community}/rides/${ride}/route`, "GET", undefined, "/v1/communities/{communityId}/rides/{rideId}/route"],
+    [`/v1/communities/${community}/rides/${ride}/route`, "PUT", { expectedRevision: 0, destination: null, breakpoints: [] }, "/v1/communities/{communityId}/rides/{rideId}/route"]]) {
     const response = await fetch(`${url}${path}`, { method, headers: { Authorization: "Bearer container-fixture-private-marker", "Content-Type": "application/json" },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     assert.equal(response.status, 503);

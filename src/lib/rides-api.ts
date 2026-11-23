@@ -1,0 +1,173 @@
+import { createProfileApi, type ProfileFailure, type ProfileTransport } from "./profile-api";
+
+export type CommunityRole = "Leader" | "Co-leader" | "Member";
+export type Community = Readonly<{ id: string; name: string; role: CommunityRole }>;
+export type Ride = Readonly<{ id: string; communityId: string; mode: "immediate" | "scheduled"; scheduledFor: string | null;
+  state: "draft" | "active" | "completed"; createdAt: string; startedAt: string | null; endedAt: string | null; joined: boolean }>;
+export type RidePoint = Readonly<{ latitude: number; longitude: number }>;
+export type RoutePlan = Readonly<{ id: string; communityId: string; revision: number; destination: RidePoint | null; breakpoints: readonly RidePoint[] }>;
+export type RideIntent = { mode: "immediate" } | { mode: "scheduled"; scheduledFor: string };
+export type RouteInput = { expectedRevision: number; destination: RidePoint | null; breakpoints: readonly RidePoint[] };
+export type RideEvent = Readonly<{ sequence: string; rideId: string; kind: "created" | "started" | "ended"; occurredAt: string }>;
+type Options = { baseUrl: string | undefined; getToken: () => Promise<string | null>; fetcher?: ProfileTransport };
+type Response = Awaited<ReturnType<ProfileTransport>>;
+export class RidesApiError extends Error {
+  constructor(readonly kind: ProfileFailure | "not-found") { super("Ride request failed."); this.name = "RidesApiError"; }
+}
+function fail(kind: RidesApiError["kind"]): never { throw new RidesApiError(kind); }
+function object(value: unknown): value is Record<string, unknown> { return !!value && typeof value === "object" && !Array.isArray(value); }
+function exact(value: unknown, names: string): value is Record<string, unknown> {
+  return object(value) && Object.keys(value).sort().join(",") === names;
+}
+function uuid(value: unknown): value is string { return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value); }
+function identifier(value: string) { if (!uuid(value)) fail("invalid"); return value; }
+function eventCursor(value: unknown): value is string {
+  return typeof value === "string" && /^(0|[1-9][0-9]*)$/.test(value) && BigInt(value) <= BigInt("9223372036854775807");
+}
+function role(value: unknown): value is CommunityRole { return value === "Leader" || value === "Co-leader" || value === "Member"; }
+function instant(value: unknown): value is string {
+  return typeof value === "string" && /^(?!0000)\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value) &&
+    Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
+}
+function point(value: unknown): RidePoint {
+  if (!exact(value, "latitude,longitude") || typeof value.latitude !== "number" || !Number.isFinite(value.latitude) || Math.abs(value.latitude) > 90 ||
+      typeof value.longitude !== "number" || !Number.isFinite(value.longitude) || Math.abs(value.longitude) > 180) fail("protocol");
+  return Object.freeze({ latitude: value.latitude, longitude: value.longitude });
+}
+function ride(value: unknown, communityId: string): Ride {
+  if (!exact(value, "communityId,createdAt,endedAt,id,joined,mode,scheduledFor,startedAt,state") || !uuid(value.id) || value.communityId !== communityId ||
+      !["immediate", "scheduled"].includes(value.mode as string) || !["draft", "active", "completed"].includes(value.state as string) ||
+      !instant(value.createdAt) || !(value.scheduledFor === null || instant(value.scheduledFor)) ||
+      !(value.startedAt === null || instant(value.startedAt)) || !(value.endedAt === null || instant(value.endedAt)) || typeof value.joined !== "boolean" ||
+      (value.mode === "immediate" ? value.scheduledFor !== null : value.scheduledFor === null) ||
+      (value.state === "draft" ? value.startedAt !== null || value.endedAt !== null : value.startedAt === null) ||
+      (value.state === "completed" ? value.endedAt === null : value.endedAt !== null) || (value.state !== "active" && value.joined)) fail("protocol");
+  return Object.freeze(value as unknown as Ride);
+}
+function route(value: unknown, communityId: string, id: string): RoutePlan {
+  if (!exact(value, "breakpoints,communityId,destination,id,revision") || value.id !== id || value.communityId !== communityId ||
+      typeof value.revision !== "number" || !Number.isInteger(value.revision) || value.revision < 0 || value.revision > 2147483647 || !Array.isArray(value.breakpoints)) fail("protocol");
+  return Object.freeze({ id, communityId, revision: value.revision, destination: value.destination === null ? null : point(value.destination),
+    breakpoints: Object.freeze(Array.from(value.breakpoints, point)) });
+}
+
+export function createRidesApi(options: Options) {
+  // Reuse bootstrap and its HTTPS configuration checks from the existing account client.
+  const accounts = createProfileApi(options);
+  const base = new URL(options.baseUrl!.trim()).toString().replace(/\/+$/, "");
+  const fetcher = options.fetcher ?? globalThis.fetch;
+  async function request(path: string, method: string, body?: unknown, key?: string, signal?: AbortSignal) {
+    if (signal?.aborted) return fail("cancelled");
+    let token: string | null;
+    try { token = await options.getToken(); } catch { return fail("authentication"); }
+    if (signal?.aborted) return fail("cancelled");
+    if (!token || /[^\x21-\x7e]/.test(token)) return fail("authentication");
+    let response: Response;
+    try {
+      response = await fetcher(base + path, { method, credentials: "omit", redirect: "error", signal,
+        headers: { Authorization: `Bearer ${token}`, Accept: "application/json", "Cache-Control": "no-store",
+          ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...(key ? { "Idempotency-Key": key } : {}) },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    } catch { return fail(signal?.aborted ? "cancelled" : "network"); }
+    if (signal?.aborted) return fail("cancelled");
+    if (response.redirected || response.headers.get("cache-control") !== "no-store" || !uuid(response.headers.get("x-request-id")) ||
+        response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") return fail("protocol");
+    let value: unknown;
+    try { value = await response.json(); } catch { return fail("protocol"); }
+    if (signal?.aborted) return fail("cancelled");
+    if (![200, 201].includes(response.status)) {
+      if (!object(value) || value.statusCode !== response.status || value.requestId !== response.headers.get("x-request-id")) return fail("protocol");
+      if (response.status === 401) return fail("authentication");
+      if (response.status === 403) return fail("forbidden");
+      if (response.status === 404) return fail("not-found");
+      if (response.status === 409) return fail("conflict");
+      if ([400, 415].includes(response.status)) return fail("invalid");
+      return fail("unavailable");
+    }
+    if (response.status !== (method === "POST" && (path.endsWith("/rides") || path === "/v1/communities") ? 201 : 200)) return fail("protocol");
+    return value;
+  }
+  function path(communityId: string, id?: string) { return `/v1/communities/${identifier(communityId)}/rides${id ? `/${identifier(id)}` : ""}`; }
+  function cursor(after?: string) { return after ? `?after=${identifier(after)}` : ""; }
+
+  return Object.freeze({
+    bootstrap: accounts.bootstrap,
+    async events(communityId: string, after?: string, signal?: AbortSignal) {
+      if (after !== undefined && !eventCursor(after)) return fail("invalid");
+      const value = await request(`/v1/communities/${identifier(communityId)}/ride-events${after === undefined ? "" : `?after=${after}`}`,
+        "GET", undefined, undefined, signal);
+      if (!exact(value, "events,hasMore,nextCursor") || !Array.isArray(value.events) || value.events.length > 50 ||
+          !eventCursor(value.nextCursor) || typeof value.hasMore !== "boolean") return fail("protocol");
+      const events = value.events.map((item): RideEvent => {
+        if (!exact(item, "kind,occurredAt,rideId,sequence") || !eventCursor(item.sequence) || !uuid(item.rideId) ||
+            !["created", "started", "ended"].includes(item.kind as string) || !instant(item.occurredAt)) return fail("protocol");
+        return Object.freeze({ sequence: item.sequence, rideId: item.rideId, kind: item.kind as RideEvent["kind"], occurredAt: item.occurredAt });
+      });
+      if (after === undefined ? events.length !== 0 || value.hasMore :
+          events.some((item, index) => BigInt(item.sequence) <= BigInt(index === 0 ? after : events[index - 1].sequence)) ||
+          (events.at(-1)?.sequence ?? after) !== value.nextCursor || value.hasMore && events.length !== 50) return fail("protocol");
+      return { events, nextCursor: value.nextCursor, hasMore: value.hasMore };
+    },
+    async createCommunity(name: string, key: string, signal?: AbortSignal): Promise<{ id: string; name: string }> {
+      identifier(key);
+      const value = await request("/v1/communities", "POST", { name }, key, signal);
+      if (!exact(value, "id,name,role") || !uuid(value.id) || value.name !== name.normalize("NFC").trim() || value.role !== "Leader") fail("protocol");
+      return { id: value.id, name: value.name as string };
+    },
+    async communities(after?: string, signal?: AbortSignal) {
+      const value = await request("/v1/me/communities" + cursor(after), "GET", undefined, undefined, signal);
+      if (!exact(value, "communities,nextCursor") || !Array.isArray(value.communities) || value.communities.length > 50 ||
+          !(value.nextCursor === null || uuid(value.nextCursor)) || value.nextCursor === after) return fail("protocol");
+      const communities = value.communities.map((item): Community => {
+        if (!exact(item, "id,name,role") || !uuid(item.id) || typeof item.name !== "string" || !item.name.trim() || !role(item.role)) return fail("protocol");
+        return Object.freeze({ id: item.id, name: item.name, role: item.role });
+      });
+      if (new Set(communities.map((item) => item.id)).size !== communities.length ||
+          (value.nextCursor !== null && (communities.length !== 50 || value.nextCursor !== communities[49].id))) return fail("protocol");
+      return { communities, nextCursor: value.nextCursor };
+    },
+    async list(communityId: string, after?: string, signal?: AbortSignal) {
+      const value = await request(path(communityId) + cursor(after), "GET", undefined, undefined, signal);
+      if (!exact(value, "nextCursor,rides,role") || !role(value.role) || !Array.isArray(value.rides) || value.rides.length > 50 ||
+          !(value.nextCursor === null || uuid(value.nextCursor)) || value.nextCursor === after) return fail("protocol");
+      const rides = value.rides.map((item) => ride(item, communityId));
+      if (new Set(rides.map((item) => item.id)).size !== rides.length ||
+          (value.nextCursor !== null && (rides.length !== 50 || value.nextCursor !== rides[49].id))) return fail("protocol");
+      return { role: value.role, rides, nextCursor: value.nextCursor };
+    },
+    async get(communityId: string, id: string, signal?: AbortSignal) {
+      const value = await request(path(communityId, id), "GET", undefined, undefined, signal);
+      if (!exact(value, "ride,role") || !role(value.role)) return fail("protocol");
+      const selected = ride(value.ride, communityId);
+      if (selected.id !== id) return fail("protocol");
+      return { role: value.role, ride: selected };
+    },
+    async create(communityId: string, input: RideIntent, key: string, signal?: AbortSignal) {
+      identifier(key);
+      const value = await request(path(communityId), "POST", input, key, signal);
+      if (!exact(value, "communityId,id,mode,scheduledFor,state") || !uuid(value.id) || value.communityId !== communityId || value.state !== "draft" ||
+          value.mode !== input.mode || value.scheduledFor !== (input.mode === "scheduled" ? input.scheduledFor : null)) return fail("protocol");
+      return value.id;
+    },
+    async transition(communityId: string, id: string, action: "start" | "end", signal?: AbortSignal) {
+      const value = await request(path(communityId, id) + "/" + action, "POST", {}, undefined, signal);
+      if (!exact(value, "communityId,endedAt,id,startedAt,state") || value.id !== id || value.communityId !== communityId || !instant(value.startedAt) ||
+          (action === "start" ? value.state !== "active" || value.endedAt !== null : value.state !== "completed" || !instant(value.endedAt))) fail("protocol");
+    },
+    async participate(communityId: string, id: string, joining: boolean, signal?: AbortSignal) {
+      const value = await request(path(communityId, id) + (joining ? "/join" : "/leave"), "POST", {}, undefined, signal);
+      if (!exact(value, "communityId,id,joined,role") || value.id !== id || value.communityId !== communityId || value.joined !== joining || !role(value.role)) fail("protocol");
+    },
+    async route(communityId: string, id: string, signal?: AbortSignal) {
+      return route(await request(path(communityId, id) + "/route", "GET", undefined, undefined, signal), communityId, id);
+    },
+    async saveRoute(communityId: string, id: string, input: RouteInput, signal?: AbortSignal) {
+      const saved = route(await request(path(communityId, id) + "/route", "PUT", input, undefined, signal), communityId, id);
+      const samePoint = (left: RidePoint | null, right: RidePoint | null) => left === null || right === null
+        ? left === right : left.latitude === right.latitude && left.longitude === right.longitude;
+      if (saved.revision !== input.expectedRevision + 1 || !samePoint(saved.destination, input.destination) ||
+          saved.breakpoints.length !== input.breakpoints.length || !saved.breakpoints.every((point, index) => samePoint(point, input.breakpoints[index]))) fail("protocol");
+      return saved;
+    },
+  });
+}

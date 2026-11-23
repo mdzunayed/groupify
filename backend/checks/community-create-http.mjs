@@ -80,16 +80,11 @@ test("real community verification fails closed when disabled or in production", 
   }
 });
 
-test("community preview is unavailable by default and requires exact opt-in plus non-production mode", async () => {
-  for (const [mode, flag] of [["test", undefined], ["test", "false"], ["test", "TRUE"], [undefined, "true"], ["production", "true"]]) {
-    if (mode === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = mode;
-    if (flag === undefined) delete process.env.GROUPIFY_DEV_COMMUNITY_CREATION_ENABLED; else process.env.GROUPIFY_DEV_COMMUNITY_CREATION_ENABLED = flag;
-    const { url, calls } = await start(true, false);
-    const result = await request(url);
-    assert.equal(result.status, 503); await assertDocumentedResponse(result, path, "post");
-    assert.equal(calls.length, 0);
-    await app.close(); app = undefined;
-  }
+test("approved active-account creation no longer needs the historical preview flag", async () => {
+  delete process.env.GROUPIFY_DEV_COMMUNITY_CREATION_ENABLED;
+  const { url, calls } = await start(true, false);
+  assert.equal((await request(url)).status, 201);
+  assert.equal(calls.length, 1);
 });
 
 test("community creation adds no listing, membership or role route", async () => {

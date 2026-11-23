@@ -126,9 +126,9 @@ test("ride response contracts refuse extra/private fields, wrong mode/time combi
   }
 });
 
-test("ride commands add no listing, detail, participant, route or active communication endpoints", async () => {
+test("ride workflow exposes no unsupported route mutation or communication endpoints", async () => {
   const { url } = await start();
-  for (const [method, suffix] of [["GET", ""], ["GET", `/${id}`], ["POST", `/${id}/join`], ["POST", `/${id}/leave`], ["PATCH", `/${id}/route`], ["POST", `/${id}/chat`], ["POST", `/${id}/tracking`]]) {
+  for (const [method, suffix] of [["PATCH", `/${id}/route`], ["POST", `/${id}/chat`], ["POST", `/${id}/tracking`]]) {
     const response = await fetch(`${url}${base}${suffix}`, { method }); assert.equal(response.status, 404); await assertSharedErrorResponse(response);
   }
 });

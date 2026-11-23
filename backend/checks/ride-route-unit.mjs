@@ -16,10 +16,12 @@ function row(plan = empty, revision = 0, state = "draft") {
 function fixture(rows) {
   const calls = [];
   const queries = [];
-  const service = new RideRouteService({ withManagementCapability: async (...args) => {
+  const access = { withManagementCapability: async (...args) => {
     calls.push(args.slice(0, 3));
     return args[3]({ query: async (...query) => { queries.push(query); return { rows: rows.shift() }; } }, { communityId });
-  } });
+  } };
+  access.withMembership = (token, scope, operation) => access.withManagementCapability(token, scope, "membership", operation);
+  const service = new RideRouteService(access);
   return { service, calls, queries };
 }
 
@@ -29,7 +31,7 @@ test("route reads and replacements use community ride authority and return deepl
   assert.deepEqual(await service.get("fixture", communityId, id), { id, communityId, revision: 0, ...empty });
   const value = await service.replace("fixture", communityId, id, { expectedRevision: 0, ...plan });
   assert.deepEqual(value, { id, communityId, revision: 1, ...plan });
-  assert.deepEqual(calls, Array(2).fill(["fixture", communityId, "manage_rides"]));
+  assert.deepEqual(calls, [["fixture", communityId, "membership"], ["fixture", communityId, "manage_rides"]]);
   assert.deepEqual(queries[0][1], [id, communityId]);
   assert.deepEqual(queries[2][1], [id, JSON.stringify(plan)]);
   for (const object of [value, value.destination, value.breakpoints, ...value.breakpoints]) assert.ok(Object.isFrozen(object));

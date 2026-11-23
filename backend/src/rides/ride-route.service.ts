@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import type { Client } from "pg";
 
-import { CommunityAuthorizationService } from "../communities/community-authorization.service";
+import { CommunityAuthorizationService, type AuthorizedCommunity } from "../communities/community-authorization.service";
 
 export type RidePoint = Readonly<{ latitude: number; longitude: number }>;
 type RoutePlan = Readonly<{ destination: RidePoint | null; breakpoints: readonly RidePoint[] }>;
@@ -43,12 +43,12 @@ export class RideRouteService {
   constructor(private readonly communities: CommunityAuthorizationService) {}
 
   get(authorization: unknown, communityId: unknown, rideId: unknown): Promise<RideRoute> {
-    return this.withRide(authorization, communityId, rideId, async (_client, ride) => result(ride));
+    return this.withRide(authorization, communityId, rideId, false, async (_client, ride) => result(ride));
   }
 
   async replace(authorization: unknown, communityId: unknown, rideId: unknown, input: unknown): Promise<RideRoute> {
     const value = replacement(input);
-    return this.withRide(authorization, communityId, rideId, async (client, ride) => {
+    return this.withRide(authorization, communityId, rideId, true, async (client, ride) => {
       if (ride.state !== "draft") throw new ConflictException("Only a draft ride route can be changed");
       if (ride.route_revision !== value.expectedRevision || ride.route_revision === 2147483647) {
         throw new ConflictException("Ride route revision has changed");
@@ -62,9 +62,9 @@ export class RideRouteService {
     });
   }
 
-  private withRide<T>(authorization: unknown, communityId: unknown, rideId: unknown,
+  private withRide<T>(authorization: unknown, communityId: unknown, rideId: unknown, editing: boolean,
     operation: (client: Client, ride: RouteRow) => Promise<T>): Promise<T> {
-    return this.communities.withManagementCapability(authorization, communityId, "manage_rides", async (client, context) => {
+    const selectedRide = async (client: Client, context: AuthorizedCommunity) => {
       if (typeof rideId !== "string" || rideId.length !== 36 || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rideId)) {
         throw new BadRequestException("Ride id is invalid");
       }
@@ -75,6 +75,9 @@ export class RideRouteService {
       `, [rideId, context.communityId]);
       if (!selected.rows[0]) throw new NotFoundException("Ride is unavailable");
       return operation(client, selected.rows[0]);
-    });
+    };
+    return editing
+      ? this.communities.withManagementCapability(authorization, communityId, "manage_rides", selectedRide)
+      : this.communities.withMembership(authorization, communityId, selectedRide);
   }
 }

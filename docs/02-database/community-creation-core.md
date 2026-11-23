@@ -1,5 +1,10 @@
 # Community creation core
 
+This page records the original core increment. The owner's later eligibility
+decision and current API/app flow are documented in
+[ADR-028](../01-architecture/architecture-decisions/ADR-028-community-ride-workflows.md)
+and [development community creation](../03-api/development-community-creation.md).
+
 **Implementation in review, not P6 acceptance.** An explicitly enabled, default-off
 [development HTTP preview](../03-api/development-community-creation.md) now wraps
 the core. Production creation eligibility remains unresolved; no app screen,

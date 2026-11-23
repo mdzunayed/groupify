@@ -1,52 +1,23 @@
-# Development ride commands
+# Development ride workflows
 
-Status: partial P7 API increment in review, not a production API or phase
-acceptance. Community Leaders/Co-leaders manage rides; the owner confirmed their
-start/end authority2026-11-14. These commands present the existing internal
-[creation](../02-database/ride-creation-core.md) and
-[lifecycle](../02-database/ride-lifecycle-core.md) transactions without a new
-authorization grant. They use the existing disabled-by-default, non-production
-development identity settings; no additional preview flag or provider is added.
+Status: P7 implementation in review. The [OpenAPI contract](openapi.json) is authoritative for exact payloads, headers and errors; [ADR-028](../01-architecture/architecture-decisions/ADR-028-community-ride-workflows.md) records the permission and event rules.
 
-All commands require a current development Bearer session, active mapped account
-and current Leader/Co-leader membership in the path community. Authentication
-never implicitly provisions an account or community. A community creation preview
-remains separately gated because its creator eligibility is unresolved.
+All routes require the current verified development Bearer session and an active mapped account. The verifier is disabled by default and unavailable in production. Authentication does not create an account. Members can list/read rides and planned routes. Current Leaders and Co-leaders can create drafts, replace draft routes and start/end rides. Current members can explicitly join/leave active rides. Roles are inherited from current community membership. Neither creation nor joining starts tracking or other active communication.
 
-| Command | Request | Successful result |
-| --- | --- | --- |
-| POST `/v1/communities/{communityId}/rides` | Exact JSON `{ "mode": "immediate" }` or `{ "mode": "scheduled", "scheduledFor": "2099-01-01T00:00:00.000Z" }` (synthetic example) | 201 committed draft: id, communityId, mode, scheduledFor, state |
-| POST `/v1/communities/{communityId}/rides/{rideId}/start` | Empty body or JSON `{}` | 200 current committed active state: id, communityId, state, startedAt, endedAt |
-| POST `/v1/communities/{communityId}/rides/{rideId}/end` | Empty body or JSON `{}` | 200 current committed completed state with the same lifecycle fields |
+| Endpoint under `/v1/communities/{communityId}` | Result |
+| --- | --- |
+| `GET /rides` and `GET /rides/{rideId}` | Newest-first paginated metadata and own current joined state |
+| `POST /rides` | Immediate or scheduled draft with optional UUID `Idempotency-Key` |
+| `GET /rides/{rideId}/route` | Optional destination, ordered breakpoints and route revision |
+| `PUT /rides/{rideId}/route` | Complete draft-only replacement using `expectedRevision` |
+| `POST /rides/{rideId}/start` and `/end` | Explicit idempotent lifecycle transitions |
+| `POST /rides/{rideId}/join` and `/leave` | Explicit active-only participation |
+| `GET /ride-events` | Baseline cursor or up to 50 committed created/started/ended events after a decimal cursor |
 
-Creation accepts only application/json and exactly the selected mode's fields.
-Schedules require canonical UTC milliseconds in years1–9999 and a real calendar
-instant; offsets, absent milliseconds, noncanonical dates, invalid dates and
-unknown fields are refused400. The server converts the validated string into the
-internal Date; PostgreSQL decides whether it is still future at insertion. No
-schedule horizon is added. Commands reject all query selectors. Start/end accept
-no state, actor, role, participant or tracking fields. A nonempty body must be JSON.
+All successful reads and writes return correlated JSON with `Cache-Control: no-store`. Invalid selector/body values, unavailable membership, state conflicts and database/provider failures use the existing safe error envelope. A missing or differently scoped ride returns 404 after community authorization. Query parameters are limited to the documented cursor on collection reads. Bodyless reads and exact command payloads reject caller-supplied role, actor, state, participant and tracking selectors.
 
-Success and errors are no-store JSON with a fresh server X-Request-Id. Errors use
-the existing fixed safe envelope; provider/SQL/body data is not reflected. No
-cookie, redirect, Location header, profile/actor details or membership assertion is
-returned. Disabled/production/misconfigured identity fails503; invalid session401;
-missing/inactive account or insufficient community role403; invalid ID/input400;
-wrong content type415; missing/differently scoped ride404 after authorization;
-invalid transition409. Existing parser/error conventions also apply.
+The client requests the event baseline before loading a community's ride list. Foreground polling then follows the cursor; it drains `hasMore` pages and shows lifecycle updates with a link to current detail. Polling failure is shown without claiming push or device delivery. A later P11 notification transport can consume the durable server state, subject to its own authorization and delivery model.
 
-Draft creation is not idempotent: separate POSTs create separate rides. A timeout
-or missing response may follow a successful commit. There is no blind retry,
-idempotency key or unknown-write reconciliation contract yet, so no creation app
-flow is enabled. Start/end are safe state retries after fresh authorization:
-start on active and end on completed preserve existing timestamps/actors; end on
-draft/start on completed conflict. Both modes require manual start/end; explicit
-start may precede a planned schedule and never implies automatic participation.
+Scheduled creation requires a canonical UTC millisecond instant in the future according to the database clock. Both modes require explicit start. A keyed creation retry returns its original draft receipt even after the ride advances; the client reads detail for the current state. Reuse with a different intention conflicts. Unkeyed POSTs remain independent creations. Route writes are whole-plan and revision checked. After an uncertain command outcome the app requires refresh before another command.
 
-No list/detail endpoint, community metadata visibility, join/leave, other ride
-roles, cancellation/reopening, notification, route/map, tracking consent, active
-communication/location access or ride-history visibility is implemented here.
-Live Clerk/default native claims and physical Android remain unverified. Real
-loopback HTTP/SQL checks stub upstream identity only; mocked controller checks
-prove serialization/validation, not a live session. Production identity, abuse
-policy/rate limits, audit operations and deployment remain separate work.
+This implementation has no production identity enablement, auto-start, cancellation/reopening, active rerouting, location tracking, route provider, chat/PTT/SOS, push receipt, member invitation or deletion workflow. Historical participation rows are not current active capability. Live Clerk and physical-device evidence remain required for release.

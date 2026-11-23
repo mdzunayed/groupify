@@ -1,0 +1,19 @@
+# ADR-028: Community ride workflows and lifecycle events
+
+Status: implemented for review on 2026-11-23. The owner approved current community membership for viewing and joining active rides, inherited Leader/Co-leader/Member roles, and creation of a community by any active signed-in rider. This record does not select map, location, push, or production identity providers.
+
+## Decision
+
+An active mapped rider may create a community and becomes its initial Leader. Current community members may list and read its rides and their planned coordinates. Current Leaders and Co-leaders may create immediate or scheduled draft rides, edit a complete draft route, and explicitly start/end rides. Every current member may explicitly join/leave an active ride. Joining records participation only; it never consents to location sharing. There is no separately stored ride role. A current role is read inside each authorized transaction.
+
+Development HTTP creation accepts an optional UUID Idempotency-Key. The server stores the normalized creation intention and original receipt atomically with the new community or ride. A matching retry recovers that receipt after fresh authorization; a changed intention conflicts. The app retains the key through an uncertain response and fetches current ride detail after recovery. Start/end and join/leave are state-safe retries, with fresh authorization. A route replacement uses a draft-only revision precondition. An uncertain route/command response requires a fresh read before another change.
+
+Lifecycle events are created by a SQL trigger in the same transaction as ride insert or state transition. The event types are created, started, ended. Each community has its own transactional sequence counter. Incrementing its row holds a lock until commit, so later committed events cannot become visible behind a cursor. Idempotent transition retries do not emit duplicates. Rollback removes both the state change and event. The event feed requires current community membership, returns at most 50 ordered events, and exposes only ride ID, kind, timestamp and sequence. A no-cursor request returns the current baseline. The app obtains this baseline before its initial ride list, then polls while foregrounded and reconciles by reading current ride details. This is an in-app lifecycle notification. Push/device delivery belongs to P11 and is not claimed here.
+
+A shared internal active-participant authorization service requires an active mapped account, current community membership, an active ride and current non-left participation. It holds membership, ride and participant row locks through the callback transaction. Current managers do not implicitly become participants. It is a boundary for later P9–P12 capabilities, with no public tracking/chat/PTT/SOS grant at this stage.
+
+## Boundaries and evidence
+
+The development identity verifier remains disabled by default and unavailable in production. No member invitation or membership-management UI is implied. Scheduled rides require explicit start; reaching the planned time does not auto-start or auto-join them. Completed rides remain visible with historical route/participation records but do not grant active capability. The events migration does not invent past events for rides created before it. The feed has no notification preferences, push delivery, read receipts, or device-delivery evidence.
+
+The P7 workflow checks exercise actual PostGIS transactions, concurrent idempotent writes, role demotion/removal, event ordering and rollback, and lifecycle/participation boundaries. Rendered Router checks cover manager/member flows, unknown responses, session cleanup and foreground event display. Chromium exercises the ride flow against the actual backend with only upstream identity stubbed. Live Clerk, native Android, provider deployment and owner phase acceptance remain separate evidence.

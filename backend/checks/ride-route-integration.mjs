@@ -100,7 +100,7 @@ test("route reads and writes retain account, membership and community isolation"
   const ride = await draft();
   const attempt = (token, scope = community, rideId = ride.id) => routes.replace(token, scope, rideId, { expectedRevision: 0, ...plan });
   await assert.rejects(attempt("member"), (error) => error.getStatus() === 403);
-  await assert.rejects(routes.get("member", community, ride.id), (error) => error.getStatus() === 403);
+  assert.equal((await routes.get("member", community, ride.id)).revision, 0);
   await fixtureAccount("other");
   const other = await fixtureCommunity("other");
   await assert.rejects(attempt("leader", other), (error) => error.getStatus() === 403);
@@ -171,7 +171,7 @@ test("route replacement and start serialize, preserving the plan through complet
   assert.deepEqual(await routes.get("co-leader", community, ride.id), saved);
 });
 
-test("membership demotion waits for route commit and blocks subsequent reads and writes", async () => {
+test("membership demotion waits for route commit and blocks subsequent writes and removal blocks reads", async () => {
   const ride = await draft();
   const writer = new pg.Client({ connectionString: process.env.DATABASE_URL });
   await writer.connect();
@@ -198,6 +198,8 @@ test("membership demotion waits for route commit and blocks subsequent reads and
     }
     assert.ok(waiting, "PostgreSQL must observe demotion waiting on route management");
     release(); await operation; await change;
+    assert.equal((await routes.get("co-leader", community, ride.id)).revision, 1);
+    await admin.query("DELETE FROM community_memberships WHERE community_id = $1 AND account_id = $2", [community, coLeader]);
     await assert.rejects(routes.get("co-leader", community, ride.id), (error) => error.getStatus() === 403);
     await assert.rejects(routes.replace("co-leader", community, ride.id, { expectedRevision: 1, ...empty }), (error) => error.getStatus() === 403);
   } finally { release(); await operation.catch(() => undefined); await change?.catch(() => undefined); await writer.end(); }

@@ -27,7 +27,7 @@ export default function Home() {
       </View>
       <Text style={styles.subtitle}>Your ride, connected.</Text>
       <Button label="Rider details" onPress={() => router.push("/profile")} />
-      <StateNotice title="Rides are coming" message="Communities and rides are still being built. Your ride list is not available yet." />
+      <Button label="Rides" onPress={() => router.push("/rides")} />
       <StateNotice title="Location sharing" message="This screen does not track or share your location. When tracking is available, sharing will require joining an active ride and enabling tracking." />
       <SignOutButton />
     </ScrollView>

@@ -9,7 +9,7 @@ const user = userEvent.setup();
 it('redirects a signed-out home deep link to the public route', async () => {
   await renderRouter('./src/app', { initialUrl: '/home' });
   expect(screen).toHavePathname('/');
-  expect(screen.queryByText('Rides are coming')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Rides' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Continue to welcome' })).toBeVisible();
 });
 
@@ -17,17 +17,17 @@ it.each(['/', '/home'])('opens home for an existing signed-in session from %s', 
   resetIdentity({ isSignedIn: true });
   await renderRouter('./src/app', { initialUrl });
   expect(screen).toHavePathname('/home');
-  expect(screen.getByText('Rides are coming')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Rides' })).toBeVisible();
 });
 
 it('removes the public route after authentication and home after session loss', async () => {
   await renderRouter('./src/app');
   await act(async () => { setIdentity({ isSignedIn: true }); });
   await waitFor(() => { expect(screen).toHavePathname('/home'); });
-  expect(screen.getByText('Rides are coming')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Rides' })).toBeVisible();
   await act(async () => { setIdentity({ isSignedIn: false }); });
   await waitFor(() => { expect(screen).toHavePathname('/'); });
-  expect(screen.queryByText('Rides are coming')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Rides' })).toBeNull();
   expect(screen).toHaveRouterState(expect.objectContaining({
     routes: [expect.objectContaining({ state: expect.objectContaining({
       routes: [expect.objectContaining({ name: 'index' })],
@@ -39,7 +39,7 @@ it('keeps home hidden while the session is loading', async () => {
   resetIdentity({ isLoaded: false, isSignedIn: true });
   await renderRouter('./src/app', { initialUrl: '/home' });
   expect(screen.getByText('Loading your session')).toBeVisible();
-  expect(screen.queryByText('Rides are coming')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Rides' })).toBeNull();
   await act(async () => { setIdentity({ isLoaded: true }); });
   await waitFor(() => { expect(screen).toHavePathname('/home'); });
 });
@@ -51,7 +51,7 @@ it.each([
   resetIdentity({ isSignedIn: true, session });
   await renderRouter('./src/app', { initialUrl: '/home' });
   expect(screen.getByText('One more step is needed')).toBeVisible();
-  expect(screen.queryByText('Rides are coming')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Rides' })).toBeNull();
   await user.press(screen.getByRole('button', { name: 'Sign out' }));
   await waitFor(() => { expect(screen).toHavePathname('/'); });
   expect(signOut).toHaveBeenCalledTimes(1);
@@ -74,5 +74,5 @@ it('retains home on failed sign-out and redirects only after a successful retry'
   await user.press(screen.getByRole('button', { name: 'Sign out' }));
   await waitFor(() => { expect(screen).toHavePathname('/'); });
   expect(signOut).toHaveBeenCalledTimes(2);
-  expect(screen.queryByText('Rides are coming')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Rides' })).toBeNull();
 });

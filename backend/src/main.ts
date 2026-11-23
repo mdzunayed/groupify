@@ -4,6 +4,7 @@ import { ConsoleLogger } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 
 import { AppModule } from "./app.module";
+import { configureDevelopmentCors } from "./http/development-cors";
 
 const logger = new ConsoleLogger({ json: true });
 
@@ -19,6 +20,7 @@ async function bootstrap() {
     abortOnError: false,
   });
   try {
+    configureDevelopmentCors(app);
     app.enableShutdownHooks();
     await app.listen(port, process.env.HOST ?? "127.0.0.1");
   } catch (error) {

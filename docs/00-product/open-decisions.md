@@ -36,6 +36,10 @@ Every question in the tables is an **Open question**. None is an approved produc
 
 ## Resolved decisions
 
+**Approved community eligibility — resolved on 2026-11-23.** The owner approved creation by any active, signed-in rider, who becomes the community's initial Leader. This replaces the earlier eligibility restriction and removes the need for a separate community-creation preview flag. Current identity/account checks still apply.
+
+**Approved ride participation — OD-14/OD-21 partially resolved on 2026-11-23.** The owner selected community membership and roles. Every current community member may view its rides and explicitly join or leave an active ride. Ride roles inherit current community roles. Start/end remain community Leader/Co-leader operations. Tracking continues to require a separate opt-in. Invitation mechanisms, leadership succession, cancellation and reopening remain open.
+
 **Approved decision — OD-01 resolved:** The product owner selected Expo/React Native and authorized changing Kotlin/Compose as the primary application direction. Retained native directions and their integration remain subject to further decisions; see [ADR-001](../01-architecture/architecture-decisions/ADR-001-client-stack.md).
 
 **Approved decision — OD-02 resolved on 2026-11-11:** The owner selected TypeScript/NestJS as a modular monolith with PostgreSQL/PostGIS, Redis and WebSockets; see [ADR-002](../01-architecture/architecture-decisions/ADR-002-backend.md). Hosting, schema, capacity scenarios and implementation details remain open.
@@ -49,6 +53,8 @@ Every question in the tables is an **Open question**. None is an approved produc
 **Approved visual direction — OD-19 partially resolved on 2026-11-11:** The owner selected the helmet-and-road logo and Inter typography from the design-system reference. This does not change the approved PTT interaction, role vocabulary, or active-ride location boundary.
 
 **Approved ride authority — OD-14/OD-21 partially resolved on2026-11-14:** Asked whether community or separately assigned ride leadership should control start/end, the owner answered “Community Leader/Co-leaders manage start and end”. Participation, tracking consent, other role assignments, cancellation/reopening, notifications and remaining route/lifecycle details are not resolved by that answer. See [ADR-026](../01-architecture/architecture-decisions/ADR-026-community-ride-lifecycle.md) for the narrow internal implementation direction in review.
+
+The implemented workflow for these 2026-11-23 decisions is recorded in [ADR-028](../01-architecture/architecture-decisions/ADR-028-community-ride-workflows.md).
 
 ## Dependency on decisions
 
