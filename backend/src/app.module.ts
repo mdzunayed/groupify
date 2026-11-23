@@ -8,6 +8,7 @@ import { IdentityModule } from "./identity/identity.module";
 import { RealtimeModule } from "./realtime/realtime.module";
 import { ProfilesModule } from "./profiles/profiles.module";
 import { RidesModule } from "./rides/rides.module";
+import { TrackingModule } from "./tracking/tracking.module";
 
-@Module({ imports: [HttpInfrastructureModule, HealthModule, IdentityModule, AccountsModule, CommunitiesModule, RealtimeModule, ProfilesModule, RidesModule] })
+@Module({ imports: [HttpInfrastructureModule, HealthModule, IdentityModule, AccountsModule, CommunitiesModule, RealtimeModule, ProfilesModule, RidesModule, TrackingModule] })
 export class AppModule {}

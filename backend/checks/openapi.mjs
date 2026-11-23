@@ -25,13 +25,16 @@ after(async () => { if (app) await app.close(); });
 test("the OpenAPI document describes implemented health, development account/profile community creation and scoped ride commands", async () => {
   const document = await loadContract();
   assert.equal(document.openapi, "3.0.3");
-  assert.deepEqual(Object.keys(document.paths).sort(), ["/health/live", "/health/ready", "/v1/accounts/bootstrap", "/v1/communities", "/v1/communities/{communityId}/ride-events", "/v1/communities/{communityId}/rides", "/v1/communities/{communityId}/rides/{rideId}", "/v1/communities/{communityId}/rides/{rideId}/end", "/v1/communities/{communityId}/rides/{rideId}/join", "/v1/communities/{communityId}/rides/{rideId}/leave", "/v1/communities/{communityId}/rides/{rideId}/route", "/v1/communities/{communityId}/rides/{rideId}/start", "/v1/me/communities", "/v1/me/profile"]);
+  assert.deepEqual(Object.keys(document.paths).sort(), ["/health/live", "/health/ready", "/v1/accounts/bootstrap", "/v1/communities", "/v1/communities/{communityId}/ride-events", "/v1/communities/{communityId}/rides", "/v1/communities/{communityId}/rides/{rideId}", "/v1/communities/{communityId}/rides/{rideId}/end", "/v1/communities/{communityId}/rides/{rideId}/join", "/v1/communities/{communityId}/rides/{rideId}/leave", "/v1/communities/{communityId}/rides/{rideId}/location-consent", "/v1/communities/{communityId}/rides/{rideId}/route", "/v1/communities/{communityId}/rides/{rideId}/start", "/v1/me/communities", "/v1/me/profile"]);
   assert.deepEqual(document.security, []);
   assert.deepEqual(document.paths["/v1/accounts/bootstrap"].post.security, [{ DevelopmentBearer: [] }]);
   assert.deepEqual(document.paths["/v1/communities"].post.security, [{ DevelopmentBearer: [] }]);
   for (const method of ["get", "post", "patch"]) assert.deepEqual(document.paths["/v1/me/communities", "/v1/me/profile"][method].security, [{ DevelopmentBearer: [] }]);
   for (const path of Object.keys(document.paths).filter((path) => path.includes("/rides"))) for (const operation of Object.values(document.paths[path])) assert.deepEqual(operation.security, [{ DevelopmentBearer: [] }]);
   assert.deepEqual(document.paths["/v1/communities/{communityId}/ride-events"].get.security, [{ DevelopmentBearer: [] }]);
+  for (const operation of Object.values(document.paths["/v1/communities/{communityId}/rides/{rideId}/location-consent"])) {
+    assert.deepEqual(operation.security, [{ DevelopmentBearer: [] }]);
+  }
   assert.equal(document.servers, undefined);
 });
 

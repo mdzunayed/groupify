@@ -97,6 +97,8 @@ try {
     [`/v1/communities/${community}/rides`, "GET", undefined, "/v1/communities/{communityId}/rides"],
     [`/v1/communities/${community}/rides/${ride}`, "GET", undefined, "/v1/communities/{communityId}/rides/{rideId}"],
     [`/v1/communities/${community}/rides/${ride}/route`, "GET", undefined, "/v1/communities/{communityId}/rides/{rideId}/route"],
+    [`/v1/communities/${community}/rides/${ride}/location-consent`, "GET", undefined, "/v1/communities/{communityId}/rides/{rideId}/location-consent"],
+    [`/v1/communities/${community}/rides/${ride}/location-consent`, "PUT", { consented: true }, "/v1/communities/{communityId}/rides/{rideId}/location-consent"],
     [`/v1/communities/${community}/rides/${ride}/route`, "PUT", { expectedRevision: 0, destination: null, breakpoints: [] }, "/v1/communities/{communityId}/rides/{rideId}/route"]]) {
     const response = await fetch(`${url}${path}`, { method, headers: { Authorization: "Bearer container-fixture-private-marker", "Content-Type": "application/json" },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
