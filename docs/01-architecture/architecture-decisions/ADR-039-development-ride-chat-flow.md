@@ -1,0 +1,7 @@
+# ADR-039: Development ride text HTTP and foreground view
+
+Status: P11 development increment in review on 2026-11-24. This exposes the [ordered text ledger](ADR-037-internal-ride-text-ledger.md) to current active-ride participants through the default-off, non-production identity boundary. The exact contract is in [development ride chat](../../03-api/development-ride-chat.md).
+
+The scoped GET endpoint supports forward cursor paging and a latest-50 window. The POST endpoint accepts only a bounded text and UUID request key, derives the sender from current authorization and returns an idempotent committed receipt. JSON shape, query mode, media type and response schema are strict; responses carry no-store and request correlation. The app opens chat only after a rider action, loads the recent window, polls while foregrounded, and clears displayed messages on background or failed refresh. It shows raw text without markup and labels the receipt as server acceptance, not recipient delivery or reading.
+
+A pending send preserves one in-memory key and exact text across network or temporary server uncertainty and offers an explicit retry. Closing or killing the app can lose that key; the user can reload recent server messages to inspect the outcome. This is not a durable offline queue. WebSocket delivery, FCM push, read/delivery receipts, announcements, older-history navigation, production identity, retention and device testing remain separate work. The UI caps its visible window at 50 and does not claim a complete ride transcript.

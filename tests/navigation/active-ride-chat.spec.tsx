@@ -1,0 +1,73 @@
+import { act, fireEvent, render, screen, userEvent, waitFor } from '@testing-library/react-native';
+import { AppState } from 'react-native';
+
+import { ActiveRideChat } from '../../src/components/ActiveRideChat';
+import { RidesApiError, type createRidesApi } from '../../src/lib/rides-api';
+
+jest.mock('expo-crypto', () => ({ randomUUID: () => '00000000-0000-4000-8000-000000000009' }));
+
+const communityId = '00000000-0000-4000-8000-000000000001';
+const rideId = '00000000-0000-4000-8000-000000000002';
+const message = { id: '00000000-0000-4000-8000-000000000003', sequence: '1',
+  senderAccountId: '00000000-0000-4000-8000-000000000004', body: 'Meet at the gate', createdAt: '2026-11-24T10:00:00.000Z' };
+const recentMessages = jest.fn();
+const messages = jest.fn();
+const sendMessage = jest.fn();
+const api = { recentMessages, messages, sendMessage } as unknown as ReturnType<typeof createRidesApi>;
+const user = userEvent.setup();
+let appState: typeof AppState.currentState;
+
+beforeEach(() => {
+  appState = AppState.currentState;
+  Object.defineProperty(AppState, 'currentState', { configurable: true, value: 'active' });
+  recentMessages.mockReset(); messages.mockReset(); sendMessage.mockReset();
+  recentMessages.mockResolvedValue({ rideId, communityId, messages: [], nextCursor: null });
+  messages.mockResolvedValue({ rideId, communityId, messages: [], nextCursor: null });
+  sendMessage.mockResolvedValue(message);
+});
+afterEach(() => { Object.defineProperty(AppState, 'currentState', { configurable: true, value: appState }); });
+
+it('loads only after opening and sends a keyed message with server-only receipt wording', async () => {
+  recentMessages.mockResolvedValueOnce({ rideId, communityId, messages: [], nextCursor: null })
+    .mockResolvedValueOnce({ rideId, communityId, messages: [message], nextCursor: null });
+  await render(<ActiveRideChat api={api} communityId={communityId} rideId={rideId} />);
+  expect(recentMessages).not.toHaveBeenCalled();
+  await user.press(screen.getByRole('button', { name: 'Open ride chat' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Send ride message' })).toBeEnabled());
+  fireEvent.changeText(screen.getByLabelText('Ride message'), message.body);
+  await user.press(screen.getByRole('button', { name: 'Send ride message' }));
+  await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
+  expect(sendMessage.mock.calls[0].slice(0, 4)).toEqual([communityId, rideId, '00000000-0000-4000-8000-000000000009', message.body]);
+  expect(await screen.findByText(message.body)).toBeVisible();
+  expect(screen.getByText(/does not prove another rider received or read/i)).toBeVisible();
+});
+
+it('retries an unconfirmed send using the same key and text', async () => {
+  sendMessage.mockRejectedValueOnce(new RidesApiError('network')).mockResolvedValueOnce(message);
+  await render(<ActiveRideChat api={api} communityId={communityId} rideId={rideId} />);
+  await user.press(screen.getByRole('button', { name: 'Open ride chat' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Send ride message' })).toBeEnabled());
+  fireEvent.changeText(screen.getByLabelText('Ride message'), message.body);
+  await user.press(screen.getByRole('button', { name: 'Send ride message' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Retry unconfirmed message' })).toBeVisible());
+  expect(screen.getByLabelText('Ride message')).toBeDisabled();
+  await user.press(screen.getByRole('button', { name: 'Retry unconfirmed message' }));
+  await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2));
+  expect(sendMessage.mock.calls[0].slice(0, 4)).toEqual(sendMessage.mock.calls[1].slice(0, 4));
+});
+
+it('clears the visible conversation when the app backgrounds', async () => {
+  recentMessages.mockResolvedValue({ rideId, communityId, messages: [message], nextCursor: null });
+  let change: ((state: 'active' | 'background') => void) | undefined;
+  const listener = jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, callback) => {
+    change = callback as typeof change; return { remove: jest.fn() };
+  });
+  try {
+    await render(<ActiveRideChat api={api} communityId={communityId} rideId={rideId} />);
+    await user.press(screen.getByRole('button', { name: 'Open ride chat' }));
+    expect(await screen.findByText(message.body)).toBeVisible();
+    await act(async () => change?.('background'));
+    expect(screen.queryByText(message.body)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Open ride chat' })).toBeVisible();
+  } finally { listener.mockRestore(); }
+});

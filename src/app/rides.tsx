@@ -10,6 +10,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Button } from "../components/Button";
 import { ActiveRideLocations } from "../components/ActiveRideLocations";
+import { ActiveRideChat } from "../components/ActiveRideChat";
 import { ForegroundRideSharing } from "../components/ForegroundRideSharing";
 import { RideMap } from "../components/RideMap";
 import { StateNotice } from "../components/StateNotice";
@@ -382,6 +383,8 @@ function RideWorkspace({ identityKey, getToken }: { identityKey: string; getToke
               ? "Foreground location sharing needs an Android development build. You can still check recent rider points below; background tracking is being developed."
               : "Join this ride to become eligible for a separate location-sharing choice. Joining alone does not collect or share your position."} />}
           {selected.joined && busy !== "command" ? <ActiveRideLocations key={`locations:${community?.id}:${selected.id}`}
+            api={api} communityId={community!.id} rideId={selected.id} /> : null}
+          {selected.joined && busy !== "command" ? <ActiveRideChat key={`chat:${community?.id}:${selected.id}`}
             api={api} communityId={community!.id} rideId={selected.id} /> : null}
           {canManage ? <>
             {endConfirmation ? <>

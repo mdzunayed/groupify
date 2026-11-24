@@ -15,6 +15,8 @@ export type RideLocationReceipt = Readonly<{ sampleId: string; receivedAt: strin
 export type RideLiveLocation = Readonly<{ accountId: string; latitude: number; longitude: number; accuracyM: number;
   capturedAt: string; receivedAt: string }>;
 export type RideLocationPage = Readonly<{ rideId: string; communityId: string; locations: readonly RideLiveLocation[]; nextCursor: string | null }>;
+export type RideChatMessage = Readonly<{ id: string; sequence: string; senderAccountId: string; body: string; createdAt: string }>;
+export type RideChatPage = Readonly<{ rideId: string; communityId: string; messages: readonly RideChatMessage[]; nextCursor: string | null }>;
 type Options = { baseUrl: string | undefined; getToken: () => Promise<string | null>; fetcher?: ProfileTransport };
 type Response = Awaited<ReturnType<ProfileTransport>>;
 export class RidesApiError extends Error {
@@ -29,6 +31,20 @@ function uuid(value: unknown): value is string { return typeof value === "string
 function identifier(value: string) { if (!uuid(value)) fail("invalid"); return value; }
 function eventCursor(value: unknown): value is string {
   return typeof value === "string" && /^(0|[1-9][0-9]*)$/.test(value) && BigInt(value) <= BigInt("9223372036854775807");
+}
+function chatCursor(value: unknown): value is string {
+  return typeof value === "string" && value.length <= 19 && /^(0|[1-9][0-9]*)$/.test(value) && BigInt(value) <= 9223372036854775807n;
+}
+function chatText(value: unknown): value is string {
+  if (typeof value !== "string" || !value.trim() || [...value].length > 2000) return false;
+  return [...value].every((part) => { const point = part.codePointAt(0)!;
+    return !((point < 32 && point !== 9 && point !== 10) || point === 127 || (point >= 0xd800 && point <= 0xdfff)); });
+}
+function chatMessage(value: unknown): RideChatMessage {
+  if (!exact(value, "body,createdAt,id,senderAccountId,sequence") || !uuid(value.id) || !chatCursor(value.sequence) ||
+      value.sequence === "0" || !uuid(value.senderAccountId) || !chatText(value.body) || !instant(value.createdAt)) fail("protocol");
+  return Object.freeze({ id: value.id, sequence: value.sequence, senderAccountId: value.senderAccountId,
+    body: value.body, createdAt: value.createdAt });
 }
 function role(value: unknown): value is CommunityRole { return value === "Leader" || value === "Co-leader" || value === "Member"; }
 function instant(value: unknown): value is string {
@@ -98,6 +114,45 @@ export function createRidesApi(options: Options) {
 
   return Object.freeze({
     bootstrap: accounts.bootstrap,
+    async sendMessage(communityId: string, id: string, requestKey: string, body: string, signal?: AbortSignal): Promise<RideChatMessage> {
+      identifier(requestKey);
+      if (!chatText(body)) fail("invalid");
+      const value = await request(path(communityId, id) + "/messages", "POST", { requestKey, text: body }, undefined, signal);
+      if (!exact(value, "message")) fail("protocol");
+      const message = chatMessage(value.message);
+      if (message.body !== body) fail("protocol");
+      return message;
+    },
+    async messages(communityId: string, id: string, after?: string, signal?: AbortSignal): Promise<RideChatPage> {
+      if (after !== undefined && !chatCursor(after)) fail("invalid");
+      const value = await request(path(communityId, id) + "/messages" + (after === undefined ? "" : `?after=${after}`),
+        "GET", undefined, undefined, signal);
+      if (!exact(value, "communityId,messages,nextCursor,rideId") || value.communityId !== communityId || value.rideId !== id ||
+          !Array.isArray(value.messages) || value.messages.length > 50 ||
+          !(value.nextCursor === null || chatCursor(value.nextCursor))) fail("protocol");
+      let previous = after === undefined ? 0n : BigInt(after);
+      const messages = value.messages.map((item): RideChatMessage => {
+        const message = chatMessage(item);
+        if (BigInt(message.sequence) <= previous) fail("protocol");
+        previous = BigInt(message.sequence);
+        return message;
+      });
+      if (value.nextCursor !== null && (messages.length !== 50 || BigInt(value.nextCursor) !== previous)) fail("protocol");
+      return Object.freeze({ rideId: id, communityId, messages: Object.freeze(messages), nextCursor: value.nextCursor });
+    },
+    async recentMessages(communityId: string, id: string, signal?: AbortSignal): Promise<RideChatPage> {
+      const value = await request(path(communityId, id) + "/messages?latest=1", "GET", undefined, undefined, signal);
+      if (!exact(value, "communityId,messages,nextCursor,rideId") || value.communityId !== communityId || value.rideId !== id ||
+          !Array.isArray(value.messages) || value.messages.length > 50 || value.nextCursor !== null) fail("protocol");
+      let previous = 0n;
+      const messages = value.messages.map((item): RideChatMessage => {
+        const message = chatMessage(item);
+        if (BigInt(message.sequence) <= previous) fail("protocol");
+        previous = BigInt(message.sequence);
+        return message;
+      });
+      return Object.freeze({ rideId: id, communityId, messages: Object.freeze(messages), nextCursor: null });
+    },
     async locationConsent(communityId: string, id: string, signal?: AbortSignal): Promise<RideLocationConsent> {
       const value = await request(path(communityId, id) + "/location-consent", "GET", undefined, undefined, signal);
       if (!exact(value, "communityId,consented,rideId") || value.communityId !== communityId || value.rideId !== id ||

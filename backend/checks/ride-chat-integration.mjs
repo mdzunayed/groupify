@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { UnauthorizedException } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import pg from 'pg';
+import { assertDocumentedResponse } from './api-contract.mjs';
 
 const require = createRequire(import.meta.url);
 const { AppModule } = require('../dist/app.module.js');
@@ -17,7 +18,7 @@ const { RideChatService } = require('../dist/chat/ride-chat.service.js');
 const migration = require('../migrations/1795413600000_ride_chat_core.cjs');
 const leader = 'Bearer chat-leader', member = 'Bearer chat-member';
 const previous = { NODE_ENV: process.env.NODE_ENV, GROUPIFY_DEV_WS_ENABLED: process.env.GROUPIFY_DEV_WS_ENABLED };
-let app, admin, identities, accounts, community, rides;
+let app, url, admin, identities, accounts, community, rides;
 
 before(async () => {
   assert.ok(process.env.DATABASE_URL && process.env.GROUPIFY_TEST_DISPOSABLE_DATABASE === 'true', 'Use the owned disposable integration database');
@@ -28,7 +29,7 @@ before(async () => {
     if (!identities?.has(header)) throw new UnauthorizedException('private-chat-fixture-marker');
     return identities.get(header);
   };
-  await app.listen(0, '127.0.0.1');
+  await app.listen(0, '127.0.0.1'); url = await app.getUrl();
 });
 after(async () => {
   await app?.close(); await admin?.end();
@@ -66,6 +67,16 @@ async function activeRide() {
   await app.get(RideParticipationService).join(leader, community, id);
   await app.get(RideParticipationService).join(member, community, id);
   return id;
+}
+function request(ride, method = 'GET', body, path = '') {
+  return fetch(`${url}/v1/communities/${community}/rides/${ride}/messages${path}`, {
+    method, headers: { Authorization: member, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+}
+async function checked(response, status, method = 'get') {
+  assert.equal(response.status, status, await response.clone().text());
+  return assertDocumentedResponse(response, '/v1/communities/{communityId}/rides/{rideId}/messages', method);
 }
 
 test('active participants can send and page text; exact request retries preserve the receipt', async () => {
@@ -105,6 +116,9 @@ test('concurrent distinct messages commit in sequence order and cursor pages adv
   assert.equal(first.messages.length, 50); assert.equal(first.nextCursor, '50');
   const second = await chat.page(member, community, ride, first.nextCursor);
   assert.equal(second.messages.length, 1); assert.equal(second.messages[0].sequence, '51'); assert.equal(second.nextCursor, null);
+  const latest = await chat.latest(member, community, ride);
+  assert.equal(latest.messages.length, 50); assert.equal(latest.messages[0].sequence, '2');
+  assert.equal(latest.messages[49].sequence, '51'); assert.equal(latest.nextCursor, null);
 });
 
 test('concurrent retries with one request key create one committed message and no sequence gap', async () => {
@@ -126,4 +140,29 @@ test('a populated chat ledger blocks destructive migration rollback', async () =
   migration.down({ sql(value) { downSql = value; } });
   await assert.rejects(admin.query(downSql), /Chat rollback requires empty messages and counters/);
   assert.equal((await admin.query('SELECT count(*)::int AS count FROM ride_chat_messages WHERE ride_id = $1', [ride])).rows[0].count, 1);
+});
+
+test('development HTTP sends and pages exact receipts while rejecting malformed requests and departed riders', async () => {
+  const ride = await activeRide(); const requestKey = randomUUID();
+  const input = { requestKey, text: 'Meet at the gate' };
+  const sent = await checked(await request(ride, 'POST', input), 200, 'post');
+  assert.equal(sent.message.sequence, '1'); assert.equal(sent.message.senderAccountId, accounts[1]);
+  assert.deepEqual(await checked(await request(ride, 'POST', input), 200, 'post'), sent);
+  await checked(await request(ride, 'POST', { requestKey, text: 'Changed' }), 409, 'post');
+  const page = await checked(await request(ride), 200);
+  assert.deepEqual(page.messages, [sent.message]); assert.equal(page.nextCursor, null);
+  assert.deepEqual((await checked(await request(ride, 'GET', undefined, '?latest=1'), 200)).messages, [sent.message]);
+  assert.deepEqual((await checked(await request(ride, 'GET', undefined, '?after=1'), 200)).messages, []);
+  await checked(await request(ride, 'POST', { ...input, accountId: accounts[0] }), 400, 'post');
+  await checked(await request(ride, 'POST', input, '?role=Leader'), 400, 'post');
+  await checked(await request(ride, 'GET', undefined, '?after=01'), 400);
+  await checked(await request(ride, 'GET', undefined, '?after=0&after=1'), 400);
+  await checked(await request(ride, 'GET', undefined, '?latest=1&after=0'), 400);
+  const unsupported = await fetch(`${url}/v1/communities/${community}/rides/${ride}/messages`, {
+    method: 'POST', headers: { Authorization: member, 'Content-Type': 'text/plain' }, body: 'test',
+  });
+  await checked(unsupported, 415, 'post');
+  await app.get(RideParticipationService).leave(member, community, ride);
+  await checked(await request(ride), 403);
+  await checked(await request(ride, 'POST', { requestKey: randomUUID(), text: 'No access' }), 403, 'post');
 });

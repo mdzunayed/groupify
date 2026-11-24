@@ -42,5 +42,6 @@ Records labeled **Proposed** are recommendations for evaluation, not selections 
 | [ADR-036](ADR-036-internal-ride-speaker-slot.md) | In review | Internal ride speaker slot, fencing and transactional release |
 | [ADR-037](ADR-037-internal-ride-text-ledger.md) | In review | Internal ordered active-ride text and idempotent send receipts |
 | [ADR-038](ADR-038-member-speaker-preemption.md) | In review | Owner-approved Member interruption in the internal PTT control slot |
+| [ADR-039](ADR-039-development-ride-chat-flow.md) | In review | Scoped development ride text HTTP and foreground chat view |
 
 The [system architecture](../system-architecture.md), [flows](../flows-and-security.md), [operations](../operations-and-testing.md), and [research/cost model](../research-cost-capacity.md) use these records as their decision register. The owner requested work through the roadmap on separate phase branches for review; that request does not itself approve the proposed decisions.

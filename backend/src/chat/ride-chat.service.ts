@@ -83,4 +83,15 @@ export class RideChatService {
         messages: Object.freeze(page), nextCursor: rows.length > 50 ? page[page.length - 1].sequence : null });
     });
   }
+
+  latest(authorization: unknown, communityId: unknown, rideId: unknown): Promise<RideChatPage> {
+    return this.activeRides.withParticipant(authorization, communityId, rideId, async (client: Client, context: AuthorizedActiveRide) => {
+      const rows = (await client.query<MessageRow>(`
+        SELECT id, sequence, sender_account_id, request_key, body, created_at FROM ride_chat_messages
+        WHERE ride_id = $1 ORDER BY sequence DESC LIMIT 50
+      `, [context.rideId])).rows;
+      return Object.freeze({ rideId: context.rideId, communityId: context.communityId,
+        messages: Object.freeze(rows.reverse().map(output)), nextCursor: null });
+    });
+  }
 }

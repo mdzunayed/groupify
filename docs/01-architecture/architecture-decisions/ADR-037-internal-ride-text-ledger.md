@@ -7,3 +7,5 @@ Messages belong to one ride and one current participant. A caller supplies a UUI
 Only a current participant in an active ride can page the ledger. Pages return up to 50 increasing sequences after a canonical cursor, with the next cursor only when another row exists. A sender who leaves, a removed member, an inactive account or a completed ride loses current chat access through the shared authorization locks. Stored rows remain for later history and deletion policy work. The migration refuses to remove populated messages or counters on downgrade.
 
 The receipt proves only durable server acceptance. Delivery to another connection, device delivery, user read, announcements, offline client queue, push, WebSocket fanout, retention and erasure are separate P11/P13 decisions. Production identity remains unconfigured. An HTTP/app contract will be added separately before users can send messages.
+
+The subsequent development HTTP/app increment is recorded in [ADR-039](ADR-039-development-ride-chat-flow.md).

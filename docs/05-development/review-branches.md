@@ -43,9 +43,10 @@ increments; review ancestry before selecting a merge order.
 | 32 | [p10-speaker-arbitration-core](https://github.com/mdzunayed/groupify/tree/task/p10-speaker-arbitration-core): internal fenced speaker slot | 126 local real integration cases, image smoke and app checks; hosted run unverified here |
 | 33 | [p11-ride-text-messages-core](https://github.com/mdzunayed/groupify/tree/task/p11-ride-text-messages-core): internal ordered ride text and idempotent send | 131 local real integration cases, image smoke and app checks; hosted run unverified here |
 | 34 | [p10-member-speaker-preemption](https://github.com/mdzunayed/groupify/tree/task/p10-member-speaker-preemption): owner-approved Member control-slot preemption | 135 local real integration cases, image smoke and app checks; hosted run unverified here |
+| 35 | [p11-text-message-api](https://github.com/mdzunayed/groupify/tree/task/p11-text-message-api): scoped development text API and foreground rider view | 136 local real integration cases, image smoke, 72 rendered Router checks and Android JS export; hosted run unverified here |
 
-The latest local suite has 26 Node app checks, 65 rendered Router checks, 90
-backend checks and 135 actual PostGIS/Redis integration cases. It uses stubbed
+The latest local suite has 26 Node app checks, 72 rendered Router checks, 90
+backend checks and 136 actual PostGIS/Redis integration cases. It uses stubbed
 upstream identity and does not prove a live Clerk or native session. Full
 per-task evidence and limits are in [implementation status](implementation-status.md)
 and the preserving local workbook. The editable Drive folder and GitHub Actions
