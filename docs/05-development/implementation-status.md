@@ -15,17 +15,21 @@ This is a snapshot of evidence in the repository and current development environ
 | P8 — Maps and route planning | **In progress:** MapLibre Android waypoint preview and map-point selection are being integrated with the P7 draft route. Road geometry, geocoding, licensed imagery, cache/offline access, provider costs and physical-device validation remain open. |
 | P9 — GPS and live location | **In progress:** explicit consent, guarded sample ingestion, manual 30-day purge, Android foreground sharing, encrypted pending retries, adaptive foreground watcher hints and current rider location view are in review. Background service/GPS, durable offline sync, licensed basemap, device proof and deployed purge scheduling remain undone. |
 | P10 — Walkie-talkie / PTT | **In progress:** an internal single-speaker control slot, fencing and owner-approved Leader/Co-leader interruption of a Member are in review. Audio transport, media enforcement, peer priority, disconnect recovery, app controls and device evidence remain open. |
-| P11 — Group chat and notifications | **In progress:** current participants have development text, Leader announcement and explicit-recipient receipt APIs over an ordered ledger. The foreground rider view acknowledges client delivery, offers a deliberate read action and lets senders inspect aggregate counts. Durable offline queue, WebSocket/FCM, production identity and device evidence remain open. |
+| P11 — Group chat and notifications | **In progress:** current participants have development text, Leader announcement and explicit-recipient receipt APIs over an ordered ledger. The foreground rider view acknowledges client delivery, offers a deliberate read action and lets senders inspect aggregate counts. An encrypted Android pending chat store is in review; app enqueue/replay, WebSocket/FCM, production identity and device evidence remain open. |
 | P12–P16 — SOS through release | **Not started:** provider, product and release evidence remain dependencies. |
 
 See [open decisions](../00-product/open-decisions.md), the [architecture decision index](../01-architecture/architecture-decisions/README.md), and the [device validation plan](../01-architecture/device-validation-plan.md) for the specific gaps. Update this snapshot as work progresses and reconcile it with the live tracker when access is available.
 
 ## Latest task
 
-See the newest dated entry for `task/p11-rider-receipt-flow` and the
+See the newest dated entry for `task/p11-encrypted-chat-queue-core` and the
 [review branch index](review-branches.md). Entries below are
 historical commit snapshots; later recorded hosted results supersede their earlier
 pending CI statements. Implementations remain in review; acceptance belongs to the owner.
+
+## 2026-11-24 — Phase 11 encrypted pending chat storage
+
+Branch `task/p11-encrypted-chat-queue-core` continues from rider receipt commit `7d352f9`. [ADR-044](../01-architecture/architecture-decisions/ADR-044-encrypted-chat-queue-core.md) introduces a separate Android SQLCipher database keyed through device-only SecureStore. Exact request key, kind, text and creation time are scoped to rider identity, community and ride; exact retries are idempotent, conflicting reuse fails, and a 100-row per-ride bound prevents unbounded pending data. A runtime SQLCipher check refuses Expo Go or an unencrypted build. This is storage only; app enqueue/replay, native proof and reviewed retention remain open. T089 remains in progress. See [branch evidence](review-branches.md).
 
 ## 2026-11-24 — Phase 11 rider chat receipt flow
 
