@@ -12,10 +12,12 @@ the current narrow development APIs separately from unfinished product workflows
 | `HealthModule` | `HealthController` and private `HealthService`; liveness and PostGIS/Redis/applied-migration-name readiness | Only the existing public `/health/live` and `/health/ready` routes; no exported readiness provider |
 | `IdentityModule` | Development verifier/configuration and pinned Clerk SDK integration | Exports verifier; no global role/resource grant |
 | `AccountsModule` | Account/link persistence, authorization/provisioning, explicit development bootstrap controller | Current account transactions; no implicit login provisioning/profile/recovery |
-| `CommunitiesModule` | Atomic creation/initial Leader, default-off development creation controller and internal management capability boundary | No production creation eligibility, list/cross-user metadata, membership mutator, ride/location or invitation workflow |
+| `CommunitiesModule` | Atomic creation/initial Leader, own-community discovery, development controller and internal management capability boundary | No production identity deployment, membership mutator or invitation workflow |
 | `RealtimeModule` | Opt-in development upgrade/diagnostic protocol | Private owned transport; no product broadcast API |
 | `ProfilesModule` | Active-self text service/controller, ownership/versioned SQL | No cross-user/role override, photo or lifecycle grant |
-| `RidesModule` | Immediate/scheduled draft creation and community-authorized start/end | Scoped development commands and internal services; no participant or communication/location capability |
+| `RidesModule` | Immediate/scheduled creation, route plans, start/end, participation, lifecycle events and active-participant authorization | Scoped development commands and internal services; no media or communication grant |
+| `TrackingModule` | Explicit ride consent, guarded sample upload, recent participant points and manual purge command | Scoped development tracking routes; no background task or production retention schedule |
+| `PttModule` | Internal ride speaker slot and fencing | Control-only service; no PTT route, media authorization or audio transport |
 
 The root composes modules rather than redeclaring their providers/controllers.
 HTTP filtering remains global at the application boundary. Request-ID middleware
@@ -35,8 +37,8 @@ must not duplicate SDK/client configuration or register another copy of a privat
 provider in the root. The contract tests' container lookup to stub readiness is
 test instrumentation, not a supported cross-module production dependency.
 
-Location, chat, PTT, SOS and entitlement implementations remain absent. The
-account/profile/community/ride increments above are narrower than complete workflows.
+Chat, SOS and entitlement implementations remain absent. Tracking and PTT
+increments above are narrower than complete workflows.
 No empty placeholder modules or shared product repositories are introduced.
 Resource/account/role/active-ride/consent boundaries require actual contracts and
 tests before access is enabled. External-session verification alone remains

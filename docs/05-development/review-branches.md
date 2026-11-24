@@ -1,11 +1,9 @@
-# Autonomous development review stack — 2026-11-14
+# Development review stack — updated 2026-11-24
 
-All branches remain **in review**, not phase acceptance. Fresh fetches found main
-at f571eb8 with this stack unmerged. No main merge or force-push was performed.
-These twenty-two tasks stack on the previously confirmed provider-status work at
-d2791c7, which itself contains the preceding unmerged phase branches. Review
-history/content before selecting a merge order; the latest head includes its
-parents but does not imply their acceptance.
+The branches below remain **in review**, not phase acceptance. A fresh fetch found
+main at `2d2e910`, a merge of the earlier P4 migration-readiness branch. The
+later review stack remains separate. Each later head includes its earlier parent
+increments; review ancestry before selecting a merge order.
 
 | Order | Branch and implemented increment | Hosted evidence |
 | --- | --- | --- |
@@ -33,18 +31,25 @@ parents but does not imply their acceptance.
 | 21 | [p7-community-ride-lifecycle](https://github.com/mdzunayed/groupify/tree/task/p7-community-ride-lifecycle): owner-confirmed community start/end authority, internal serialized transitions | [43595486779](https://github.com/mdzunayed/groupify/actions/runs/43595486779), passed including80 real cases and both image modes |
 
 | 22 | [p7-development-ride-commands](https://github.com/mdzunayed/groupify/tree/task/p7-development-ride-commands): strict scoped development create/start/end HTTP | Hosted87 real cases/image modes pending after push |
+| 23 | [p7-ride-route-representation](https://github.com/mdzunayed/groupify/tree/task/p7-ride-route-representation): destination and ordered breakpoints | Local evidence in implementation status; hosted run unverified here |
+| 24 | [p7-ride-workflows](https://github.com/mdzunayed/groupify/tree/task/p7-ride-workflows): creation, participation, lifecycle events and app workflow | Local evidence in implementation status; hosted run unverified here |
+| 25 | [p8-map-route-foundation](https://github.com/mdzunayed/groupify/tree/task/p8-map-route-foundation): MapLibre waypoint preview without tiles | Temporary CNG and app checks; device unverified |
+| 26 | [p9-tracking-consent-core](https://github.com/mdzunayed/groupify/tree/task/p9-tracking-consent-core): separate ride consent | 116 local real integration cases; hosted run unverified here |
+| 27 | [p9-location-sample-foundation](https://github.com/mdzunayed/groupify/tree/task/p9-location-sample-foundation): guarded samples and manual purge | 119 local real integration cases; hosted run unverified here |
+| 28 | [p9-foreground-sharing](https://github.com/mdzunayed/groupify/tree/task/p9-foreground-sharing): explicit Android foreground collection | Root app checks, temporary CNG and JS export; device unverified |
+| 29 | [p9-live-location-read](https://github.com/mdzunayed/groupify/tree/task/p9-live-location-read): recent participant markers | 122 local real integration cases and app checks; device unverified |
+| 30 | [p9-offline-location-queue](https://github.com/mdzunayed/groupify/tree/task/p9-offline-location-queue): encrypted pending queue and bounded retry | Root app checks, temporary CNG and JS export; device unverified |
+| 31 | [p9-adaptive-foreground-gps](https://github.com/mdzunayed/groupify/tree/task/p9-adaptive-foreground-gps): moving/stationary native hints | Root app checks and JS export; device unverified |
+| 32 | [p10-speaker-arbitration-core](https://github.com/mdzunayed/groupify/tree/task/p10-speaker-arbitration-core): internal fenced speaker slot | 126 local real integration cases, image smoke and app checks; hosted run unverified here |
 
-Hosted integration uses real PostGIS/Redis, SQL/HTTP/WebSockets and stubbed upstream
-identity; it is not a live Clerk/native session. Latest parent suite has65 app,
-77 backend and80 real integration checks. Native launch resource generation was
-tested separately in a temporary CNG fixture, without an APK or device. Full
-per-task evidence/constraints live in [implementation status](implementation-status.md)
-and the existing [Drive tracker](https://docs.google.com/spreadsheets/d/1b__35uk0LqXWKjUfO9_TMHCadurFBflXbuVo4U0YQss/edit).
+The latest local suite has 26 Node app checks, 65 rendered Router checks, 90
+backend checks and 126 actual PostGIS/Redis integration cases. It uses stubbed
+upstream identity and does not prove a live Clerk or native session. Full
+per-task evidence and limits are in [implementation status](implementation-status.md)
+and the preserving local workbook. The editable Drive folder and GitHub Actions
+API remain blocked by this environment's proxy.
 
-Current blockers: development identity/HTTPS endpoint/native claim configuration
-and physical Android proof; required profile media and lifecycle/recovery/erasure
-decisions; creator eligibility and unknown-write reconciliation; downstream ride
-permissions/providers/transport. Local Docker image extraction remains storage
-blocked; hosted SQL is green. Root audit retains nine low graph entries from the
-unpatched Jest deepmerge advisory, with zero moderate/high/critical. No production
-deployment, purchases or messages to third parties were performed.
+Current blockers include live identity/HTTPS, physical Android/audio proof,
+mapping and media provider terms, background tracking design, profile media and
+lifecycle, and production operations. No production deployment or purchases were
+performed.
