@@ -1,0 +1,129 @@
+import assert from 'node:assert/strict';
+import { after, afterEach, before, beforeEach, test } from 'node:test';
+import { randomUUID } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { UnauthorizedException } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import pg from 'pg';
+
+const require = createRequire(import.meta.url);
+const { AppModule } = require('../dist/app.module.js');
+const { DevelopmentIdentityService } = require('../dist/identity/development-identity.service.js');
+const { CommunityCreationService } = require('../dist/communities/community-creation.service.js');
+const { RideCreationService } = require('../dist/rides/ride-creation.service.js');
+const { RideLifecycleService } = require('../dist/rides/ride-lifecycle.service.js');
+const { RideParticipationService } = require('../dist/rides/ride-participation.service.js');
+const { RideChatService } = require('../dist/chat/ride-chat.service.js');
+const migration = require('../migrations/1795413600000_ride_chat_core.cjs');
+const leader = 'Bearer chat-leader', member = 'Bearer chat-member';
+const previous = { NODE_ENV: process.env.NODE_ENV, GROUPIFY_DEV_WS_ENABLED: process.env.GROUPIFY_DEV_WS_ENABLED };
+let app, admin, identities, accounts, community, rides;
+
+before(async () => {
+  assert.ok(process.env.DATABASE_URL && process.env.GROUPIFY_TEST_DISPOSABLE_DATABASE === 'true', 'Use the owned disposable integration database');
+  process.env.NODE_ENV = 'test'; process.env.GROUPIFY_DEV_WS_ENABLED = 'false';
+  admin = new pg.Client({ connectionString: process.env.DATABASE_URL }); await admin.connect();
+  app = await NestFactory.create(AppModule, { logger: false });
+  app.get(DevelopmentIdentityService).verifyBearer = async (header) => {
+    if (!identities?.has(header)) throw new UnauthorizedException('private-chat-fixture-marker');
+    return identities.get(header);
+  };
+  await app.listen(0, '127.0.0.1');
+});
+after(async () => {
+  await app?.close(); await admin?.end();
+  for (const [key, value] of Object.entries(previous)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
+});
+beforeEach(async () => {
+  identities = new Map(); accounts = []; rides = [];
+  for (const actor of [leader, member]) {
+    const id = (await admin.query('INSERT INTO accounts DEFAULT VALUES RETURNING id')).rows[0].id; accounts.push(id);
+    const identity = { provider: 'clerk', issuer: 'https://chat-fixture.example.test', subject: `user_fixture_${id}`, sessionId: 'sess_fixture' };
+    identities.set(actor, identity);
+    await admin.query('INSERT INTO external_identities (account_id, provider, issuer, subject) VALUES ($1, $2, $3, $4)',
+      [id, identity.provider, identity.issuer, identity.subject]);
+  }
+  community = (await app.get(CommunityCreationService).create(leader, 'Chat fixture')).id;
+  await admin.query("INSERT INTO community_memberships (community_id, account_id, role) VALUES ($1, $2, 'Member')", [community, accounts[1]]);
+});
+afterEach(async () => {
+  const communities = (await admin.query('SELECT id FROM communities WHERE created_by = ANY($1::uuid[])', [accounts])).rows.map((row) => row.id);
+  await admin.query('DELETE FROM ride_chat_messages WHERE ride_id = ANY($1::uuid[])', [rides]);
+  await admin.query('DELETE FROM ride_chat_counters WHERE ride_id = ANY($1::uuid[])', [rides]);
+  await admin.query('DELETE FROM ride_creation_requests WHERE community_id = ANY($1::uuid[])', [communities]);
+  await admin.query('DELETE FROM ride_participants WHERE ride_id = ANY($1::uuid[])', [rides]);
+  await admin.query('DELETE FROM community_creation_requests WHERE community_id = ANY($1::uuid[])', [communities]);
+  await admin.query('DELETE FROM rides WHERE id = ANY($1::uuid[])', [rides]);
+  await admin.query('DELETE FROM community_memberships WHERE community_id = ANY($1::uuid[])', [communities]);
+  await admin.query('DELETE FROM communities WHERE id = ANY($1::uuid[])', [communities]);
+  await admin.query('DELETE FROM external_identities WHERE account_id = ANY($1::uuid[])', [accounts]);
+  await admin.query('DELETE FROM accounts WHERE id = ANY($1::uuid[])', [accounts]);
+});
+async function activeRide() {
+  const id = (await app.get(RideCreationService).create(leader, community, { mode: 'immediate' })).id;
+  rides.push(id);
+  await app.get(RideLifecycleService).start(leader, community, id);
+  await app.get(RideParticipationService).join(leader, community, id);
+  await app.get(RideParticipationService).join(member, community, id);
+  return id;
+}
+
+test('active participants can send and page text; exact request retries preserve the receipt', async () => {
+  const ride = await activeRide(); const chat = app.get(RideChatService); const requestKey = randomUUID();
+  const first = await chat.send(member, community, ride, requestKey, 'Ready 🚴');
+  assert.equal(first.sequence, '1'); assert.equal(first.senderAccountId, accounts[1]);
+  assert.deepEqual(await chat.send(member, community, ride, requestKey, 'Ready 🚴'), first);
+  await assert.rejects(chat.send(member, community, ride, requestKey, 'Changed'), (error) => error.status === 409);
+  const second = await chat.send(leader, community, ride, randomUUID(), 'Meet at the gate');
+  assert.equal(second.sequence, '2');
+  const page = await chat.page(member, community, ride);
+  assert.deepEqual(page, { rideId: ride, communityId: community, messages: [first, second], nextCursor: null });
+  assert.deepEqual((await chat.page(member, community, ride, '1')).messages, [second]);
+  assert.equal((await admin.query('SELECT count(*)::int AS count FROM ride_chat_messages WHERE ride_id = $1', [ride])).rows[0].count, 2);
+});
+
+test('malformed text and unauthorized access never create a message; leaving or ending closes access', async () => {
+  const ride = await activeRide(); const chat = app.get(RideChatService);
+  await assert.rejects(async () => chat.send(member, community, ride, randomUUID(), '   '), (error) => error.status === 400);
+  await assert.rejects(async () => chat.send(member, community, ride, randomUUID(), '\uD800'), (error) => error.status === 400);
+  await assert.rejects(async () => chat.page(member, community, ride, '01'), (error) => error.status === 400);
+  await assert.rejects(chat.send('Bearer unknown', community, ride, randomUUID(), 'Hi'), (error) => error.status === 401);
+  await app.get(RideParticipationService).leave(member, community, ride);
+  await assert.rejects(chat.send(member, community, ride, randomUUID(), 'Hi'), (error) => error.status === 403);
+  await assert.rejects(chat.page(member, community, ride), (error) => error.status === 403);
+  await app.get(RideLifecycleService).end(leader, community, ride);
+  await assert.rejects(chat.page(leader, community, ride), (error) => error.status === 409);
+  assert.equal((await admin.query('SELECT count(*)::int AS count FROM ride_chat_messages WHERE ride_id = $1', [ride])).rows[0].count, 0);
+});
+
+test('concurrent distinct messages commit in sequence order and cursor pages advance without gaps', async () => {
+  const ride = await activeRide(); const chat = app.get(RideChatService);
+  const claims = await Promise.all(Array.from({ length: 51 }, (_, index) =>
+    chat.send(index % 2 ? leader : member, community, ride, randomUUID(), `Message ${index}`)));
+  assert.deepEqual(new Set(claims.map((item) => item.sequence)).size, 51);
+  const first = await chat.page(member, community, ride);
+  assert.equal(first.messages.length, 50); assert.equal(first.nextCursor, '50');
+  const second = await chat.page(member, community, ride, first.nextCursor);
+  assert.equal(second.messages.length, 1); assert.equal(second.messages[0].sequence, '51'); assert.equal(second.nextCursor, null);
+});
+
+test('concurrent retries with one request key create one committed message and no sequence gap', async () => {
+  const ride = await activeRide(); const chat = app.get(RideChatService); const requestKey = randomUUID();
+  const [first, retry] = await Promise.all([
+    chat.send(member, community, ride, requestKey, 'One request'),
+    chat.send(member, community, ride, requestKey, 'One request'),
+  ]);
+  assert.deepEqual(retry, first); assert.equal(first.sequence, '1');
+  const next = await chat.send(leader, community, ride, randomUUID(), 'Next request');
+  assert.equal(next.sequence, '2');
+  assert.deepEqual((await chat.page(member, community, ride)).messages, [first, next]);
+});
+
+test('a populated chat ledger blocks destructive migration rollback', async () => {
+  const ride = await activeRide();
+  await app.get(RideChatService).send(member, community, ride, randomUUID(), 'Keep this');
+  let downSql = '';
+  migration.down({ sql(value) { downSql = value; } });
+  await assert.rejects(admin.query(downSql), /Chat rollback requires empty messages and counters/);
+  assert.equal((await admin.query('SELECT count(*)::int AS count FROM ride_chat_messages WHERE ride_id = $1', [ride])).rows[0].count, 1);
+});

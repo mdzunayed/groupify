@@ -18,6 +18,7 @@ the current narrow development APIs separately from unfinished product workflows
 | `RidesModule` | Immediate/scheduled creation, route plans, start/end, participation, lifecycle events and active-participant authorization | Scoped development commands and internal services; no media or communication grant |
 | `TrackingModule` | Explicit ride consent, guarded sample upload, recent participant points and manual purge command | Scoped development tracking routes; no background task or production retention schedule |
 | `PttModule` | Internal ride speaker slot and fencing | Control-only service; no PTT route, media authorization or audio transport |
+| `ChatModule` | Internal ride text ledger and idempotent sequence allocation | Current participant service; no HTTP, WebSocket delivery, push or read receipt |
 
 The root composes modules rather than redeclaring their providers/controllers.
 HTTP filtering remains global at the application boundary. Request-ID middleware
@@ -37,7 +38,7 @@ must not duplicate SDK/client configuration or register another copy of a privat
 provider in the root. The contract tests' container lookup to stub readiness is
 test instrumentation, not a supported cross-module production dependency.
 
-Chat, SOS and entitlement implementations remain absent. Tracking and PTT
+SOS and entitlement implementations remain absent. Tracking, PTT and chat
 increments above are narrower than complete workflows.
 No empty placeholder modules or shared product repositories are introduced.
 Resource/account/role/active-ride/consent boundaries require actual contracts and
