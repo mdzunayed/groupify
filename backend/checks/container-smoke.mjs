@@ -104,6 +104,8 @@ try {
     [`/v1/communities/${community}/rides/${ride}/messages`, "GET", undefined, "/v1/communities/{communityId}/rides/{rideId}/messages"],
     [`/v1/communities/${community}/rides/${ride}/messages`, "POST", { requestKey: ride, text: "test" }, "/v1/communities/{communityId}/rides/{rideId}/messages"],
     [`/v1/communities/${community}/rides/${ride}/messages/announcements`, "POST", { requestKey: ride, text: "test" }, "/v1/communities/{communityId}/rides/{rideId}/messages/announcements"],
+    [`/v1/communities/${community}/rides/${ride}/messages/receipts`, "POST", { messageIds: [ride], status: "delivered" }, "/v1/communities/{communityId}/rides/{rideId}/messages/receipts"],
+    [`/v1/communities/${community}/rides/${ride}/messages/${ride}/receipts`, "GET", undefined, "/v1/communities/{communityId}/rides/{rideId}/messages/{messageId}/receipts"],
     [`/v1/communities/${community}/rides/${ride}/route`, "PUT", { expectedRevision: 0, destination: null, breakpoints: [] }, "/v1/communities/{communityId}/rides/{rideId}/route"]]) {
     const response = await fetch(`${url}${path}`, { method, headers: { Authorization: "Bearer container-fixture-private-marker", "Content-Type": "application/json" },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }) });

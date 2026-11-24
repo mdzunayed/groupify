@@ -169,6 +169,28 @@ test('explicit per-recipient acknowledgements are monotonic, scoped and do not i
   await assert.rejects(admin.query(downSql), /Chat receipt rollback requires no intended recipients/);
 });
 
+test('development receipt HTTP requires a targeted participant and returns sender-only aggregate counts', async () => {
+  const ride = await activeRide(); const chat = app.get(RideChatService);
+  const message = await chat.send(leader, community, ride, randomUUID(), 'Regroup');
+  const summaryPath = `/${message.id}/receipts`;
+  const initial = await checked(await request(ride, 'GET', undefined, summaryPath, leader), 200, 'get',
+    '/{messageId}/receipts');
+  assert.deepEqual(initial, { messageId: message.id, intendedRecipients: 2, deliveredRecipients: 0, readRecipients: 0 });
+  await checked(await request(ride, 'GET', undefined, summaryPath, member), 404, 'get', '/{messageId}/receipts');
+  const input = { messageIds: [message.id], status: 'read' };
+  assert.deepEqual(await checked(await request(ride, 'POST', input, '/receipts'), 200, 'post', '/receipts'), input);
+  assert.deepEqual(await checked(await request(ride, 'POST', input, '/receipts'), 200, 'post', '/receipts'), input);
+  assert.deepEqual(await checked(await request(ride, 'GET', undefined, summaryPath, leader), 200, 'get',
+    '/{messageId}/receipts'), { ...initial, deliveredRecipients: 1, readRecipients: 1 });
+  await checked(await request(ride, 'POST', input, '/receipts', leader), 404, 'post', '/receipts');
+  await checked(await request(ride, 'POST', { ...input, accountId: accounts[0] }, '/receipts'), 400, 'post', '/receipts');
+  await checked(await request(ride, 'POST', input, '/receipts?accountId=' + accounts[0]), 400, 'post', '/receipts');
+  await checked(await request(ride, 'GET', undefined, `${summaryPath}?accountId=${accounts[1]}`, leader),
+    400, 'get', '/{messageId}/receipts');
+  await app.get(RideParticipationService).leave(member, community, ride);
+  await checked(await request(ride, 'POST', input, '/receipts'), 403, 'post', '/receipts');
+});
+
 test('malformed text and unauthorized access never create a message; leaving or ending closes access', async () => {
   const ride = await activeRide(); const chat = app.get(RideChatService);
   await assert.rejects(async () => chat.send(member, community, ride, randomUUID(), '   '), (error) => error.status === 400);

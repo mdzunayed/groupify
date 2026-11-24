@@ -2,8 +2,8 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Groupify development HTTP API",
-    "version": "0.12.0",
-    "description": "Implemented health, protected development account/bootstrap, self-profile text, own-community discovery, community creation, scoped ride workflows and lifecycle event reconciliation. Development identity is disabled by default and unavailable in production. Current community members may view and explicitly join/leave active rides; Leaders and Co-leaders manage creation, routes and lifecycle. Map/routing, full location tracking, chat delivery/PTT/SOS, production identity and native-device evidence remain unfinished; no phase acceptance is implied. A separate development location-consent endpoint records explicit rider intent; it does not request device permission or collect GPS data. A guarded development location-sample upload records one opted-in active participant sample at a time; it does not activate device GPS or expose a live map. A ride-scoped development last-known read returns only recent points from currently consented, active participants to another current active participant; no background collection or tile provider is implied. An active-ride text endpoint returns committed, idempotent server receipts and ordered pages; it does not establish delivery or read status. A separate Leader-only announcement command stores a distinguished ride text record; its receipt is server acceptance only."
+    "version": "0.13.0",
+    "description": "Implemented health, protected development account/bootstrap, self-profile text, own-community discovery, community creation, scoped ride workflows and lifecycle event reconciliation. Development identity is disabled by default and unavailable in production. Current community members may view and explicitly join/leave active rides; Leaders and Co-leaders manage creation, routes and lifecycle. Map/routing, full location tracking, chat delivery/PTT/SOS, production identity and native-device evidence remain unfinished; no phase acceptance is implied. A separate development location-consent endpoint records explicit rider intent; it does not request device permission or collect GPS data. A guarded development location-sample upload records one opted-in active participant sample at a time; it does not activate device GPS or expose a live map. A ride-scoped development last-known read returns only recent points from currently consented, active participants to another current active participant; no background collection or tile provider is implied. An active-ride text endpoint returns committed, idempotent server receipts and ordered pages; it does not establish delivery or read status. A separate Leader-only announcement command stores a distinguished ride text record; its receipt is server acceptance only. An opt-in development receipt API records explicit recipient delivery/read acknowledgements and provides sender-only aggregate counts; loading messages alone does not acknowledge them."
   },
   "security": [],
   "tags": [
@@ -1601,6 +1601,150 @@
           }
         }
       }
+    },
+    "/v1/communities/{communityId}/rides/{rideId}/messages/receipts": {
+      "post": {
+        "operationId": "acknowledgeDevelopmentRideChatMessages",
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Acknowledge targeted ride messages",
+        "description": "Current active-ride participation and a send-time recipient record for every message ID are required. A read acknowledgement also records delivery. Batches are atomic, retries preserve prior timestamps, and a message page fetch alone has no receipt effect.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideChatAcknowledgement"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RideChatAcknowledgement"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/rides/{rideId}/messages/{messageId}/receipts": {
+      "get": {
+        "operationId": "getDevelopmentRideChatReceiptSummary",
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Read own message recipient counts",
+        "description": "Only the current active-ride participant who sent the selected message may read its intended, delivered and read recipient counts. Counts are a send-time snapshot and explicit acknowledgements, not a device push guarantee.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "messageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RideChatReceiptSummary"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2682,6 +2826,61 @@
             "nullable": true
           }
         }
+      },
+      "RideChatAcknowledgement": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "messageIds",
+          "status"
+        ],
+        "properties": {
+          "messageIds": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "delivered",
+              "read"
+            ]
+          }
+        }
+      },
+      "RideChatReceiptSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "messageId",
+          "intendedRecipients",
+          "deliveredRecipients",
+          "readRecipients"
+        ],
+        "properties": {
+          "messageId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "intendedRecipients": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "deliveredRecipients": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "readRecipients": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
       }
     },
     "headers": {
@@ -3244,6 +3443,60 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/RideChatPage"
+            }
+          }
+        }
+      },
+      "RideChatAcknowledgement": {
+        "description": "Explicit recipient acknowledgement; status is not inferred from message reads.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RideChatAcknowledgement"
+            }
+          }
+        }
+      },
+      "RideChatReceiptSummary": {
+        "description": "Sender-only aggregate recipient state.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RideChatReceiptSummary"
             }
           }
         }

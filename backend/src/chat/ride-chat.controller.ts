@@ -14,6 +14,17 @@ function sendInput(request: IncomingMessage, body: unknown): Record<string, unkn
   return body as Record<string, unknown>;
 }
 
+function receiptInput(request: IncomingMessage, body: unknown): Record<string, unknown> {
+  if (request.headers["content-type"]?.split(";")[0].trim().toLowerCase() !== "application/json") {
+    throw new UnsupportedMediaTypeException("Ride chat requires JSON");
+  }
+  if (request.url?.includes("?") || !body || typeof body !== "object" || Array.isArray(body) ||
+      Object.keys(body).sort().join(",") !== "messageIds,status") {
+    throw new BadRequestException("Chat receipt request is invalid");
+  }
+  return body as Record<string, unknown>;
+}
+
 @Controller("v1/communities/:communityId/rides/:rideId/messages")
 export class RideChatController {
   constructor(private readonly chat: RideChatService) {}
@@ -54,5 +65,28 @@ export class RideChatController {
     const message = await this.chat.announce(request.headers.authorization, communityId, rideId, value.requestKey, value.text);
     response.setHeader("Cache-Control", "no-store");
     return { message };
+  }
+
+  @Post("receipts")
+  @HttpCode(200)
+  async acknowledge(@Param("communityId") communityId: string, @Param("rideId") rideId: string, @Body() body: unknown,
+    @Req() request: IncomingMessage, @Res({ passthrough: true }) response: ServerResponse) {
+    const value = receiptInput(request, body);
+    const receipt = await this.chat.acknowledge(request.headers.authorization, communityId, rideId, value.messageIds, value.status);
+    response.setHeader("Cache-Control", "no-store");
+    return receipt;
+  }
+
+  @Get(":messageId/receipts")
+  async receiptSummary(@Param("communityId") communityId: string, @Param("rideId") rideId: string,
+    @Param("messageId") messageId: string, @Req() request: IncomingMessage,
+    @Res({ passthrough: true }) response: ServerResponse) {
+    if (request.url?.includes("?") || Number(request.headers["content-length"] ?? 0) > 0 ||
+        request.headers["transfer-encoding"] !== undefined) {
+      throw new BadRequestException("Chat receipt request is invalid");
+    }
+    const summary = await this.chat.receiptSummary(request.headers.authorization, communityId, rideId, messageId);
+    response.setHeader("Cache-Control", "no-store");
+    return summary;
   }
 }
