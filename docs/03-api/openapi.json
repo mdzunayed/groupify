@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Groupify development HTTP API",
-    "version": "0.13.0",
+    "version": "0.14.0",
     "description": "Implemented health, protected development account/bootstrap, self-profile text, own-community discovery, community creation, scoped ride workflows and lifecycle event reconciliation. Development identity is disabled by default and unavailable in production. Current community members may view and explicitly join/leave active rides; Leaders and Co-leaders manage creation, routes and lifecycle. Map/routing, full location tracking, chat delivery/PTT/SOS, production identity and native-device evidence remain unfinished; no phase acceptance is implied. A separate development location-consent endpoint records explicit rider intent; it does not request device permission or collect GPS data. A guarded development location-sample upload records one opted-in active participant sample at a time; it does not activate device GPS or expose a live map. A ride-scoped development last-known read returns only recent points from currently consented, active participants to another current active participant; no background collection or tile provider is implied. An active-ride text endpoint returns committed, idempotent server receipts and ordered pages; it does not establish delivery or read status. A separate Leader-only announcement command stores a distinguished ride text record; its receipt is server acceptance only. An opt-in development receipt API records explicit recipient delivery/read acknowledgements and provides sender-only aggregate counts; loading messages alone does not acknowledge them."
   },
   "security": [],
@@ -2749,6 +2749,7 @@
           "sequence",
           "senderAccountId",
           "kind",
+          "viewerRelation",
           "body",
           "createdAt"
         ],
@@ -2780,6 +2781,15 @@
               "text",
               "announcement"
             ]
+          },
+          "viewerRelation": {
+            "type": "string",
+            "enum": [
+              "sender",
+              "recipient",
+              "other"
+            ],
+            "description": "Current viewer is the sender, an intended send-time recipient, or another current participant who may view history."
           }
         }
       },

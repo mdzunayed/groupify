@@ -4,8 +4,10 @@ import type { Client } from "pg";
 import { ActiveRideAuthorizationService, type AuthorizedActiveRide } from "../rides/active-ride-authorization.service";
 
 type MessageKind = "text" | "announcement";
-type MessageRow = { id: string; sequence: string; sender_account_id: string; body: string; kind: MessageKind; created_at: Date; request_key: string };
-export type RideChatMessage = Readonly<{ id: string; sequence: string; senderAccountId: string; kind: MessageKind; body: string; createdAt: string }>;
+type MessageRow = { id: string; sequence: string; sender_account_id: string; body: string; kind: MessageKind; created_at: Date;
+  request_key: string; receipt_account_id?: string | null };
+export type RideChatMessage = Readonly<{ id: string; sequence: string; senderAccountId: string; kind: MessageKind;
+  viewerRelation: "sender" | "recipient" | "other"; body: string; createdAt: string }>;
 export type RideChatPage = Readonly<{ rideId: string; communityId: string; messages: readonly RideChatMessage[]; nextCursor: string | null }>;
 export type RideChatReceiptSummary = Readonly<{ messageId: string; intendedRecipients: number; deliveredRecipients: number; readRecipients: number }>;
 
@@ -34,9 +36,11 @@ function cursor(value: unknown): string {
   }
   return value;
 }
-function output(row: MessageRow): RideChatMessage {
+function output(row: MessageRow, accountId: string): RideChatMessage {
   return Object.freeze({ id: row.id, sequence: row.sequence, senderAccountId: row.sender_account_id,
-    kind: row.kind, body: row.body, createdAt: row.created_at.toISOString() });
+    kind: row.kind, viewerRelation: row.sender_account_id === accountId ? "sender" :
+      row.receipt_account_id === accountId ? "recipient" : "other", body: row.body,
+    createdAt: row.created_at.toISOString() });
 }
 function messageIds(value: unknown): string[] {
   if (!Array.isArray(value) || value.length < 1 || value.length > 50 ||
@@ -73,7 +77,7 @@ export class RideChatService {
       `, [context.rideId, context.accountId, selectedKey])).rows[0];
       if (prior) {
         if (prior.body !== selectedBody || prior.kind !== kind) throw new ConflictException("Chat request key has different content");
-        return output(prior);
+        return output(prior, context.accountId);
       }
       const sequence = (await client.query<{ sequence: string }>(`
         INSERT INTO ride_chat_counters AS counter (ride_id, sequence) VALUES ($1, 1)
@@ -95,7 +99,7 @@ export class RideChatService {
         JOIN accounts AS account ON account.id = participant.account_id AND account.state = 'active'
         WHERE participant.ride_id = $1 AND participant.left_at IS NULL AND participant.account_id <> $4
       `, [context.rideId, sequence, context.communityId, context.accountId]);
-      return output(row);
+      return output(row, context.accountId);
     });
   }
 
@@ -103,10 +107,14 @@ export class RideChatService {
     const selectedCursor = cursor(after);
     return this.activeRides.withParticipant(authorization, communityId, rideId, async (client: Client, context: AuthorizedActiveRide) => {
       const rows = (await client.query<MessageRow>(`
-        SELECT id, sequence, sender_account_id, request_key, body, kind, created_at FROM ride_chat_messages
-        WHERE ride_id = $1 AND sequence > $2 ORDER BY sequence ASC LIMIT 51
-      `, [context.rideId, selectedCursor])).rows;
-      const page = rows.slice(0, 50).map(output);
+        SELECT message.id, message.sequence, message.sender_account_id, message.request_key, message.body,
+          message.kind, message.created_at, recipient.account_id AS receipt_account_id
+        FROM ride_chat_messages AS message
+        LEFT JOIN ride_chat_recipients AS recipient ON recipient.ride_id = message.ride_id AND
+          recipient.sequence = message.sequence AND recipient.account_id = $3
+        WHERE message.ride_id = $1 AND message.sequence > $2 ORDER BY message.sequence ASC LIMIT 51
+      `, [context.rideId, selectedCursor, context.accountId])).rows;
+      const page = rows.slice(0, 50).map((row) => output(row, context.accountId));
       return Object.freeze({ rideId: context.rideId, communityId: context.communityId,
         messages: Object.freeze(page), nextCursor: rows.length > 50 ? page[page.length - 1].sequence : null });
     });
@@ -115,11 +123,15 @@ export class RideChatService {
   latest(authorization: unknown, communityId: unknown, rideId: unknown): Promise<RideChatPage> {
     return this.activeRides.withParticipant(authorization, communityId, rideId, async (client: Client, context: AuthorizedActiveRide) => {
       const rows = (await client.query<MessageRow>(`
-        SELECT id, sequence, sender_account_id, request_key, body, kind, created_at FROM ride_chat_messages
-        WHERE ride_id = $1 ORDER BY sequence DESC LIMIT 50
-      `, [context.rideId])).rows;
+        SELECT message.id, message.sequence, message.sender_account_id, message.request_key, message.body,
+          message.kind, message.created_at, recipient.account_id AS receipt_account_id
+        FROM ride_chat_messages AS message
+        LEFT JOIN ride_chat_recipients AS recipient ON recipient.ride_id = message.ride_id AND
+          recipient.sequence = message.sequence AND recipient.account_id = $2
+        WHERE message.ride_id = $1 ORDER BY message.sequence DESC LIMIT 50
+      `, [context.rideId, context.accountId])).rows;
       return Object.freeze({ rideId: context.rideId, communityId: context.communityId,
-        messages: Object.freeze(rows.reverse().map(output)), nextCursor: null });
+        messages: Object.freeze(rows.reverse().map((row) => output(row, context.accountId))), nextCursor: null });
     });
   }
 

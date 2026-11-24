@@ -93,8 +93,9 @@ test('active participants can send and page text; exact request retries preserve
   const second = await chat.send(leader, community, ride, randomUUID(), 'Meet at the gate');
   assert.equal(second.sequence, '2');
   const page = await chat.page(member, community, ride);
-  assert.deepEqual(page, { rideId: ride, communityId: community, messages: [first, second], nextCursor: null });
-  assert.deepEqual((await chat.page(member, community, ride, '1')).messages, [second]);
+  assert.deepEqual(page, { rideId: ride, communityId: community,
+    messages: [first, { ...second, viewerRelation: 'recipient' }], nextCursor: null });
+  assert.deepEqual((await chat.page(member, community, ride, '1')).messages, [{ ...second, viewerRelation: 'recipient' }]);
   assert.equal((await admin.query('SELECT count(*)::int AS count FROM ride_chat_messages WHERE ride_id = $1', [ride])).rows[0].count, 2);
 });
 
@@ -112,7 +113,8 @@ test('only the current participating Leader can announce; kind and text bind to 
   await assert.rejects(chat.send(leader, community, ride, requestKey, 'Regroup'), (error) => error.status === 409);
   const text = await chat.send(member, community, ride, randomUUID(), 'Following');
   assert.equal(text.kind, 'text'); assert.equal(text.sequence, '2');
-  assert.deepEqual((await chat.latest(coleader, community, ride)).messages, [first, text]);
+  assert.deepEqual((await chat.latest(coleader, community, ride)).messages,
+    [{ ...first, viewerRelation: 'recipient' }, { ...text, viewerRelation: 'recipient' }]);
   const httpKey = randomUUID(); const input = { requestKey: httpKey, text: 'Stop ahead' };
   const announced = await checked(await request(ride, 'POST', input, '/announcements', leader),
     200, 'post', '/announcements');
@@ -191,6 +193,22 @@ test('development receipt HTTP requires a targeted participant and returns sende
   await checked(await request(ride, 'POST', input, '/receipts'), 403, 'post', '/receipts');
 });
 
+test('a later participant can view history without being reported as a send-time recipient', async () => {
+  const chat = app.get(RideChatService);
+  const ride = (await app.get(RideCreationService).create(leader, community, { mode: 'immediate' })).id;
+  rides.push(ride);
+  await app.get(RideLifecycleService).start(leader, community, ride);
+  await app.get(RideParticipationService).join(leader, community, ride);
+  await app.get(RideParticipationService).join(member, community, ride);
+  const sent = await chat.send(leader, community, ride, randomUUID(), 'Earlier message');
+  await app.get(RideParticipationService).join(coleader, community, ride);
+  assert.deepEqual((await chat.latest(coleader, community, ride)).messages,
+    [{ ...sent, viewerRelation: 'other' }]);
+  assert.deepEqual(await chat.receiptSummary(leader, community, ride, sent.id),
+    { messageId: sent.id, intendedRecipients: 1, deliveredRecipients: 0, readRecipients: 0 });
+  await assert.rejects(chat.acknowledge(coleader, community, ride, [sent.id], 'read'), (error) => error.status === 404);
+});
+
 test('malformed text and unauthorized access never create a message; leaving or ending closes access', async () => {
   const ride = await activeRide(); const chat = app.get(RideChatService);
   await assert.rejects(async () => chat.send(member, community, ride, randomUUID(), '   '), (error) => error.status === 400);
@@ -228,7 +246,8 @@ test('concurrent retries with one request key create one committed message and n
   assert.deepEqual(retry, first); assert.equal(first.sequence, '1');
   const next = await chat.send(leader, community, ride, randomUUID(), 'Next request');
   assert.equal(next.sequence, '2');
-  assert.deepEqual((await chat.page(member, community, ride)).messages, [first, next]);
+  assert.deepEqual((await chat.page(member, community, ride)).messages,
+    [first, { ...next, viewerRelation: 'recipient' }]);
 });
 
 test('a populated chat ledger blocks destructive migration rollback', async () => {

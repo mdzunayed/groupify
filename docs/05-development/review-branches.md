@@ -47,9 +47,10 @@ increments; review ancestry before selecting a merge order.
 | 36 | [p11-leader-announcements](https://github.com/mdzunayed/groupify/tree/task/p11-leader-announcements): current Leader announcement records and rider action | 137 local real integration cases, 15 migrations, image smoke, 74 rendered Router checks and Android JS export; hosted run unverified here |
 | 37 | [p11-chat-receipt-core](https://github.com/mdzunayed/groupify/tree/task/p11-chat-receipt-core): internal intended-recipient snapshot and explicit delivery/read receipt state | 138 local real integration cases, 16 migrations, image smoke, 90 backend checks and root app checks; hosted run unverified here |
 | 38 | [p11-chat-receipt-api](https://github.com/mdzunayed/groupify/tree/task/p11-chat-receipt-api): strict development recipient acknowledgement and sender counts | 139 local real integration cases, 16 migrations, image smoke, 90 backend checks and root lint/typecheck; hosted run unverified here |
+| 39 | [p11-rider-receipt-flow](https://github.com/mdzunayed/groupify/tree/task/p11-rider-receipt-flow): foreground targeted delivery acknowledgement, manual read and sender counts | 140 local real integration cases, 16 migrations, image smoke, 78 rendered Router checks and Android JS export; hosted run unverified here |
 
-The latest local suite has 26 Node app checks, 74 rendered Router checks, 90
-backend checks and 139 actual PostGIS/Redis integration cases. It uses stubbed
+The latest local suite has 26 Node app checks, 78 rendered Router checks, 90
+backend checks and 140 actual PostGIS/Redis integration cases. It uses stubbed
 upstream identity and does not prove a live Clerk or native session. Full
 per-task evidence and limits are in [implementation status](implementation-status.md)
 and the preserving local workbook. The editable Drive folder and GitHub Actions

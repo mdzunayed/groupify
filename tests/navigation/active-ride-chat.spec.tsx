@@ -9,12 +9,15 @@ jest.mock('expo-crypto', () => ({ randomUUID: () => '00000000-0000-4000-8000-000
 const communityId = '00000000-0000-4000-8000-000000000001';
 const rideId = '00000000-0000-4000-8000-000000000002';
 const message = { id: '00000000-0000-4000-8000-000000000003', sequence: '1',
-  senderAccountId: '00000000-0000-4000-8000-000000000004', kind: 'text', body: 'Meet at the gate', createdAt: '2026-11-24T10:00:00.000Z' };
+  senderAccountId: '00000000-0000-4000-8000-000000000004', kind: 'text', viewerRelation: 'sender',
+  body: 'Meet at the gate', createdAt: '2026-11-24T10:00:00.000Z' };
 const recentMessages = jest.fn();
 const messages = jest.fn();
 const sendMessage = jest.fn();
 const announce = jest.fn();
-const api = { recentMessages, messages, sendMessage, announce } as unknown as ReturnType<typeof createRidesApi>;
+const acknowledgeMessages = jest.fn();
+const messageReceiptSummary = jest.fn();
+const api = { recentMessages, messages, sendMessage, announce, acknowledgeMessages, messageReceiptSummary } as unknown as ReturnType<typeof createRidesApi>;
 const user = userEvent.setup();
 let appState: typeof AppState.currentState;
 
@@ -22,10 +25,13 @@ beforeEach(() => {
   appState = AppState.currentState;
   Object.defineProperty(AppState, 'currentState', { configurable: true, value: 'active' });
   recentMessages.mockReset(); messages.mockReset(); sendMessage.mockReset(); announce.mockReset();
+  acknowledgeMessages.mockReset(); messageReceiptSummary.mockReset();
   recentMessages.mockResolvedValue({ rideId, communityId, messages: [], nextCursor: null });
   messages.mockResolvedValue({ rideId, communityId, messages: [], nextCursor: null });
   sendMessage.mockResolvedValue(message);
   announce.mockResolvedValue({ ...message, kind: 'announcement' });
+  acknowledgeMessages.mockResolvedValue(undefined);
+  messageReceiptSummary.mockResolvedValue({ messageId: message.id, intendedRecipients: 2, deliveredRecipients: 1, readRecipients: 0 });
 });
 afterEach(() => { Object.defineProperty(AppState, 'currentState', { configurable: true, value: appState }); });
 
@@ -85,4 +91,28 @@ it('offers the distinct announcement action only to a current Leader view', asyn
   await waitFor(() => expect(announce).toHaveBeenCalledTimes(1));
   expect(sendMessage).not.toHaveBeenCalled();
   expect(await screen.findByText(/^Leader announcement ·/)).toBeVisible();
+});
+
+it('acknowledges client delivery after loading and read only after the rider action', async () => {
+  recentMessages.mockResolvedValue({ rideId, communityId,
+    messages: [{ ...message, viewerRelation: 'recipient' }], nextCursor: null });
+  await render(<ActiveRideChat api={api} communityId={communityId} rideId={rideId} role="Member" />);
+  await user.press(screen.getByRole('button', { name: 'Open ride chat' }));
+  expect(await screen.findByText(message.body)).toBeVisible();
+  await waitFor(() => expect(acknowledgeMessages).toHaveBeenCalledWith(communityId, rideId, [message.id], 'delivered', expect.anything()));
+  expect(acknowledgeMessages).toHaveBeenCalledTimes(1);
+  await user.press(screen.getByRole('button', { name: 'Mark displayed messages as read' }));
+  await waitFor(() => expect(acknowledgeMessages).toHaveBeenCalledWith(communityId, rideId, [message.id], 'read', expect.anything()));
+  expect(await screen.findByText(/Read acknowledgement saved/)).toBeVisible();
+});
+
+it('shows only sender-requested aggregate status without claiming a human read the text', async () => {
+  recentMessages.mockResolvedValue({ rideId, communityId, messages: [message], nextCursor: null });
+  await render(<ActiveRideChat api={api} communityId={communityId} rideId={rideId} role="Member" />);
+  await user.press(screen.getByRole('button', { name: 'Open ride chat' }));
+  expect(await screen.findByText(message.body)).toBeVisible();
+  expect(acknowledgeMessages).not.toHaveBeenCalled();
+  await user.press(screen.getByRole('button', { name: 'Check message 1 delivery status' }));
+  await waitFor(() => expect(messageReceiptSummary).toHaveBeenCalledWith(communityId, rideId, message.id, expect.anything()));
+  expect(await screen.findByText(/1 of 2 recipients acknowledged delivery/)).toBeVisible();
 });

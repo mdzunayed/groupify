@@ -2,7 +2,7 @@ import { randomUUID } from "expo-crypto";
 import { useEffect, useRef, useState } from "react";
 import { AppState, StyleSheet, Text, View } from "react-native";
 
-import { createRidesApi, RidesApiError, type CommunityRole, type RideChatMessage } from "../lib/rides-api";
+import { createRidesApi, RidesApiError, type CommunityRole, type RideChatMessage, type RideChatReceiptSummary } from "../lib/rides-api";
 import { colors, spacing, typography } from "../theme/tokens";
 import { Button } from "./Button";
 import { StateNotice } from "./StateNotice";
@@ -18,6 +18,9 @@ export function ActiveRideChat({ api, communityId, rideId, role }: { api: Client
   const lastSequence = useRef<string | null>(null);
   const sending = useRef(false);
   const sendAbort = useRef<AbortController | null>(null);
+  const receiptRequests = useRef(new Set<AbortController>());
+  const delivered = useRef(new Set<string>());
+  const deliveryBusy = useRef(false);
   const [opened, setOpened] = useState(false);
   const [phase, setPhase] = useState<Phase>("idle");
   const [messages, setMessages] = useState<readonly RideChatMessage[]>([]);
@@ -26,8 +29,15 @@ export function ActiveRideChat({ api, communityId, rideId, role }: { api: Client
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
+  const [readIds, setReadIds] = useState<ReadonlySet<string>>(new Set());
+  const [summaries, setSummaries] = useState<Record<string, RideChatReceiptSummary>>({});
+  const [receiptBusy, setReceiptBusy] = useState<string | null>(null);
+  const [receiptNotice, setReceiptNotice] = useState<string | null>(null);
   useEffect(() => { currentApi.current = api; }, [api]);
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; sendAbort.current?.abort(); }; }, []);
+  useEffect(() => { mounted.current = true; const requests = receiptRequests.current;
+    return () => { mounted.current = false; sendAbort.current?.abort(); requests.forEach((request) => request.abort()); }; }, []);
+
+  function abortReceipts() { receiptRequests.current.forEach((request) => request.abort()); }
 
   function clearView() {
     messagesRef.current = []; lastSequence.current = null; setMessages([]); setPhase("idle");
@@ -74,12 +84,54 @@ export function ActiveRideChat({ api, communityId, rideId, role }: { api: Client
     }
     const listener = AppState.addEventListener("change", (state) => {
       foreground = state === "active";
-      if (!foreground) { abort?.abort(); sendAbort.current?.abort(); clearView(); setOpened(false); }
+      if (!foreground) { abort?.abort(); sendAbort.current?.abort(); abortReceipts(); clearView(); setOpened(false); }
     });
     const timer = setInterval(() => { void load(); }, 15000);
     void load();
     return () => { enabled = false; abort?.abort(); clearInterval(timer); listener?.remove(); };
   }, [opened, communityId, rideId, reload]);
+
+  useEffect(() => {
+    if (!opened || phase !== "ready" || AppState.currentState !== "active" || deliveryBusy.current) return;
+    const ids = messages.filter((item) => item.viewerRelation === "recipient" && !delivered.current.has(item.id))
+      .map((item) => item.id);
+    if (!ids.length) return;
+    const control = new AbortController(); receiptRequests.current.add(control); deliveryBusy.current = true;
+    void currentApi.current.acknowledgeMessages(communityId, rideId, ids, "delivered", control.signal)
+      .then(() => { if (!control.signal.aborted) { ids.forEach((id) => delivered.current.add(id)); setReceiptNotice(null); } })
+      .catch(() => { if (!control.signal.aborted && mounted.current) setReceiptNotice("Delivery acknowledgement could not be confirmed. Refresh chat to retry."); })
+      .finally(() => { receiptRequests.current.delete(control); deliveryBusy.current = false; });
+  }, [opened, phase, messages, communityId, rideId]);
+
+  async function markRead() {
+    if (!opened || phase !== "ready" || AppState.currentState !== "active" || receiptBusy) return;
+    const ids = messages.filter((item) => item.viewerRelation === "recipient" && !readIds.has(item.id)).map((item) => item.id);
+    if (!ids.length) return;
+    const control = new AbortController(); receiptRequests.current.add(control); setReceiptBusy("read"); setReceiptNotice(null);
+    try {
+      await currentApi.current.acknowledgeMessages(communityId, rideId, ids, "read", control.signal);
+      if (!control.signal.aborted && mounted.current) {
+        ids.forEach((id) => delivered.current.add(id));
+        setReadIds((previous) => new Set([...previous, ...ids]));
+        setReceiptNotice("Read acknowledgement saved for the displayed messages.");
+      }
+    } catch { if (!control.signal.aborted && mounted.current) setReceiptNotice("Read acknowledgement could not be confirmed. Try again while chat is open."); }
+    finally { receiptRequests.current.delete(control); if (mounted.current) setReceiptBusy(null); }
+  }
+
+  async function checkReceipt(messageId: string) {
+    if (!opened || phase !== "ready" || AppState.currentState !== "active" || receiptBusy) return;
+    const control = new AbortController(); receiptRequests.current.add(control); setReceiptBusy(messageId); setReceiptNotice(null);
+    try {
+      const summary = await currentApi.current.messageReceiptSummary(communityId, rideId, messageId, control.signal);
+      if (!control.signal.aborted && mounted.current) setSummaries((previous) => ({ ...previous, [messageId]: summary }));
+    } catch {
+      if (!control.signal.aborted && mounted.current) {
+        setSummaries((previous) => { const next = { ...previous }; delete next[messageId]; return next; });
+        setReceiptNotice("Message status could not be confirmed. Refresh the ride and try again.");
+      }
+    } finally { receiptRequests.current.delete(control); if (mounted.current) setReceiptBusy(null); }
+  }
 
   async function send(kind: RideChatMessage["kind"]) {
     if (!opened || sending.current || AppState.currentState !== "active" || (phase !== "ready" && !pending)) return;
@@ -115,7 +167,16 @@ export function ActiveRideChat({ api, communityId, rideId, role }: { api: Client
     {messages.map((item) => <View key={item.id} style={styles.message}>
       <Text style={styles.meta}>{item.kind === "announcement" ? "Leader announcement" : `Rider ${item.senderAccountId.slice(0, 8)}`} · {new Date(item.createdAt).toLocaleTimeString()} · server #{item.sequence}</Text>
       <Text style={styles.body}>{item.body}</Text>
+      {item.viewerRelation === "sender" ? <>
+        {summaries[item.id] ? <Text style={styles.meta}>{summaries[item.id].deliveredRecipients} of {summaries[item.id].intendedRecipients} recipients acknowledged delivery · {summaries[item.id].readRecipients} acknowledged read</Text> : null}
+        <Button label={`Check message ${item.sequence} delivery status`} variant="text" disabled={!!receiptBusy || phase !== "ready"}
+          onPress={() => { void checkReceipt(item.id); }} />
+      </> : null}
     </View>)}
+    {messages.some((item) => item.viewerRelation === "recipient" && !readIds.has(item.id)) ?
+      <Button label="Mark displayed messages as read" disabled={!!receiptBusy || phase !== "ready"}
+        onPress={() => { void markRead(); }} /> : null}
+    {receiptNotice ? <StateNotice title="Message receipt status" message={receiptNotice} /> : null}
     <TextField label="Ride message" value={pending?.text ?? draft} onChangeText={setDraft} editable={!busy && !pending && phase === "ready"}
       multiline maxLength={2000} placeholder="Message current ride participants" />
     {notice ? <StateNotice title="Message status" message={notice} kind={pending ? "info" : "error"} /> : null}
@@ -127,7 +188,7 @@ export function ActiveRideChat({ api, communityId, rideId, role }: { api: Client
     </>}
     {pending ? <Button label="Discard unconfirmed local draft" variant="text" disabled={busy} onPress={() => { setPending(null); setDraft(""); setNotice("The earlier request may already be on the server. Refresh messages to check."); }} /> : null}
     <Button label="Refresh ride chat" variant="text" disabled={busy} onPress={() => { clearView(); setReload((value) => value + 1); }} />
-    <Button label="Close ride chat" variant="text" onPress={() => { sendAbort.current?.abort(); clearView(); setOpened(false); }} />
+    <Button label="Close ride chat" variant="text" onPress={() => { sendAbort.current?.abort(); abortReceipts(); clearView(); setOpened(false); }} />
   </View>;
 }
 

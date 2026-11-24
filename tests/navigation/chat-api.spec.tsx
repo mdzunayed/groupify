@@ -7,7 +7,8 @@ const requestKey = '00000000-0000-4000-8000-000000000003';
 const messageId = '00000000-0000-4000-8000-000000000004';
 const accountId = '00000000-0000-4000-8000-000000000005';
 const requestId = '00000000-0000-4000-8000-000000000006';
-const message = { id: messageId, sequence: '1', senderAccountId: accountId, kind: 'text', body: 'Meet at the gate', createdAt: '2026-11-24T10:00:00.000Z' };
+const message = { id: messageId, sequence: '1', senderAccountId: accountId, kind: 'text', viewerRelation: 'sender',
+  body: 'Meet at the gate', createdAt: '2026-11-24T10:00:00.000Z' };
 const queued: unknown[] = [];
 const calls: { url: string; method: string; body?: string; authorization?: string }[] = [];
 const fetcher: ProfileTransport = async (url, init) => {
@@ -58,5 +59,28 @@ it('binds a Leader announcement to its separate route and refuses a mismatched k
   expect(calls[0].url).toBe(`https://api.example.test/v1/communities/${communityId}/rides/${rideId}/messages/announcements`);
   queued.push({ message });
   await expect(client.announce(communityId, rideId, requestKey, message.body))
+    .rejects.toMatchObject({ kind: 'protocol' } satisfies Partial<RidesApiError>);
+});
+
+it('acknowledges only a bound recipient batch and validates the server echo', async () => {
+  queued.push({ messageIds: [messageId], status: 'delivered' });
+  await client.acknowledgeMessages(communityId, rideId, [messageId], 'delivered');
+  expect(calls[0].url).toBe(`https://api.example.test/v1/communities/${communityId}/rides/${rideId}/messages/receipts`);
+  expect(JSON.parse(calls[0].body!)).toEqual({ messageIds: [messageId], status: 'delivered' });
+  queued.push({ messageIds: [requestKey], status: 'read' });
+  await expect(client.acknowledgeMessages(communityId, rideId, [messageId], 'read'))
+    .rejects.toMatchObject({ kind: 'protocol' } satisfies Partial<RidesApiError>);
+  await expect(client.acknowledgeMessages(communityId, rideId, [messageId, messageId], 'read'))
+    .rejects.toMatchObject({ kind: 'invalid' } satisfies Partial<RidesApiError>);
+  expect(calls).toHaveLength(2);
+});
+
+it('reads only a precise sender receipt summary', async () => {
+  const summary = { messageId, intendedRecipients: 2, deliveredRecipients: 1, readRecipients: 0 };
+  queued.push(summary);
+  expect(await client.messageReceiptSummary(communityId, rideId, messageId)).toEqual(summary);
+  expect(calls[0].url).toBe(`https://api.example.test/v1/communities/${communityId}/rides/${rideId}/messages/${messageId}/receipts`);
+  queued.push({ ...summary, readRecipients: 2 });
+  await expect(client.messageReceiptSummary(communityId, rideId, messageId))
     .rejects.toMatchObject({ kind: 'protocol' } satisfies Partial<RidesApiError>);
 });
