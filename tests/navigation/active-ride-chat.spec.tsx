@@ -9,28 +9,30 @@ jest.mock('expo-crypto', () => ({ randomUUID: () => '00000000-0000-4000-8000-000
 const communityId = '00000000-0000-4000-8000-000000000001';
 const rideId = '00000000-0000-4000-8000-000000000002';
 const message = { id: '00000000-0000-4000-8000-000000000003', sequence: '1',
-  senderAccountId: '00000000-0000-4000-8000-000000000004', body: 'Meet at the gate', createdAt: '2026-11-24T10:00:00.000Z' };
+  senderAccountId: '00000000-0000-4000-8000-000000000004', kind: 'text', body: 'Meet at the gate', createdAt: '2026-11-24T10:00:00.000Z' };
 const recentMessages = jest.fn();
 const messages = jest.fn();
 const sendMessage = jest.fn();
-const api = { recentMessages, messages, sendMessage } as unknown as ReturnType<typeof createRidesApi>;
+const announce = jest.fn();
+const api = { recentMessages, messages, sendMessage, announce } as unknown as ReturnType<typeof createRidesApi>;
 const user = userEvent.setup();
 let appState: typeof AppState.currentState;
 
 beforeEach(() => {
   appState = AppState.currentState;
   Object.defineProperty(AppState, 'currentState', { configurable: true, value: 'active' });
-  recentMessages.mockReset(); messages.mockReset(); sendMessage.mockReset();
+  recentMessages.mockReset(); messages.mockReset(); sendMessage.mockReset(); announce.mockReset();
   recentMessages.mockResolvedValue({ rideId, communityId, messages: [], nextCursor: null });
   messages.mockResolvedValue({ rideId, communityId, messages: [], nextCursor: null });
   sendMessage.mockResolvedValue(message);
+  announce.mockResolvedValue({ ...message, kind: 'announcement' });
 });
 afterEach(() => { Object.defineProperty(AppState, 'currentState', { configurable: true, value: appState }); });
 
 it('loads only after opening and sends a keyed message with server-only receipt wording', async () => {
   recentMessages.mockResolvedValueOnce({ rideId, communityId, messages: [], nextCursor: null })
     .mockResolvedValueOnce({ rideId, communityId, messages: [message], nextCursor: null });
-  await render(<ActiveRideChat api={api} communityId={communityId} rideId={rideId} />);
+  await render(<ActiveRideChat api={api} communityId={communityId} rideId={rideId} role="Member" />);
   expect(recentMessages).not.toHaveBeenCalled();
   await user.press(screen.getByRole('button', { name: 'Open ride chat' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Send ride message' })).toBeEnabled());
@@ -44,7 +46,7 @@ it('loads only after opening and sends a keyed message with server-only receipt 
 
 it('retries an unconfirmed send using the same key and text', async () => {
   sendMessage.mockRejectedValueOnce(new RidesApiError('network')).mockResolvedValueOnce(message);
-  await render(<ActiveRideChat api={api} communityId={communityId} rideId={rideId} />);
+  await render(<ActiveRideChat api={api} communityId={communityId} rideId={rideId} role="Member" />);
   await user.press(screen.getByRole('button', { name: 'Open ride chat' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Send ride message' })).toBeEnabled());
   fireEvent.changeText(screen.getByLabelText('Ride message'), message.body);
@@ -63,11 +65,24 @@ it('clears the visible conversation when the app backgrounds', async () => {
     change = callback as typeof change; return { remove: jest.fn() };
   });
   try {
-    await render(<ActiveRideChat api={api} communityId={communityId} rideId={rideId} />);
+    await render(<ActiveRideChat api={api} communityId={communityId} rideId={rideId} role="Member" />);
     await user.press(screen.getByRole('button', { name: 'Open ride chat' }));
     expect(await screen.findByText(message.body)).toBeVisible();
     await act(async () => change?.('background'));
     expect(screen.queryByText(message.body)).toBeNull();
     expect(screen.getByRole('button', { name: 'Open ride chat' })).toBeVisible();
   } finally { listener.mockRestore(); }
+});
+
+it('offers the distinct announcement action only to a current Leader view', async () => {
+  recentMessages.mockResolvedValueOnce({ rideId, communityId, messages: [], nextCursor: null })
+    .mockResolvedValueOnce({ rideId, communityId, messages: [{ ...message, kind: 'announcement' }], nextCursor: null });
+  await render(<ActiveRideChat api={api} communityId={communityId} rideId={rideId} role="Leader" />);
+  await user.press(screen.getByRole('button', { name: 'Open ride chat' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Post Leader announcement' })).toBeEnabled());
+  fireEvent.changeText(screen.getByLabelText('Ride message'), message.body);
+  await user.press(screen.getByRole('button', { name: 'Post Leader announcement' }));
+  await waitFor(() => expect(announce).toHaveBeenCalledTimes(1));
+  expect(sendMessage).not.toHaveBeenCalled();
+  expect(await screen.findByText(/^Leader announcement ·/)).toBeVisible();
 });

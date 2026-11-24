@@ -1,10 +1,11 @@
-import { BadRequestException, ConflictException, Injectable } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable } from "@nestjs/common";
 import type { Client } from "pg";
 
 import { ActiveRideAuthorizationService, type AuthorizedActiveRide } from "../rides/active-ride-authorization.service";
 
-type MessageRow = { id: string; sequence: string; sender_account_id: string; body: string; created_at: Date; request_key: string };
-export type RideChatMessage = Readonly<{ id: string; sequence: string; senderAccountId: string; body: string; createdAt: string }>;
+type MessageKind = "text" | "announcement";
+type MessageRow = { id: string; sequence: string; sender_account_id: string; body: string; kind: MessageKind; created_at: Date; request_key: string };
+export type RideChatMessage = Readonly<{ id: string; sequence: string; senderAccountId: string; kind: MessageKind; body: string; createdAt: string }>;
 export type RideChatPage = Readonly<{ rideId: string; communityId: string; messages: readonly RideChatMessage[]; nextCursor: string | null }>;
 
 function key(value: unknown): string {
@@ -34,7 +35,7 @@ function cursor(value: unknown): string {
 }
 function output(row: MessageRow): RideChatMessage {
   return Object.freeze({ id: row.id, sequence: row.sequence, senderAccountId: row.sender_account_id,
-    body: row.body, createdAt: row.created_at.toISOString() });
+    kind: row.kind, body: row.body, createdAt: row.created_at.toISOString() });
 }
 
 @Injectable()
@@ -42,16 +43,26 @@ export class RideChatService {
   constructor(private readonly activeRides: ActiveRideAuthorizationService) {}
 
   send(authorization: unknown, communityId: unknown, rideId: unknown, requestKey: unknown, body: unknown): Promise<RideChatMessage> {
+    return this.write(authorization, communityId, rideId, requestKey, body, "text");
+  }
+
+  announce(authorization: unknown, communityId: unknown, rideId: unknown, requestKey: unknown, body: unknown): Promise<RideChatMessage> {
+    return this.write(authorization, communityId, rideId, requestKey, body, "announcement");
+  }
+
+  private write(authorization: unknown, communityId: unknown, rideId: unknown, requestKey: unknown,
+    body: unknown, kind: MessageKind): Promise<RideChatMessage> {
     const selectedKey = key(requestKey), selectedBody = text(body);
     return this.activeRides.withParticipant(authorization, communityId, rideId, async (client, context) => {
+      if (kind === "announcement" && context.role !== "Leader") throw new ForbiddenException("Announcement requires current Leader role");
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
         [JSON.stringify([context.rideId, context.accountId, selectedKey])]);
       const prior = (await client.query<MessageRow>(`
-        SELECT id, sequence, sender_account_id, request_key, body, created_at FROM ride_chat_messages
+        SELECT id, sequence, sender_account_id, request_key, body, kind, created_at FROM ride_chat_messages
         WHERE ride_id = $1 AND sender_account_id = $2 AND request_key = $3
       `, [context.rideId, context.accountId, selectedKey])).rows[0];
       if (prior) {
-        if (prior.body !== selectedBody) throw new ConflictException("Chat request key has different text");
+        if (prior.body !== selectedBody || prior.kind !== kind) throw new ConflictException("Chat request key has different content");
         return output(prior);
       }
       const sequence = (await client.query<{ sequence: string }>(`
@@ -62,10 +73,10 @@ export class RideChatService {
       `, [context.rideId])).rows[0]?.sequence;
       if (!sequence) throw new ConflictException("Ride chat sequence is exhausted");
       const row = (await client.query<MessageRow>(`
-        INSERT INTO ride_chat_messages (ride_id, sequence, sender_account_id, request_key, body)
-        VALUES ($1, $2, $3, $4, $5)
-        RETURNING id, sequence, sender_account_id, request_key, body, created_at
-      `, [context.rideId, sequence, context.accountId, selectedKey, selectedBody])).rows[0];
+        INSERT INTO ride_chat_messages (ride_id, sequence, sender_account_id, request_key, body, kind)
+        VALUES ($1, $2, $3, $4, $5, $6)
+        RETURNING id, sequence, sender_account_id, request_key, body, kind, created_at
+      `, [context.rideId, sequence, context.accountId, selectedKey, selectedBody, kind])).rows[0];
       if (!row) throw new Error("Chat insert has no receipt");
       return output(row);
     });
@@ -75,7 +86,7 @@ export class RideChatService {
     const selectedCursor = cursor(after);
     return this.activeRides.withParticipant(authorization, communityId, rideId, async (client: Client, context: AuthorizedActiveRide) => {
       const rows = (await client.query<MessageRow>(`
-        SELECT id, sequence, sender_account_id, request_key, body, created_at FROM ride_chat_messages
+        SELECT id, sequence, sender_account_id, request_key, body, kind, created_at FROM ride_chat_messages
         WHERE ride_id = $1 AND sequence > $2 ORDER BY sequence ASC LIMIT 51
       `, [context.rideId, selectedCursor])).rows;
       const page = rows.slice(0, 50).map(output);
@@ -87,7 +98,7 @@ export class RideChatService {
   latest(authorization: unknown, communityId: unknown, rideId: unknown): Promise<RideChatPage> {
     return this.activeRides.withParticipant(authorization, communityId, rideId, async (client: Client, context: AuthorizedActiveRide) => {
       const rows = (await client.query<MessageRow>(`
-        SELECT id, sequence, sender_account_id, request_key, body, created_at FROM ride_chat_messages
+        SELECT id, sequence, sender_account_id, request_key, body, kind, created_at FROM ride_chat_messages
         WHERE ride_id = $1 ORDER BY sequence DESC LIMIT 50
       `, [context.rideId])).rows;
       return Object.freeze({ rideId: context.rideId, communityId: context.communityId,

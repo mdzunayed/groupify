@@ -3,6 +3,17 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { RideChatService } from "./ride-chat.service";
 
+function sendInput(request: IncomingMessage, body: unknown): Record<string, unknown> {
+  if (request.headers["content-type"]?.split(";")[0].trim().toLowerCase() !== "application/json") {
+    throw new UnsupportedMediaTypeException("Ride chat requires JSON");
+  }
+  if (request.url?.includes("?") || !body || typeof body !== "object" || Array.isArray(body) ||
+      Object.keys(body).sort().join(",") !== "requestKey,text") {
+    throw new BadRequestException("Chat send request is invalid");
+  }
+  return body as Record<string, unknown>;
+}
+
 @Controller("v1/communities/:communityId/rides/:rideId/messages")
 export class RideChatController {
   constructor(private readonly chat: RideChatService) {}
@@ -29,15 +40,18 @@ export class RideChatController {
   @HttpCode(200)
   async send(@Param("communityId") communityId: string, @Param("rideId") rideId: string, @Body() body: unknown,
     @Req() request: IncomingMessage, @Res({ passthrough: true }) response: ServerResponse) {
-    if (request.headers["content-type"]?.split(";")[0].trim().toLowerCase() !== "application/json") {
-      throw new UnsupportedMediaTypeException("Ride chat requires JSON");
-    }
-    if (request.url?.includes("?") || !body || typeof body !== "object" || Array.isArray(body) ||
-        Object.keys(body).sort().join(",") !== "requestKey,text") {
-      throw new BadRequestException("Chat send request is invalid");
-    }
-    const value = body as Record<string, unknown>;
+    const value = sendInput(request, body);
     const message = await this.chat.send(request.headers.authorization, communityId, rideId, value.requestKey, value.text);
+    response.setHeader("Cache-Control", "no-store");
+    return { message };
+  }
+
+  @Post("announcements")
+  @HttpCode(200)
+  async announce(@Param("communityId") communityId: string, @Param("rideId") rideId: string, @Body() body: unknown,
+    @Req() request: IncomingMessage, @Res({ passthrough: true }) response: ServerResponse) {
+    const value = sendInput(request, body);
+    const message = await this.chat.announce(request.headers.authorization, communityId, rideId, value.requestKey, value.text);
     response.setHeader("Cache-Control", "no-store");
     return { message };
   }

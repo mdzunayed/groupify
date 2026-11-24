@@ -7,7 +7,7 @@ const requestKey = '00000000-0000-4000-8000-000000000003';
 const messageId = '00000000-0000-4000-8000-000000000004';
 const accountId = '00000000-0000-4000-8000-000000000005';
 const requestId = '00000000-0000-4000-8000-000000000006';
-const message = { id: messageId, sequence: '1', senderAccountId: accountId, body: 'Meet at the gate', createdAt: '2026-11-24T10:00:00.000Z' };
+const message = { id: messageId, sequence: '1', senderAccountId: accountId, kind: 'text', body: 'Meet at the gate', createdAt: '2026-11-24T10:00:00.000Z' };
 const queued: unknown[] = [];
 const calls: { url: string; method: string; body?: string; authorization?: string }[] = [];
 const fetcher: ProfileTransport = async (url, init) => {
@@ -50,4 +50,13 @@ it('loads only a scoped recent chat window when explicitly requested', async () 
   queued.push({ rideId, communityId, messages: [message], nextCursor: null });
   expect((await client.recentMessages(communityId, rideId)).messages).toEqual([message]);
   expect(calls[0].url).toBe(`https://api.example.test/v1/communities/${communityId}/rides/${rideId}/messages?latest=1`);
+});
+
+it('binds a Leader announcement to its separate route and refuses a mismatched kind receipt', async () => {
+  queued.push({ message: { ...message, kind: 'announcement' } });
+  expect((await client.announce(communityId, rideId, requestKey, message.body)).kind).toBe('announcement');
+  expect(calls[0].url).toBe(`https://api.example.test/v1/communities/${communityId}/rides/${rideId}/messages/announcements`);
+  queued.push({ message });
+  await expect(client.announce(communityId, rideId, requestKey, message.body))
+    .rejects.toMatchObject({ kind: 'protocol' } satisfies Partial<RidesApiError>);
 });

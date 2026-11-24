@@ -2,7 +2,7 @@ import { randomUUID } from "expo-crypto";
 import { useEffect, useRef, useState } from "react";
 import { AppState, StyleSheet, Text, View } from "react-native";
 
-import { createRidesApi, RidesApiError, type RideChatMessage } from "../lib/rides-api";
+import { createRidesApi, RidesApiError, type CommunityRole, type RideChatMessage } from "../lib/rides-api";
 import { colors, spacing, typography } from "../theme/tokens";
 import { Button } from "./Button";
 import { StateNotice } from "./StateNotice";
@@ -11,7 +11,7 @@ import { TextField } from "./TextField";
 type Client = ReturnType<typeof createRidesApi>;
 type Phase = "idle" | "loading" | "ready" | "error";
 
-export function ActiveRideChat({ api, communityId, rideId }: { api: Client; communityId: string; rideId: string }) {
+export function ActiveRideChat({ api, communityId, rideId, role }: { api: Client; communityId: string; rideId: string; role: CommunityRole }) {
   const currentApi = useRef(api);
   const mounted = useRef(true);
   const messagesRef = useRef<readonly RideChatMessage[]>([]);
@@ -22,7 +22,7 @@ export function ActiveRideChat({ api, communityId, rideId }: { api: Client; comm
   const [phase, setPhase] = useState<Phase>("idle");
   const [messages, setMessages] = useState<readonly RideChatMessage[]>([]);
   const [draft, setDraft] = useState("");
-  const [pending, setPending] = useState<{ key: string; text: string } | null>(null);
+  const [pending, setPending] = useState<{ key: string; text: string; kind: RideChatMessage["kind"] } | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
@@ -81,15 +81,16 @@ export function ActiveRideChat({ api, communityId, rideId }: { api: Client; comm
     return () => { enabled = false; abort?.abort(); clearInterval(timer); listener?.remove(); };
   }, [opened, communityId, rideId, reload]);
 
-  async function send() {
+  async function send(kind: RideChatMessage["kind"]) {
     if (!opened || sending.current || AppState.currentState !== "active" || (phase !== "ready" && !pending)) return;
-    const attempt = pending ?? { key: randomUUID(), text: draft };
+    const attempt = pending ?? { key: randomUUID(), text: draft, kind };
     if (!attempt.text.trim()) { setNotice("Write a message before sending."); return; }
     sending.current = true; setBusy(true); setNotice(null);
     if (!pending) setPending(attempt);
     const control = new AbortController(); sendAbort.current = control;
     try {
-      await currentApi.current.sendMessage(communityId, rideId, attempt.key, attempt.text, control.signal);
+      if (attempt.kind === "announcement") await currentApi.current.announce(communityId, rideId, attempt.key, attempt.text, control.signal);
+      else await currentApi.current.sendMessage(communityId, rideId, attempt.key, attempt.text, control.signal);
       if (mounted.current) { setPending(null); setDraft(""); clearView(); setReload((value) => value + 1); }
     } catch (error) {
       if (mounted.current) {
@@ -112,13 +113,18 @@ export function ActiveRideChat({ api, communityId, rideId }: { api: Client; comm
     {phase === "error" ? <StateNotice title="Ride chat unavailable" message="Current access or messages could not be confirmed. Refresh before relying on this conversation." kind="error" /> : null}
     {phase === "ready" && messages.length === 0 ? <StateNotice title="No messages yet" message="Current ride participants can start the conversation." /> : null}
     {messages.map((item) => <View key={item.id} style={styles.message}>
-      <Text style={styles.meta}>Rider {item.senderAccountId.slice(0, 8)} · {new Date(item.createdAt).toLocaleTimeString()} · server #{item.sequence}</Text>
+      <Text style={styles.meta}>{item.kind === "announcement" ? "Leader announcement" : `Rider ${item.senderAccountId.slice(0, 8)}`} · {new Date(item.createdAt).toLocaleTimeString()} · server #{item.sequence}</Text>
       <Text style={styles.body}>{item.body}</Text>
     </View>)}
     <TextField label="Ride message" value={pending?.text ?? draft} onChangeText={setDraft} editable={!busy && !pending && phase === "ready"}
       multiline maxLength={2000} placeholder="Message current ride participants" />
     {notice ? <StateNotice title="Message status" message={notice} kind={pending ? "info" : "error"} /> : null}
-    <Button label={pending ? "Retry unconfirmed message" : "Send ride message"} loading={busy} disabled={busy || (phase !== "ready" && !pending)} onPress={() => { void send(); }} />
+    {pending ? <Button label={pending.kind === "announcement" ? "Retry unconfirmed announcement" : "Retry unconfirmed message"}
+      loading={busy} disabled={busy} onPress={() => { void send(pending.kind); }} /> : <>
+      <Button label="Send ride message" loading={busy} disabled={busy || phase !== "ready"} onPress={() => { void send("text"); }} />
+      {role === "Leader" ? <Button label="Post Leader announcement" disabled={busy || phase !== "ready"}
+        onPress={() => { void send("announcement"); }} /> : null}
+    </>}
     {pending ? <Button label="Discard unconfirmed local draft" variant="text" disabled={busy} onPress={() => { setPending(null); setDraft(""); setNotice("The earlier request may already be on the server. Refresh messages to check."); }} /> : null}
     <Button label="Refresh ride chat" variant="text" disabled={busy} onPress={() => { clearView(); setReload((value) => value + 1); }} />
     <Button label="Close ride chat" variant="text" onPress={() => { sendAbort.current?.abort(); clearView(); setOpened(false); }} />

@@ -16,7 +16,8 @@ const { RideLifecycleService } = require('../dist/rides/ride-lifecycle.service.j
 const { RideParticipationService } = require('../dist/rides/ride-participation.service.js');
 const { RideChatService } = require('../dist/chat/ride-chat.service.js');
 const migration = require('../migrations/1795413600000_ride_chat_core.cjs');
-const leader = 'Bearer chat-leader', member = 'Bearer chat-member';
+const announcementMigration = require('../migrations/1795420800000_ride_chat_announcements.cjs');
+const leader = 'Bearer chat-leader', member = 'Bearer chat-member', coleader = 'Bearer chat-coleader';
 const previous = { NODE_ENV: process.env.NODE_ENV, GROUPIFY_DEV_WS_ENABLED: process.env.GROUPIFY_DEV_WS_ENABLED };
 let app, url, admin, identities, accounts, community, rides;
 
@@ -37,7 +38,7 @@ after(async () => {
 });
 beforeEach(async () => {
   identities = new Map(); accounts = []; rides = [];
-  for (const actor of [leader, member]) {
+  for (const actor of [leader, member, coleader]) {
     const id = (await admin.query('INSERT INTO accounts DEFAULT VALUES RETURNING id')).rows[0].id; accounts.push(id);
     const identity = { provider: 'clerk', issuer: 'https://chat-fixture.example.test', subject: `user_fixture_${id}`, sessionId: 'sess_fixture' };
     identities.set(actor, identity);
@@ -46,6 +47,7 @@ beforeEach(async () => {
   }
   community = (await app.get(CommunityCreationService).create(leader, 'Chat fixture')).id;
   await admin.query("INSERT INTO community_memberships (community_id, account_id, role) VALUES ($1, $2, 'Member')", [community, accounts[1]]);
+  await admin.query("INSERT INTO community_memberships (community_id, account_id, role) VALUES ($1, $2, 'Co-leader')", [community, accounts[2]]);
 });
 afterEach(async () => {
   const communities = (await admin.query('SELECT id FROM communities WHERE created_by = ANY($1::uuid[])', [accounts])).rows.map((row) => row.id);
@@ -66,17 +68,18 @@ async function activeRide() {
   await app.get(RideLifecycleService).start(leader, community, id);
   await app.get(RideParticipationService).join(leader, community, id);
   await app.get(RideParticipationService).join(member, community, id);
+  await app.get(RideParticipationService).join(coleader, community, id);
   return id;
 }
-function request(ride, method = 'GET', body, path = '') {
+function request(ride, method = 'GET', body, path = '', actor = member) {
   return fetch(`${url}/v1/communities/${community}/rides/${ride}/messages${path}`, {
-    method, headers: { Authorization: member, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+    method, headers: { Authorization: actor, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 }
-async function checked(response, status, method = 'get') {
+async function checked(response, status, method = 'get', suffix = '') {
   assert.equal(response.status, status, await response.clone().text());
-  return assertDocumentedResponse(response, '/v1/communities/{communityId}/rides/{rideId}/messages', method);
+  return assertDocumentedResponse(response, `/v1/communities/{communityId}/rides/{rideId}/messages${suffix}`, method);
 }
 
 test('active participants can send and page text; exact request retries preserve the receipt', async () => {
@@ -91,6 +94,40 @@ test('active participants can send and page text; exact request retries preserve
   assert.deepEqual(page, { rideId: ride, communityId: community, messages: [first, second], nextCursor: null });
   assert.deepEqual((await chat.page(member, community, ride, '1')).messages, [second]);
   assert.equal((await admin.query('SELECT count(*)::int AS count FROM ride_chat_messages WHERE ride_id = $1', [ride])).rows[0].count, 2);
+});
+
+test('only the current participating Leader can announce; kind and text bind to the request key', async () => {
+  const ride = await activeRide(); const chat = app.get(RideChatService); const requestKey = randomUUID();
+  for (const actor of [member, coleader]) {
+    await assert.rejects(chat.announce(actor, community, ride, randomUUID(), 'Regroup'), (error) => error.status === 403);
+    await checked(await request(ride, 'POST', { requestKey: randomUUID(), text: 'Regroup' }, '/announcements', actor),
+      403, 'post', '/announcements');
+  }
+  const first = await chat.announce(leader, community, ride, requestKey, 'Regroup');
+  assert.equal(first.kind, 'announcement'); assert.equal(first.senderAccountId, accounts[0]);
+  assert.deepEqual(await chat.announce(leader, community, ride, requestKey, 'Regroup'), first);
+  await assert.rejects(chat.announce(leader, community, ride, requestKey, 'Changed'), (error) => error.status === 409);
+  await assert.rejects(chat.send(leader, community, ride, requestKey, 'Regroup'), (error) => error.status === 409);
+  const text = await chat.send(member, community, ride, randomUUID(), 'Following');
+  assert.equal(text.kind, 'text'); assert.equal(text.sequence, '2');
+  assert.deepEqual((await chat.latest(coleader, community, ride)).messages, [first, text]);
+  const httpKey = randomUUID(); const input = { requestKey: httpKey, text: 'Stop ahead' };
+  const announced = await checked(await request(ride, 'POST', input, '/announcements', leader),
+    200, 'post', '/announcements');
+  assert.equal(announced.message.kind, 'announcement');
+  assert.deepEqual(await checked(await request(ride, 'POST', input, '/announcements', leader),
+    200, 'post', '/announcements'), announced);
+  await checked(await request(ride, 'POST', input, '', leader), 409, 'post');
+  await checked(await request(ride, 'POST', { ...input, role: 'Leader' }, '/announcements', leader),
+    400, 'post', '/announcements');
+  await admin.query("UPDATE community_memberships SET role = 'Member' WHERE community_id = $1 AND account_id = $2",
+    [community, accounts[0]]);
+  await assert.rejects(chat.announce(leader, community, ride, randomUUID(), 'After demotion'), (error) => error.status === 403);
+  await checked(await request(ride, 'POST', { requestKey: randomUUID(), text: 'After demotion' }, '/announcements', leader),
+    403, 'post', '/announcements');
+  assert.equal((await admin.query('SELECT count(*)::int AS count FROM ride_chat_messages WHERE ride_id = $1', [ride])).rows[0].count, 3);
+  let downSql = ''; announcementMigration.down({ sql(value) { downSql = value; } });
+  await assert.rejects(admin.query(downSql), /Announcement rollback requires no announcement messages/);
 });
 
 test('malformed text and unauthorized access never create a message; leaving or ending closes access', async () => {
