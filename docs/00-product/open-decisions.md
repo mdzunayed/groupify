@@ -21,7 +21,7 @@ Every question in the tables is an **Open question**. None is an approved produc
 | OD-10 | What thresholds and conditions control adaptive GPS updates? |
 | OD-11 | What are subscription prices and feature limits, and what is the final free/premium feature matrix? SOS, essential communication, and basic navigation remain free. |
 | OD-12 | How are offline synchronization conflicts detected and resolved, including delayed location data? |
-| OD-13 | How does PTT priority work, including interruption or queuing, and how are stale or disconnected speaking sessions recovered without an automatic speaking-duration timeout? |
+| OD-13 | How do Leader/Co-leader peers interact, is there a waiting queue, and how are stale or disconnected speaking sessions recovered without an automatic speaking-duration timeout? The owner approved interrupting a Member. |
 | OD-14 | How are community and ride membership, other leadership assignments, role changes, succession, and invitations handled? Community Leader/Co-leader start/end authority was confirmed2026-11-14; other role boundaries remain open. |
 | OD-15 | Which roles can make announcements beyond the approved Leader capability or resolve emergencies beyond the approved Leader and Co-leader capabilities? What are the access boundaries for historical locations? Active ride participants may use chat, trigger SOS, and view opted-in live locations. |
 | OD-16 | What event starts the 30-day detailed-location retention period? How are local copies, last-known location, already recorded data, and delayed synchronization handled, including after a member leaves or a ride ends, while preserving the approved active-ride sharing boundary? |
@@ -35,6 +35,8 @@ Every question in the tables is an **Open question**. None is an approved produc
 | OD-27 | Is the prepared GitHub Actions workflow and its branch-protection use approved for the observed GitHub repository? Hosted run [43541591598](https://github.com/mdzunayed/groupify/actions/runs/43541591598) passed at `7aaf588`; this evidence does not approve branch-protection settings or accept a phase. |
 
 ## Resolved decisions
+
+**Approved PTT Member interruption — OD-13 partially resolved on 2026-11-24.** Asked whether a Leader or Co-leader should interrupt a speaking Member or wait, the owner answered “Interrupt the Member”. Peer priority, queue behavior, actual media handoff, stale-session liveness and device proof remain open. The internal control-slot implementation is recorded in [ADR-038](../01-architecture/architecture-decisions/ADR-038-member-speaker-preemption.md); it is not a deployed audio feature.
 
 **Approved community eligibility — resolved on 2026-11-23.** The owner approved creation by any active, signed-in rider, who becomes the community's initial Leader. This replaces the earlier eligibility restriction and removes the need for a separate community-creation preview flag. Current identity/account checks still apply.
 

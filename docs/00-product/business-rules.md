@@ -27,12 +27,12 @@ Each bullet below is explicitly labeled as an **Approved decision** or **Open qu
 ## PTT, chat, and emergency rules
 
 - **Approved decision:** In native Groupify PTT, tap once to start speaking and tap again to stop. Speaking duration alone must not trigger an automatic timeout. A disconnected or terminated audio session can release a stale lock without interrupting healthy transmission.
-- **Approved decision:** Only one PTT speaker is active at a time. All active ride members may speak; Leader and Co-leader receive priority.
+- **Approved decision:** Only one PTT speaker is active at a time. All active ride members may speak. A Leader or Co-leader can interrupt a Member who is speaking; that is the approved priority behavior recorded on 2026-11-24.
 - **Approved decision:** Background and locked-screen PTT is required, subject to Android validation.
 - **Approved decision:** Active ride participants can use group text chat, which has delivery/read status, Leader announcements, and offline queuing and synchronization where required.
 - **Approved decision:** Active ride participants can manually activate SOS; it alerts active ride members with live or last-known location when available. Its status remains visible until resolved; a Leader or Co-leader can resolve the emergency. Emergency history is retained.
 - **Approved decision:** SOS, essential communication, and basic navigation remain free under the hybrid-freemium direction.
-- **Open question:** PTT interruption, queuing, and the stale-session recovery mechanism; permissions for other announcements and any chat access outside active ride participants; and emergency-history retention duration remain undecided.
+- **Open question:** PTT behavior between Leaders and Co-leaders, queuing, media handoff and stale-session recovery; permissions for other announcements and any chat access outside active ride participants; and emergency-history retention duration remain undecided.
 
 ## Role and permission matrix
 
@@ -41,7 +41,7 @@ Each bullet below is explicitly labeled as an **Approved decision** or **Open qu
 | Capability | Leader | Co-leader | Member | Condition / status |
 | --- | --- | --- | --- | --- |
 | Speak using ride PTT | ✓ | ✓ | ✓ | Approved for all active ride members; one active speaker at a time. |
-| Receive PTT speaking priority | ✓ | ✓ | — | Approved for Leader and Co-leader; priority behavior is open. |
+| Receive PTT speaking priority | ✓ | ✓ | — | Leader and Co-leader may interrupt a speaking Member; peer priority remains open. |
 | Make a Leader announcement | ✓ | ? | ? | Leader capability approved; other roles are unspecified. |
 | Resolve an emergency | ✓ | ✓ | ? | Leader and Co-leader capability approved; Member capability is unspecified. |
 | Share own location | ✓ | ✓ | ✓ | Approved only during an active ride after explicit join and tracking enablement; ride-entry eligibility is open. |

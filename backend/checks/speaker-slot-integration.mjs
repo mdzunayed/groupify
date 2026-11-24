@@ -15,7 +15,8 @@ const { RideLifecycleService } = require('../dist/rides/ride-lifecycle.service.j
 const { RideParticipationService } = require('../dist/rides/ride-participation.service.js');
 const { SpeakerSlotService } = require('../dist/ptt/speaker-slot.service.js');
 const speakerMigration = require('../migrations/1795410000000_ride_speaker_slot.cjs');
-const leader = 'Bearer speaker-leader', member = 'Bearer speaker-member';
+const priorityMigration = require('../migrations/1795417200000_speaker_member_priority.cjs');
+const leader = 'Bearer speaker-leader', member = 'Bearer speaker-member', coleader = 'Bearer speaker-co-leader';
 const previous = { NODE_ENV: process.env.NODE_ENV, GROUPIFY_DEV_WS_ENABLED: process.env.GROUPIFY_DEV_WS_ENABLED };
 let app, admin, identities, accounts, community, rides;
 
@@ -36,7 +37,7 @@ after(async () => {
 });
 beforeEach(async () => {
   identities = new Map(); accounts = []; rides = [];
-  for (const actor of [leader, member]) {
+  for (const actor of [leader, member, coleader]) {
     const id = (await admin.query('INSERT INTO accounts DEFAULT VALUES RETURNING id')).rows[0].id; accounts.push(id);
     const identity = { provider: 'clerk', issuer: 'https://speaker-fixture.example.test', subject: `user_fixture_${id}`, sessionId: 'sess_fixture' };
     identities.set(actor, identity);
@@ -44,7 +45,7 @@ beforeEach(async () => {
       [id, identity.provider, identity.issuer, identity.subject]);
   }
   community = (await app.get(CommunityCreationService).create(leader, 'Speaker fixture')).id;
-  await admin.query("INSERT INTO community_memberships (community_id, account_id, role) VALUES ($1, $2, 'Member')", [community, accounts[1]]);
+  await admin.query("INSERT INTO community_memberships (community_id, account_id, role) VALUES ($1, $2, 'Member'), ($1, $3, 'Co-leader')", [community, accounts[1], accounts[2]]);
 });
 afterEach(async () => {
   const communities = (await admin.query('SELECT id FROM communities WHERE created_by = ANY($1::uuid[])', [accounts])).rows.map((row) => row.id);
@@ -64,10 +65,11 @@ async function activeRide() {
   await app.get(RideLifecycleService).start(leader, community, id);
   await app.get(RideParticipationService).join(leader, community, id);
   await app.get(RideParticipationService).join(member, community, id);
+  await app.get(RideParticipationService).join(coleader, community, id);
   return id;
 }
 async function slot(id) {
-  return (await admin.query('SELECT speaker_account_id, session_id, fence, claimed_at FROM ride_speaker_slots WHERE ride_id = $1', [id])).rows[0];
+  return (await admin.query('SELECT speaker_account_id, speaker_role, session_id, fence, claimed_at FROM ride_speaker_slots WHERE ride_id = $1', [id])).rows[0];
 }
 
 test('one current participant holds the slot; idempotent claim and fenced release prevent stale reuse', async () => {
@@ -110,11 +112,53 @@ test('authorization, session shape and concurrent claims fail closed', async () 
   await assert.rejects(service.claim('Bearer unknown', community, ride, randomUUID()), (error) => error.status === 401);
   const outcomes = await Promise.allSettled([
     service.claim(leader, community, ride, randomUUID()),
-    service.claim(member, community, ride, randomUUID()),
+    service.claim(coleader, community, ride, randomUUID()),
   ]);
   assert.equal(outcomes.filter((value) => value.status === 'fulfilled').length, 1);
   assert.equal(outcomes.filter((value) => value.status === 'rejected' && value.reason.status === 409).length, 1);
   assert.ok((await slot(ride)).speaker_account_id);
+});
+
+test('Leader and Co-leader preempt a Member with a new fence but cannot interrupt each other', async () => {
+  const ride = await activeRide(); const service = app.get(SpeakerSlotService);
+  const memberSession = randomUUID();
+  const memberClaim = await service.claim(member, community, ride, memberSession);
+  assert.equal(memberClaim.speakerRole, 'Member');
+  const coClaim = await service.claim(coleader, community, ride, randomUUID());
+  assert.equal(coClaim.speakerAccountId, accounts[2]); assert.equal(coClaim.speakerRole, 'Co-leader');
+  assert.ok(BigInt(coClaim.fence) > BigInt(memberClaim.fence));
+  assert.deepEqual(await service.release(member, community, ride, memberSession, memberClaim.fence), { released: false });
+  await assert.rejects(service.claim(leader, community, ride, randomUUID()), (error) => error.status === 409);
+  await assert.rejects(service.claim(member, community, ride, randomUUID()), (error) => error.status === 409);
+  await service.release(coleader, community, ride, coClaim.sessionId, coClaim.fence);
+  const anotherMember = await service.claim(member, community, ride, randomUUID());
+  const leaderClaim = await service.claim(leader, community, ride, randomUUID());
+  assert.ok(BigInt(leaderClaim.fence) > BigInt(anotherMember.fence));
+  assert.equal((await slot(ride)).speaker_role, 'Leader');
+});
+
+test('a current role change refreshes the occupied slot before a priority claim', async () => {
+  const ride = await activeRide(); const service = app.get(SpeakerSlotService);
+  await service.claim(member, community, ride, randomUUID());
+  await admin.query("UPDATE community_memberships SET role = 'Co-leader' WHERE community_id = $1 AND account_id = $2", [community, accounts[1]]);
+  assert.equal((await slot(ride)).speaker_role, 'Co-leader');
+  await assert.rejects(service.claim(leader, community, ride, randomUUID()), (error) => error.status === 409);
+  await admin.query("UPDATE community_memberships SET role = 'Member' WHERE community_id = $1 AND account_id = $2", [community, accounts[1]]);
+  assert.equal((await slot(ride)).speaker_role, 'Member');
+  assert.equal((await service.claim(leader, community, ride, randomUUID())).speakerRole, 'Leader');
+});
+
+test('a racing Member claim cannot leave the slot ahead of a privileged claimant', async () => {
+  const ride = await activeRide(); const service = app.get(SpeakerSlotService);
+  const [memberResult, leaderResult] = await Promise.allSettled([
+    service.claim(member, community, ride, randomUUID()),
+    service.claim(leader, community, ride, randomUUID()),
+  ]);
+  assert.equal(leaderResult.status, 'fulfilled');
+  assert.equal((await slot(ride)).speaker_account_id, accounts[0]);
+  if (memberResult.status === 'fulfilled') {
+    assert.ok(BigInt(leaderResult.value.fence) > BigInt(memberResult.value.fence));
+  } else assert.equal(memberResult.reason.status, 409);
 });
 
 test('a populated speaker slot blocks destructive migration rollback', async () => {
@@ -124,4 +168,13 @@ test('a populated speaker slot blocks destructive migration rollback', async () 
   speakerMigration.down({ sql(value) { downSql = value; } });
   await assert.rejects(admin.query(downSql), /Speaker-slot rollback requires an empty slot table/);
   assert.equal((await slot(ride)).speaker_account_id, accounts[1]);
+});
+
+test('priority downgrade refuses an occupied control slot', async () => {
+  const ride = await activeRide();
+  await app.get(SpeakerSlotService).claim(member, community, ride, randomUUID());
+  let downSql = '';
+  priorityMigration.down({ sql(value) { downSql = value; } });
+  await assert.rejects(admin.query(downSql), /Speaker priority rollback requires no active claim/);
+  assert.equal((await slot(ride)).speaker_role, 'Member');
 });

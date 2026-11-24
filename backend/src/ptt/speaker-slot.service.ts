@@ -2,9 +2,9 @@ import { BadRequestException, ConflictException, Injectable } from "@nestjs/comm
 
 import { ActiveRideAuthorizationService } from "../rides/active-ride-authorization.service";
 
-type SlotRow = { speaker_account_id: string; session_id: string; fence: string; claimed_at: Date };
+type SlotRow = { speaker_account_id: string; speaker_role: "Leader" | "Co-leader" | "Member"; session_id: string; fence: string; claimed_at: Date };
 export type SpeakerClaim = Readonly<{ rideId: string; communityId: string; speakerAccountId: string;
-  sessionId: string; fence: string; claimedAt: string }>;
+  speakerRole: SlotRow["speaker_role"]; sessionId: string; fence: string; claimedAt: string }>;
 
 function sessionIdentifier(value: unknown): asserts value is string {
   if (typeof value !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) {
@@ -25,21 +25,27 @@ export class SpeakerSlotService {
     sessionIdentifier(sessionId);
     return this.activeRides.withParticipant(authorization, communityId, rideId, async (client, context) => {
       const row = (await client.query<SlotRow>(`
-        INSERT INTO ride_speaker_slots AS slot (ride_id, speaker_account_id, session_id, fence, claimed_at)
-        VALUES ($1, $2, $3, 1, clock_timestamp())
+        INSERT INTO ride_speaker_slots AS slot (ride_id, speaker_account_id, speaker_role, session_id, fence, claimed_at)
+        VALUES ($1, $2, $4, $3, 1, clock_timestamp())
         ON CONFLICT (ride_id) DO UPDATE SET
           speaker_account_id = EXCLUDED.speaker_account_id,
+          speaker_role = EXCLUDED.speaker_role,
           session_id = EXCLUDED.session_id,
-          fence = CASE WHEN slot.speaker_account_id IS NULL THEN slot.fence + 1 ELSE slot.fence END,
-          claimed_at = COALESCE(slot.claimed_at, EXCLUDED.claimed_at),
-          changed_at = CASE WHEN slot.speaker_account_id IS NULL THEN clock_timestamp() ELSE slot.changed_at END
+          fence = CASE WHEN slot.speaker_account_id = EXCLUDED.speaker_account_id AND slot.session_id = EXCLUDED.session_id
+            THEN slot.fence ELSE slot.fence + 1 END,
+          claimed_at = CASE WHEN slot.speaker_account_id = EXCLUDED.speaker_account_id AND slot.session_id = EXCLUDED.session_id
+            THEN slot.claimed_at ELSE EXCLUDED.claimed_at END,
+          changed_at = CASE WHEN slot.speaker_account_id = EXCLUDED.speaker_account_id AND slot.session_id = EXCLUDED.session_id
+            THEN slot.changed_at ELSE clock_timestamp() END
         WHERE slot.speaker_account_id IS NULL OR
-          (slot.speaker_account_id = EXCLUDED.speaker_account_id AND slot.session_id = EXCLUDED.session_id)
-        RETURNING speaker_account_id, session_id, fence, claimed_at
-      `, [context.rideId, context.accountId, sessionId])).rows[0];
+          (slot.speaker_account_id = EXCLUDED.speaker_account_id AND slot.session_id = EXCLUDED.session_id) OR
+          (slot.speaker_account_id <> EXCLUDED.speaker_account_id AND slot.speaker_role = 'Member' AND
+            EXCLUDED.speaker_role IN ('Leader', 'Co-leader'))
+        RETURNING speaker_account_id, speaker_role, session_id, fence, claimed_at
+      `, [context.rideId, context.accountId, sessionId, context.role])).rows[0];
       if (!row) throw new ConflictException("Ride speaker is busy");
       return Object.freeze({ rideId: context.rideId, communityId: context.communityId,
-        speakerAccountId: row.speaker_account_id, sessionId: row.session_id,
+        speakerAccountId: row.speaker_account_id, speakerRole: row.speaker_role, sessionId: row.session_id,
         fence: row.fence, claimedAt: row.claimed_at.toISOString() });
     });
   }
