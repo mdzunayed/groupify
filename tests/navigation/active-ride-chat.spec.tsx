@@ -1,10 +1,14 @@
 import { act, fireEvent, render, screen, userEvent, waitFor } from '@testing-library/react-native';
-import { AppState } from 'react-native';
+import Constants from 'expo-constants';
+import { AppState, Platform } from 'react-native';
 
 import { ActiveRideChat } from '../../src/components/ActiveRideChat';
+import { openChatQueue } from '../../src/lib/chat-queue';
+import type { ChatQueue, PendingChatMessage } from '../../src/lib/chat-queue-types';
 import { RidesApiError, type createRidesApi } from '../../src/lib/rides-api';
 
 jest.mock('expo-crypto', () => ({ randomUUID: () => '00000000-0000-4000-8000-000000000009' }));
+jest.mock('../../src/lib/chat-queue', () => ({ openChatQueue: jest.fn() }));
 
 const communityId = '00000000-0000-4000-8000-000000000001';
 const rideId = '00000000-0000-4000-8000-000000000002';
@@ -26,6 +30,7 @@ beforeEach(() => {
   Object.defineProperty(AppState, 'currentState', { configurable: true, value: 'active' });
   recentMessages.mockReset(); messages.mockReset(); sendMessage.mockReset(); announce.mockReset();
   acknowledgeMessages.mockReset(); messageReceiptSummary.mockReset();
+  jest.mocked(openChatQueue).mockReset();
   recentMessages.mockResolvedValue({ rideId, communityId, messages: [], nextCursor: null });
   messages.mockResolvedValue({ rideId, communityId, messages: [], nextCursor: null });
   sendMessage.mockResolvedValue(message);
@@ -38,7 +43,7 @@ afterEach(() => { Object.defineProperty(AppState, 'currentState', { configurable
 it('loads only after opening and sends a keyed message with server-only receipt wording', async () => {
   recentMessages.mockResolvedValueOnce({ rideId, communityId, messages: [], nextCursor: null })
     .mockResolvedValueOnce({ rideId, communityId, messages: [message], nextCursor: null });
-  await render(<ActiveRideChat api={api} communityId={communityId} rideId={rideId} role="Member" />);
+  await render(<ActiveRideChat api={api} identityKey="rider-fixture" communityId={communityId} rideId={rideId} role="Member" />);
   expect(recentMessages).not.toHaveBeenCalled();
   await user.press(screen.getByRole('button', { name: 'Open ride chat' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Send ride message' })).toBeEnabled());
@@ -52,7 +57,7 @@ it('loads only after opening and sends a keyed message with server-only receipt 
 
 it('retries an unconfirmed send using the same key and text', async () => {
   sendMessage.mockRejectedValueOnce(new RidesApiError('network')).mockResolvedValueOnce(message);
-  await render(<ActiveRideChat api={api} communityId={communityId} rideId={rideId} role="Member" />);
+  await render(<ActiveRideChat api={api} identityKey="rider-fixture" communityId={communityId} rideId={rideId} role="Member" />);
   await user.press(screen.getByRole('button', { name: 'Open ride chat' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Send ride message' })).toBeEnabled());
   fireEvent.changeText(screen.getByLabelText('Ride message'), message.body);
@@ -71,7 +76,7 @@ it('clears the visible conversation when the app backgrounds', async () => {
     change = callback as typeof change; return { remove: jest.fn() };
   });
   try {
-    await render(<ActiveRideChat api={api} communityId={communityId} rideId={rideId} role="Member" />);
+    await render(<ActiveRideChat api={api} identityKey="rider-fixture" communityId={communityId} rideId={rideId} role="Member" />);
     await user.press(screen.getByRole('button', { name: 'Open ride chat' }));
     expect(await screen.findByText(message.body)).toBeVisible();
     await act(async () => change?.('background'));
@@ -83,7 +88,7 @@ it('clears the visible conversation when the app backgrounds', async () => {
 it('offers the distinct announcement action only to a current Leader view', async () => {
   recentMessages.mockResolvedValueOnce({ rideId, communityId, messages: [], nextCursor: null })
     .mockResolvedValueOnce({ rideId, communityId, messages: [{ ...message, kind: 'announcement' }], nextCursor: null });
-  await render(<ActiveRideChat api={api} communityId={communityId} rideId={rideId} role="Leader" />);
+  await render(<ActiveRideChat api={api} identityKey="rider-fixture" communityId={communityId} rideId={rideId} role="Leader" />);
   await user.press(screen.getByRole('button', { name: 'Open ride chat' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Post Leader announcement' })).toBeEnabled());
   fireEvent.changeText(screen.getByLabelText('Ride message'), message.body);
@@ -96,7 +101,7 @@ it('offers the distinct announcement action only to a current Leader view', asyn
 it('acknowledges client delivery after loading and read only after the rider action', async () => {
   recentMessages.mockResolvedValue({ rideId, communityId,
     messages: [{ ...message, viewerRelation: 'recipient' }], nextCursor: null });
-  await render(<ActiveRideChat api={api} communityId={communityId} rideId={rideId} role="Member" />);
+  await render(<ActiveRideChat api={api} identityKey="rider-fixture" communityId={communityId} rideId={rideId} role="Member" />);
   await user.press(screen.getByRole('button', { name: 'Open ride chat' }));
   expect(await screen.findByText(message.body)).toBeVisible();
   await waitFor(() => expect(acknowledgeMessages).toHaveBeenCalledWith(communityId, rideId, [message.id], 'delivered', expect.anything()));
@@ -108,11 +113,67 @@ it('acknowledges client delivery after loading and read only after the rider act
 
 it('shows only sender-requested aggregate status without claiming a human read the text', async () => {
   recentMessages.mockResolvedValue({ rideId, communityId, messages: [message], nextCursor: null });
-  await render(<ActiveRideChat api={api} communityId={communityId} rideId={rideId} role="Member" />);
+  await render(<ActiveRideChat api={api} identityKey="rider-fixture" communityId={communityId} rideId={rideId} role="Member" />);
   await user.press(screen.getByRole('button', { name: 'Open ride chat' }));
   expect(await screen.findByText(message.body)).toBeVisible();
   expect(acknowledgeMessages).not.toHaveBeenCalled();
   await user.press(screen.getByRole('button', { name: 'Check message 1 delivery status' }));
   await waitFor(() => expect(messageReceiptSummary).toHaveBeenCalledWith(communityId, rideId, message.id, expect.anything()));
   expect(await screen.findByText(/1 of 2 recipients acknowledged delivery/)).toBeVisible();
+});
+
+it('saves the exact intent before an Android send and restores it after a component restart', async () => {
+  const platform = Object.getOwnPropertyDescriptor(Platform, 'OS');
+  const ownership = Object.getOwnPropertyDescriptor(Constants, 'appOwnership');
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+  Object.defineProperty(Constants, 'appOwnership', { configurable: true, value: null });
+  let saved: PendingChatMessage | null = null;
+  const queue = { add: jest.fn(async (item: PendingChatMessage) => { saved = item; return 1; }),
+    first: jest.fn(async () => saved), remove: jest.fn(async () => { saved = null; return 0; }),
+    clear: jest.fn(), count: jest.fn() } as unknown as ChatQueue;
+  jest.mocked(openChatQueue).mockResolvedValue(queue);
+  sendMessage.mockRejectedValueOnce(new RidesApiError('network')).mockResolvedValueOnce(message);
+  try {
+    const first = await render(<ActiveRideChat api={api} identityKey="rider-fixture" communityId={communityId} rideId={rideId} role="Member" />);
+    await user.press(screen.getByRole('button', { name: 'Open ride chat' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send ride message' })).toBeEnabled());
+    fireEvent.changeText(screen.getByLabelText('Ride message'), message.body);
+    await user.press(screen.getByRole('button', { name: 'Send ride message' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Retry unconfirmed message' })).toBeVisible());
+    expect(queue.add).toHaveBeenCalledTimes(1);
+    expect(jest.mocked(queue.add).mock.invocationCallOrder[0]).toBeLessThan(sendMessage.mock.invocationCallOrder[0]);
+    expect(saved).toMatchObject({ requestKey: '00000000-0000-4000-8000-000000000009', kind: 'text', text: message.body });
+    await act(async () => { first.unmount(); });
+    await render(<ActiveRideChat api={api} identityKey="rider-fixture" communityId={communityId} rideId={rideId} role="Member" />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Open ride chat' })).toBeEnabled());
+    await user.press(screen.getByRole('button', { name: 'Open ride chat' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Retry unconfirmed message' })).toBeEnabled());
+    await user.press(screen.getByRole('button', { name: 'Retry unconfirmed message' }));
+    await waitFor(() => expect(queue.remove).toHaveBeenCalledWith('00000000-0000-4000-8000-000000000009'));
+    expect(queue.add).toHaveBeenCalledTimes(1);
+    expect(sendMessage.mock.calls[0].slice(0, 4)).toEqual(sendMessage.mock.calls[1].slice(0, 4));
+    expect(saved).toBeNull();
+  } finally {
+    if (platform) Object.defineProperty(Platform, 'OS', platform);
+    if (ownership) Object.defineProperty(Constants, 'appOwnership', ownership);
+    jest.mocked(openChatQueue).mockReset();
+  }
+});
+
+it('blocks Android sends when encrypted storage cannot open', async () => {
+  const platform = Object.getOwnPropertyDescriptor(Platform, 'OS');
+  const ownership = Object.getOwnPropertyDescriptor(Constants, 'appOwnership');
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+  Object.defineProperty(Constants, 'appOwnership', { configurable: true, value: null });
+  jest.mocked(openChatQueue).mockRejectedValue(new Error('SQLCipher unavailable'));
+  try {
+    await render(<ActiveRideChat api={api} identityKey="rider-fixture" communityId={communityId} rideId={rideId} role="Member" />);
+    await user.press(screen.getByRole('button', { name: 'Open ride chat' }));
+    expect(await screen.findByText(/This Android build cannot safely save pending chat drafts/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Send ride message' })).toBeDisabled();
+    expect(sendMessage).not.toHaveBeenCalled();
+  } finally {
+    if (platform) Object.defineProperty(Platform, 'OS', platform);
+    if (ownership) Object.defineProperty(Constants, 'appOwnership', ownership);
+  }
 });

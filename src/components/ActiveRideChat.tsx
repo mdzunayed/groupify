@@ -1,7 +1,10 @@
 import { randomUUID } from "expo-crypto";
+import Constants from "expo-constants";
 import { useEffect, useRef, useState } from "react";
-import { AppState, StyleSheet, Text, View } from "react-native";
+import { AppState, Platform, StyleSheet, Text, View } from "react-native";
 
+import { openChatQueue } from "../lib/chat-queue";
+import type { ChatQueue } from "../lib/chat-queue-types";
 import { createRidesApi, RidesApiError, type CommunityRole, type RideChatMessage, type RideChatReceiptSummary } from "../lib/rides-api";
 import { colors, spacing, typography } from "../theme/tokens";
 import { Button } from "./Button";
@@ -11,8 +14,11 @@ import { TextField } from "./TextField";
 type Client = ReturnType<typeof createRidesApi>;
 type Phase = "idle" | "loading" | "ready" | "error";
 
-export function ActiveRideChat({ api, communityId, rideId, role }: { api: Client; communityId: string; rideId: string; role: CommunityRole }) {
+export function ActiveRideChat({ api, identityKey, communityId, rideId, role }: {
+  api: Client; identityKey: string; communityId: string; rideId: string; role: CommunityRole }) {
+  const durable = Platform.OS === "android" && Constants.appOwnership !== "expo";
   const currentApi = useRef(api);
+  const queue = useRef<ChatQueue | null>(null);
   const mounted = useRef(true);
   const messagesRef = useRef<readonly RideChatMessage[]>([]);
   const lastSequence = useRef<string | null>(null);
@@ -33,6 +39,8 @@ export function ActiveRideChat({ api, communityId, rideId, role }: { api: Client
   const [summaries, setSummaries] = useState<Record<string, RideChatReceiptSummary>>({});
   const [receiptBusy, setReceiptBusy] = useState<string | null>(null);
   const [receiptNotice, setReceiptNotice] = useState<string | null>(null);
+  const [storageReady, setStorageReady] = useState(!durable);
+  const [storageError, setStorageError] = useState(false);
   useEffect(() => { currentApi.current = api; }, [api]);
   useEffect(() => { mounted.current = true; const requests = receiptRequests.current;
     return () => { mounted.current = false; sendAbort.current?.abort(); requests.forEach((request) => request.abort()); }; }, []);
@@ -42,6 +50,20 @@ export function ActiveRideChat({ api, communityId, rideId, role }: { api: Client
   function clearView() {
     messagesRef.current = []; lastSequence.current = null; setMessages([]); setPhase("idle");
   }
+
+  useEffect(() => {
+    if (!opened || !durable) return;
+    let enabled = true;
+    void openChatQueue(identityKey, communityId, rideId).then(async (openedQueue) => {
+      const first = await openedQueue.first();
+      if (!enabled) return;
+      queue.current = openedQueue;
+      setPending(first ? { key: first.requestKey, text: first.text, kind: first.kind } : null);
+      if (first) setNotice("An encrypted pending message was restored. Retry its exact content or discard it.");
+      setStorageReady(true);
+    }).catch(() => { if (enabled) { queue.current = null; setStorageError(true); setStorageReady(false); } });
+    return () => { enabled = false; };
+  }, [opened, durable, identityKey, communityId, rideId]);
 
   useEffect(() => {
     if (!opened) return;
@@ -134,33 +156,67 @@ export function ActiveRideChat({ api, communityId, rideId, role }: { api: Client
   }
 
   async function send(kind: RideChatMessage["kind"]) {
-    if (!opened || sending.current || AppState.currentState !== "active" || (phase !== "ready" && !pending)) return;
+    if (!opened || !storageReady || sending.current || AppState.currentState !== "active" || (phase !== "ready" && !pending)) return;
     const attempt = pending ?? { key: randomUUID(), text: draft, kind };
     if (!attempt.text.trim()) { setNotice("Write a message before sending."); return; }
     sending.current = true; setBusy(true); setNotice(null);
-    if (!pending) setPending(attempt);
     const control = new AbortController(); sendAbort.current = control;
+    let stored = !!pending;
+    let accepted = false;
     try {
+      if (!pending) {
+        if (durable) {
+          if (!queue.current) throw new Error("Encrypted chat queue is unavailable");
+          await queue.current.add({ requestKey: attempt.key, kind: attempt.kind, text: attempt.text,
+            createdAt: new Date().toISOString() });
+          stored = true;
+        }
+        setPending(attempt);
+      }
+      if (control.signal.aborted) throw new RidesApiError("cancelled");
       if (attempt.kind === "announcement") await currentApi.current.announce(communityId, rideId, attempt.key, attempt.text, control.signal);
       else await currentApi.current.sendMessage(communityId, rideId, attempt.key, attempt.text, control.signal);
-      if (mounted.current) { setPending(null); setDraft(""); clearView(); setReload((value) => value + 1); }
+      accepted = true;
+      const next = durable && queue.current ? (await queue.current.remove(attempt.key), await queue.current.first()) : null;
+      if (mounted.current) { setPending(next ? { key: next.requestKey, kind: next.kind, text: next.text } : null);
+        setDraft(""); clearView(); setReload((value) => value + 1); }
     } catch (error) {
       if (mounted.current) {
-        if (error instanceof RidesApiError && (error.kind === "network" || error.kind === "unavailable" || error.kind === "cancelled")) {
-          setNotice("Send is unconfirmed. Retry the same message to get its server receipt, or discard the local draft and refresh.");
+        if (!stored && durable) {
+          setNotice("Encrypted message storage is unavailable. This message was not sent; your text remains in the editor.");
+        } else if (accepted) {
+          setNotice("The server accepted this message, but encrypted local cleanup could not be confirmed. Retry its exact content to reconcile the receipt.");
+        } else if (error instanceof RidesApiError && (error.kind === "network" || error.kind === "unavailable" || error.kind === "cancelled")) {
+          setNotice(durable ? "Send is unconfirmed. The exact message is encrypted locally; retry it when connected."
+            : "Send is unconfirmed. Retry the same message to get its server receipt, or discard the local draft and refresh.");
         } else {
-          setPending(null);
-          setNotice("Message was not confirmed. Refresh the ride and review your text before trying again.");
+          if (!durable) setPending(null);
+          setNotice(durable ? "Message was rejected. The encrypted draft remains until you retry or discard it. Refresh the ride before retrying."
+            : "Message was not confirmed. Refresh the ride and review your text before trying again.");
           clearView(); setPhase("error");
         }
       }
     } finally { if (sendAbort.current === control) sendAbort.current = null; sending.current = false; if (mounted.current) setBusy(false); }
   }
 
-  if (!opened) return <Button label="Open ride chat" variant="text" onPress={() => { clearView(); setNotice(null); setOpened(true); }} />;
+  async function discardPending() {
+    if (!pending || busy) return;
+    setBusy(true);
+    try {
+      const next = durable && queue.current ? (await queue.current.remove(pending.key), await queue.current.first()) : null;
+      if (mounted.current) { setPending(next ? { key: next.requestKey, kind: next.kind, text: next.text } : null);
+        setDraft(""); setNotice("The earlier request may already be on the server. Refresh messages to check."); }
+    } catch { if (mounted.current) setNotice("Encrypted local draft could not be removed. Retry cleanup before sending another message."); }
+    finally { if (mounted.current) setBusy(false); }
+  }
+
+  if (!opened) return <Button label="Open ride chat" variant="text" onPress={() => {
+    clearView(); setNotice(null); if (durable) { setStorageReady(false); setStorageError(false); } setOpened(true);
+  }} />;
   return <View style={styles.group}>
     <Text accessibilityRole="header" style={styles.heading}>Ride chat</Text>
     <Text style={styles.note}>Showing up to 50 recent server messages. This view refreshes while the ride screen is open. Server acceptance does not prove another rider received or read a message.</Text>
+    {storageError ? <StateNotice title="Encrypted chat storage unavailable" message="This Android build cannot safely save pending chat drafts. Check the development build before sending." kind="error" /> : null}
     {phase === "loading" ? <StateNotice title="Loading ride chat" message="Checking current ride participation and recent messages." kind="loading" /> : null}
     {phase === "error" ? <StateNotice title="Ride chat unavailable" message="Current access or messages could not be confirmed. Refresh before relying on this conversation." kind="error" /> : null}
     {phase === "ready" && messages.length === 0 ? <StateNotice title="No messages yet" message="Current ride participants can start the conversation." /> : null}
@@ -177,16 +233,17 @@ export function ActiveRideChat({ api, communityId, rideId, role }: { api: Client
       <Button label="Mark displayed messages as read" disabled={!!receiptBusy || phase !== "ready"}
         onPress={() => { void markRead(); }} /> : null}
     {receiptNotice ? <StateNotice title="Message receipt status" message={receiptNotice} /> : null}
-    <TextField label="Ride message" value={pending?.text ?? draft} onChangeText={setDraft} editable={!busy && !pending && phase === "ready"}
+    <TextField label="Ride message" value={pending?.text ?? draft} onChangeText={setDraft} editable={!busy && !pending && phase === "ready" && storageReady}
       multiline maxLength={2000} placeholder="Message current ride participants" />
     {notice ? <StateNotice title="Message status" message={notice} kind={pending ? "info" : "error"} /> : null}
     {pending ? <Button label={pending.kind === "announcement" ? "Retry unconfirmed announcement" : "Retry unconfirmed message"}
-      loading={busy} disabled={busy} onPress={() => { void send(pending.kind); }} /> : <>
-      <Button label="Send ride message" loading={busy} disabled={busy || phase !== "ready"} onPress={() => { void send("text"); }} />
-      {role === "Leader" ? <Button label="Post Leader announcement" disabled={busy || phase !== "ready"}
+      loading={busy} disabled={busy || !storageReady} onPress={() => { void send(pending.kind); }} /> : <>
+      <Button label="Send ride message" loading={busy} disabled={busy || phase !== "ready" || !storageReady} onPress={() => { void send("text"); }} />
+      {role === "Leader" ? <Button label="Post Leader announcement" disabled={busy || phase !== "ready" || !storageReady}
         onPress={() => { void send("announcement"); }} /> : null}
     </>}
-    {pending ? <Button label="Discard unconfirmed local draft" variant="text" disabled={busy} onPress={() => { setPending(null); setDraft(""); setNotice("The earlier request may already be on the server. Refresh messages to check."); }} /> : null}
+    {pending ? <Button label="Discard unconfirmed local draft" variant="text" disabled={busy || !storageReady}
+      onPress={() => { void discardPending(); }} /> : null}
     <Button label="Refresh ride chat" variant="text" disabled={busy} onPress={() => { clearView(); setReload((value) => value + 1); }} />
     <Button label="Close ride chat" variant="text" onPress={() => { sendAbort.current?.abort(); abortReceipts(); clearView(); setOpened(false); }} />
   </View>;

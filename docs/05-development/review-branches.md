@@ -49,8 +49,9 @@ increments; review ancestry before selecting a merge order.
 | 38 | [p11-chat-receipt-api](https://github.com/mdzunayed/groupify/tree/task/p11-chat-receipt-api): strict development recipient acknowledgement and sender counts | 139 local real integration cases, 16 migrations, image smoke, 90 backend checks and root lint/typecheck; hosted run unverified here |
 | 39 | [p11-rider-receipt-flow](https://github.com/mdzunayed/groupify/tree/task/p11-rider-receipt-flow): foreground targeted delivery acknowledgement, manual read and sender counts | 140 local real integration cases, 16 migrations, image smoke, 78 rendered Router checks and Android JS export; hosted run unverified here |
 | 40 | [p11-encrypted-chat-queue-core](https://github.com/mdzunayed/groupify/tree/task/p11-encrypted-chat-queue-core): scoped SQLCipher pending chat records and exact-key persistence | Root lint/typecheck, 26 Node app checks and 80 rendered Router checks; native device proof pending |
+| 41 | [p11-durable-chat-retry](https://github.com/mdzunayed/groupify/tree/task/p11-durable-chat-retry): Android persist-before-send and restored exact-key retry | Root lint/typecheck, 26 Node app checks, 82 rendered Router checks and Android JS export; native device proof pending |
 
-The latest local suite has 26 Node app checks, 80 rendered Router checks, 90
+The latest local suite has 26 Node app checks, 82 rendered Router checks, 90
 backend checks and 140 actual PostGIS/Redis integration cases. It uses stubbed
 upstream identity and does not prove a live Clerk or native session. Full
 per-task evidence and limits are in [implementation status](implementation-status.md)

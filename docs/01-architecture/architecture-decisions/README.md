@@ -48,5 +48,6 @@ Records labeled **Proposed** are recommendations for evaluation, not selections 
 | [ADR-042](ADR-042-development-chat-receipt-api.md) | In review | Scoped development acknowledgement and sender aggregate HTTP routes |
 | [ADR-043](ADR-043-rider-chat-receipt-flow.md) | In review | Foreground client delivery acknowledgement and explicit read action |
 | [ADR-044](ADR-044-encrypted-chat-queue-core.md) | In review | SQLCipher Android pending chat records bound to exact retry intent |
+| [ADR-045](ADR-045-durable-chat-retry.md) | In review | Persist-before-send Android chat draft and exact retry after restart |
 
 The [system architecture](../system-architecture.md), [flows](../flows-and-security.md), [operations](../operations-and-testing.md), and [research/cost model](../research-cost-capacity.md) use these records as their decision register. The owner requested work through the roadmap on separate phase branches for review; that request does not itself approve the proposed decisions.

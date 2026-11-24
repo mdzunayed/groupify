@@ -385,7 +385,7 @@ function RideWorkspace({ identityKey, getToken }: { identityKey: string; getToke
           {selected.joined && busy !== "command" ? <ActiveRideLocations key={`locations:${community?.id}:${selected.id}`}
             api={api} communityId={community!.id} rideId={selected.id} /> : null}
           {selected.joined && busy !== "command" ? <ActiveRideChat key={`chat:${community?.id}:${selected.id}`}
-            api={api} communityId={community!.id} rideId={selected.id} role={role} /> : null}
+            api={api} identityKey={identityKey} communityId={community!.id} rideId={selected.id} role={role} /> : null}
           {canManage ? <>
             {endConfirmation ? <>
               <StateNotice title="End this ride?" message="Ending the ride closes active participation and adds it to completed ride history." />
