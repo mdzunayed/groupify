@@ -41,6 +41,7 @@ export function ActiveRideChat({ api, identityKey, communityId, rideId, role }: 
   const [receiptNotice, setReceiptNotice] = useState<string | null>(null);
   const [storageReady, setStorageReady] = useState(!durable);
   const [storageError, setStorageError] = useState(false);
+  const [queuedCount, setQueuedCount] = useState(0);
   useEffect(() => { currentApi.current = api; }, [api]);
   useEffect(() => { mounted.current = true; const requests = receiptRequests.current;
     return () => { mounted.current = false; sendAbort.current?.abort(); requests.forEach((request) => request.abort()); }; }, []);
@@ -56,9 +57,11 @@ export function ActiveRideChat({ api, identityKey, communityId, rideId, role }: 
     let enabled = true;
     void openChatQueue(identityKey, communityId, rideId).then(async (openedQueue) => {
       const first = await openedQueue.first();
+      const count = await openedQueue.count();
       if (!enabled) return;
       queue.current = openedQueue;
       setPending(first ? { key: first.requestKey, text: first.text, kind: first.kind } : null);
+      setQueuedCount(count);
       if (first) setNotice("An encrypted pending message was restored. Retry its exact content or discard it.");
       setStorageReady(true);
     }).catch(() => { if (enabled) { queue.current = null; setStorageError(true); setStorageReady(false); } });
@@ -155,21 +158,26 @@ export function ActiveRideChat({ api, identityKey, communityId, rideId, role }: 
     } finally { receiptRequests.current.delete(control); if (mounted.current) setReceiptBusy(null); }
   }
 
-  async function send(kind: RideChatMessage["kind"]) {
-    if (!opened || !storageReady || sending.current || AppState.currentState !== "active" || (phase !== "ready" && !pending)) return;
-    const attempt = pending ?? { key: randomUUID(), text: draft, kind };
+  async function send(kind: RideChatMessage["kind"], retry = false) {
+    if (!opened || !storageReady || sending.current || AppState.currentState !== "active" ||
+        (retry ? !pending : phase !== "ready")) return;
+    const attempt = retry && pending ? pending : { key: randomUUID(), text: draft, kind };
     if (!attempt.text.trim()) { setNotice("Write a message before sending."); return; }
     sending.current = true; setBusy(true); setNotice(null);
     const control = new AbortController(); sendAbort.current = control;
-    let stored = !!pending;
+    let stored = retry && !!pending;
     let accepted = false;
     try {
-      if (!pending) {
+      if (!retry) {
         if (durable) {
           if (!queue.current) throw new Error("Encrypted chat queue is unavailable");
-          await queue.current.add({ requestKey: attempt.key, kind: attempt.kind, text: attempt.text,
+          const count = await queue.current.add({ requestKey: attempt.key, kind: attempt.kind, text: attempt.text,
             createdAt: new Date().toISOString() });
-          stored = true;
+          stored = true; if (mounted.current) { setQueuedCount(count); setDraft(""); }
+          if (pending) {
+            setNotice("Message saved in the encrypted queue behind the earlier pending message. Retry the oldest message first.");
+            return;
+          }
         }
         setPending(attempt);
       }
@@ -177,9 +185,14 @@ export function ActiveRideChat({ api, identityKey, communityId, rideId, role }: 
       if (attempt.kind === "announcement") await currentApi.current.announce(communityId, rideId, attempt.key, attempt.text, control.signal);
       else await currentApi.current.sendMessage(communityId, rideId, attempt.key, attempt.text, control.signal);
       accepted = true;
-      const next = durable && queue.current ? (await queue.current.remove(attempt.key), await queue.current.first()) : null;
+      let next = null;
+      if (durable && queue.current) {
+        const count = await queue.current.remove(attempt.key);
+        next = await queue.current.first();
+        if (mounted.current) setQueuedCount(count);
+      }
       if (mounted.current) { setPending(next ? { key: next.requestKey, kind: next.kind, text: next.text } : null);
-        setDraft(""); clearView(); setReload((value) => value + 1); }
+        if (!durable || !retry) setDraft(""); clearView(); setReload((value) => value + 1); }
     } catch (error) {
       if (mounted.current) {
         if (!stored && durable) {
@@ -203,7 +216,12 @@ export function ActiveRideChat({ api, identityKey, communityId, rideId, role }: 
     if (!pending || busy) return;
     setBusy(true);
     try {
-      const next = durable && queue.current ? (await queue.current.remove(pending.key), await queue.current.first()) : null;
+      let next = null;
+      if (durable && queue.current) {
+        const count = await queue.current.remove(pending.key);
+        next = await queue.current.first();
+        if (mounted.current) setQueuedCount(count);
+      }
       if (mounted.current) { setPending(next ? { key: next.requestKey, kind: next.kind, text: next.text } : null);
         setDraft(""); setNotice("The earlier request may already be on the server. Refresh messages to check."); }
     } catch { if (mounted.current) setNotice("Encrypted local draft could not be removed. Retry cleanup before sending another message."); }
@@ -233,15 +251,19 @@ export function ActiveRideChat({ api, identityKey, communityId, rideId, role }: 
       <Button label="Mark displayed messages as read" disabled={!!receiptBusy || phase !== "ready"}
         onPress={() => { void markRead(); }} /> : null}
     {receiptNotice ? <StateNotice title="Message receipt status" message={receiptNotice} /> : null}
-    <TextField label="Ride message" value={pending?.text ?? draft} onChangeText={setDraft} editable={!busy && !pending && phase === "ready" && storageReady}
+    {durable && queuedCount > 0 ? <Text style={styles.meta}>{queuedCount} encrypted pending message{queuedCount === 1 ? "" : "s"} in this ride.</Text> : null}
+    {durable && pending ? <Text style={styles.body}>Oldest pending {pending.kind}: {pending.text}</Text> : null}
+    <TextField label="Ride message" value={durable ? draft : pending?.text ?? draft} onChangeText={setDraft}
+      editable={!busy && (durable || !pending) && phase === "ready" && storageReady}
       multiline maxLength={2000} placeholder="Message current ride participants" />
     {notice ? <StateNotice title="Message status" message={notice} kind={pending ? "info" : "error"} /> : null}
     {pending ? <Button label={pending.kind === "announcement" ? "Retry unconfirmed announcement" : "Retry unconfirmed message"}
-      loading={busy} disabled={busy || !storageReady} onPress={() => { void send(pending.kind); }} /> : <>
+      loading={busy} disabled={busy || !storageReady} onPress={() => { void send(pending.kind, true); }} /> : null}
+    {(!pending || durable) ? <>
       <Button label="Send ride message" loading={busy} disabled={busy || phase !== "ready" || !storageReady} onPress={() => { void send("text"); }} />
       {role === "Leader" ? <Button label="Post Leader announcement" disabled={busy || phase !== "ready" || !storageReady}
         onPress={() => { void send("announcement"); }} /> : null}
-    </>}
+    </> : null}
     {pending ? <Button label="Discard unconfirmed local draft" variant="text" disabled={busy || !storageReady}
       onPress={() => { void discardPending(); }} /> : null}
     <Button label="Refresh ride chat" variant="text" disabled={busy} onPress={() => { clearView(); setReload((value) => value + 1); }} />

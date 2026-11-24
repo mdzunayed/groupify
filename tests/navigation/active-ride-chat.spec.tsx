@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, userEvent, waitFor } from '@testing-library/react-native';
 import Constants from 'expo-constants';
+import { randomUUID } from 'expo-crypto';
 import { AppState, Platform } from 'react-native';
 
 import { ActiveRideChat } from '../../src/components/ActiveRideChat';
@@ -7,7 +8,7 @@ import { openChatQueue } from '../../src/lib/chat-queue';
 import type { ChatQueue, PendingChatMessage } from '../../src/lib/chat-queue-types';
 import { RidesApiError, type createRidesApi } from '../../src/lib/rides-api';
 
-jest.mock('expo-crypto', () => ({ randomUUID: () => '00000000-0000-4000-8000-000000000009' }));
+jest.mock('expo-crypto', () => ({ randomUUID: jest.fn(() => '00000000-0000-4000-8000-000000000009') }));
 jest.mock('../../src/lib/chat-queue', () => ({ openChatQueue: jest.fn() }));
 
 const communityId = '00000000-0000-4000-8000-000000000001';
@@ -31,6 +32,7 @@ beforeEach(() => {
   recentMessages.mockReset(); messages.mockReset(); sendMessage.mockReset(); announce.mockReset();
   acknowledgeMessages.mockReset(); messageReceiptSummary.mockReset();
   jest.mocked(openChatQueue).mockReset();
+  jest.mocked(randomUUID).mockReset().mockReturnValue('00000000-0000-4000-8000-000000000009');
   recentMessages.mockResolvedValue({ rideId, communityId, messages: [], nextCursor: null });
   messages.mockResolvedValue({ rideId, communityId, messages: [], nextCursor: null });
   sendMessage.mockResolvedValue(message);
@@ -172,6 +174,49 @@ it('blocks Android sends when encrypted storage cannot open', async () => {
     expect(await screen.findByText(/This Android build cannot safely save pending chat drafts/)).toBeVisible();
     expect(screen.getByRole('button', { name: 'Send ride message' })).toBeDisabled();
     expect(sendMessage).not.toHaveBeenCalled();
+  } finally {
+    if (platform) Object.defineProperty(Platform, 'OS', platform);
+    if (ownership) Object.defineProperty(Constants, 'appOwnership', ownership);
+  }
+});
+
+it('keeps later offline drafts behind the oldest encrypted request key', async () => {
+  const platform = Object.getOwnPropertyDescriptor(Platform, 'OS');
+  const ownership = Object.getOwnPropertyDescriptor(Constants, 'appOwnership');
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+  Object.defineProperty(Constants, 'appOwnership', { configurable: true, value: null });
+  const firstKey = '00000000-0000-4000-8000-000000000010';
+  const secondKey = '00000000-0000-4000-8000-000000000011';
+  jest.mocked(randomUUID).mockReturnValueOnce(firstKey).mockReturnValueOnce(secondKey);
+  const rows: PendingChatMessage[] = [];
+  const queue = { add: jest.fn(async (item: PendingChatMessage) => { rows.push(item); return rows.length; }),
+    first: jest.fn(async () => rows[0] ?? null),
+    remove: jest.fn(async (key: string) => { const index = rows.findIndex((item) => item.requestKey === key);
+      if (index >= 0) rows.splice(index, 1); return rows.length; }),
+    clear: jest.fn(), count: jest.fn(async () => rows.length) } as unknown as ChatQueue;
+  jest.mocked(openChatQueue).mockResolvedValue(queue);
+  sendMessage.mockRejectedValueOnce(new RidesApiError('network')).mockResolvedValue(message);
+  try {
+    await render(<ActiveRideChat api={api} identityKey="rider-fixture" communityId={communityId} rideId={rideId} role="Member" />);
+    await user.press(screen.getByRole('button', { name: 'Open ride chat' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send ride message' })).toBeEnabled());
+    fireEvent.changeText(screen.getByLabelText('Ride message'), 'First offline message');
+    await user.press(screen.getByRole('button', { name: 'Send ride message' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Retry unconfirmed message' })).toBeEnabled());
+    fireEvent.changeText(screen.getByLabelText('Ride message'), 'Second offline message');
+    await user.press(screen.getByRole('button', { name: 'Send ride message' }));
+    await waitFor(() => expect(screen.getByText(/2 encrypted pending messages/)).toBeVisible());
+    expect(rows.map((item) => item.requestKey)).toEqual([firstKey, secondKey]);
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    fireEvent.changeText(screen.getByLabelText('Ride message'), 'Unsent editor text');
+    await user.press(screen.getByRole('button', { name: 'Retry unconfirmed message' }));
+    await waitFor(() => expect(queue.remove).toHaveBeenCalledWith(firstKey));
+    expect(rows.map((item) => item.requestKey)).toEqual([secondKey]);
+    expect(screen.getByLabelText('Ride message').props.value).toBe('Unsent editor text');
+    await user.press(screen.getByRole('button', { name: 'Retry unconfirmed message' }));
+    await waitFor(() => expect(queue.remove).toHaveBeenCalledWith(secondKey));
+    expect(rows).toHaveLength(0);
+    expect(sendMessage.mock.calls.map((call) => call[2])).toEqual([firstKey, firstKey, secondKey]);
   } finally {
     if (platform) Object.defineProperty(Platform, 'OS', platform);
     if (ownership) Object.defineProperty(Constants, 'appOwnership', ownership);

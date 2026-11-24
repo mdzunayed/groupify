@@ -15,17 +15,21 @@ This is a snapshot of evidence in the repository and current development environ
 | P8 — Maps and route planning | **In progress:** MapLibre Android waypoint preview and map-point selection are being integrated with the P7 draft route. Road geometry, geocoding, licensed imagery, cache/offline access, provider costs and physical-device validation remain open. |
 | P9 — GPS and live location | **In progress:** explicit consent, guarded sample ingestion, manual 30-day purge, Android foreground sharing, encrypted pending retries, adaptive foreground watcher hints and current rider location view are in review. Background service/GPS, durable offline sync, licensed basemap, device proof and deployed purge scheduling remain undone. |
 | P10 — Walkie-talkie / PTT | **In progress:** an internal single-speaker control slot, fencing and owner-approved Leader/Co-leader interruption of a Member are in review. Audio transport, media enforcement, peer priority, disconnect recovery, app controls and device evidence remain open. |
-| P11 — Group chat and notifications | **In progress:** current participants have development text, Leader announcement and explicit-recipient receipt APIs over an ordered ledger. The foreground rider view acknowledges client delivery, offers a deliberate read action and lets senders inspect aggregate counts. Android encrypted persist-before-send and exact restart retry are in review; automatic/multiple-message replay, WebSocket/FCM, production identity and device evidence remain open. |
+| P11 — Group chat and notifications | **In progress:** current participants have development text, Leader announcement and explicit-recipient receipt APIs over an ordered ledger. The foreground rider view acknowledges client delivery, offers a deliberate read action and lets senders inspect aggregate counts. Android encrypted persist-before-send, multiple pending drafts and exact ordered retries are in review; automatic replay, WebSocket/FCM, production identity and device evidence remain open. |
 | P12–P16 — SOS through release | **Not started:** provider, product and release evidence remain dependencies. |
 
 See [open decisions](../00-product/open-decisions.md), the [architecture decision index](../01-architecture/architecture-decisions/README.md), and the [device validation plan](../01-architecture/device-validation-plan.md) for the specific gaps. Update this snapshot as work progresses and reconcile it with the live tracker when access is available.
 
 ## Latest task
 
-See the newest dated entry for `task/p11-durable-chat-retry` and the
+See the newest dated entry for `task/p11-multiple-pending-chat` and the
 [review branch index](review-branches.md). Entries below are
 historical commit snapshots; later recorded hosted results supersede their earlier
 pending CI statements. Implementations remain in review; acceptance belongs to the owner.
+
+## 2026-11-24 — Phase 11 multiple pending chat drafts
+
+Branch `task/p11-multiple-pending-chat` continues from durable retry commit `0242035`. [ADR-046](../01-architecture/architecture-decisions/ADR-046-multiple-pending-chat-drafts.md) lets an Android rider compose further encrypted drafts while the oldest send is uncertain. The view shows the scoped pending count and oldest exact text; later drafts remain queued until the earlier key is confirmed and removed. A separate retry of each draft preserves local intent order, and discard affects only the oldest record. Expo Go retains the single in-memory path. Automatic reconnection replay, background delivery, native proof and retention remain open. See [branch evidence](review-branches.md).
 
 ## 2026-11-24 — Phase 11 durable Android chat retry
 
