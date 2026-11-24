@@ -17,6 +17,7 @@ const { RideParticipationService } = require('../dist/rides/ride-participation.s
 const { RideChatService } = require('../dist/chat/ride-chat.service.js');
 const migration = require('../migrations/1795413600000_ride_chat_core.cjs');
 const announcementMigration = require('../migrations/1795420800000_ride_chat_announcements.cjs');
+const receiptMigration = require('../migrations/1795424400000_ride_chat_recipient_receipts.cjs');
 const leader = 'Bearer chat-leader', member = 'Bearer chat-member', coleader = 'Bearer chat-coleader';
 const previous = { NODE_ENV: process.env.NODE_ENV, GROUPIFY_DEV_WS_ENABLED: process.env.GROUPIFY_DEV_WS_ENABLED };
 let app, url, admin, identities, accounts, community, rides;
@@ -51,6 +52,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   const communities = (await admin.query('SELECT id FROM communities WHERE created_by = ANY($1::uuid[])', [accounts])).rows.map((row) => row.id);
+  await admin.query('DELETE FROM ride_chat_recipients WHERE ride_id = ANY($1::uuid[])', [rides]);
   await admin.query('DELETE FROM ride_chat_messages WHERE ride_id = ANY($1::uuid[])', [rides]);
   await admin.query('DELETE FROM ride_chat_counters WHERE ride_id = ANY($1::uuid[])', [rides]);
   await admin.query('DELETE FROM ride_creation_requests WHERE community_id = ANY($1::uuid[])', [communities]);
@@ -128,6 +130,43 @@ test('only the current participating Leader can announce; kind and text bind to 
   assert.equal((await admin.query('SELECT count(*)::int AS count FROM ride_chat_messages WHERE ride_id = $1', [ride])).rows[0].count, 3);
   let downSql = ''; announcementMigration.down({ sql(value) { downSql = value; } });
   await assert.rejects(admin.query(downSql), /Announcement rollback requires no announcement messages/);
+});
+
+test('explicit per-recipient acknowledgements are monotonic, scoped and do not infer a read from a page fetch', async () => {
+  const ride = await activeRide(); const chat = app.get(RideChatService);
+  const message = await chat.send(leader, community, ride, randomUUID(), 'Meet ahead');
+  const empty = { messageId: message.id, intendedRecipients: 2, deliveredRecipients: 0, readRecipients: 0 };
+  assert.deepEqual(await chat.receiptSummary(leader, community, ride, message.id), empty);
+  await chat.page(member, community, ride);
+  assert.deepEqual(await chat.receiptSummary(leader, community, ride, message.id), empty);
+  await assert.rejects(chat.receiptSummary(member, community, ride, message.id), (error) => error.status === 404);
+  assert.deepEqual(await chat.acknowledge(member, community, ride, [message.id], 'delivered'),
+    { messageIds: [message.id], status: 'delivered' });
+  const delivered = { ...empty, deliveredRecipients: 1 };
+  assert.deepEqual(await chat.receiptSummary(leader, community, ride, message.id), delivered);
+  await chat.acknowledge(member, community, ride, [message.id], 'delivered');
+  assert.deepEqual(await chat.receiptSummary(leader, community, ride, message.id), delivered);
+  const second = await chat.announce(leader, community, ride, randomUUID(), 'Turn left');
+  await assert.rejects(chat.acknowledge(member, community, ride, [message.id, randomUUID()], 'read'),
+    (error) => error.status === 404);
+  assert.deepEqual(await chat.receiptSummary(leader, community, ride, message.id), delivered);
+  await chat.acknowledge(member, community, ride, [message.id, second.id], 'read');
+  assert.deepEqual(await chat.receiptSummary(leader, community, ride, message.id),
+    { ...delivered, readRecipients: 1 });
+  assert.deepEqual(await chat.receiptSummary(leader, community, ride, second.id),
+    { messageId: second.id, intendedRecipients: 2, deliveredRecipients: 1, readRecipients: 1 });
+  await chat.acknowledge(coleader, community, ride, [message.id], 'read');
+  assert.deepEqual(await chat.receiptSummary(leader, community, ride, message.id),
+    { messageId: message.id, intendedRecipients: 2, deliveredRecipients: 2, readRecipients: 2 });
+  await assert.rejects(chat.acknowledge(leader, community, ride, [message.id], 'read'), (error) => error.status === 404);
+  await assert.rejects(async () => chat.acknowledge(member, community, ride, [message.id, message.id], 'read'),
+    (error) => error.status === 400);
+  await app.get(RideParticipationService).leave(member, community, ride);
+  await assert.rejects(chat.acknowledge(member, community, ride, [message.id], 'read'), (error) => error.status === 403);
+  assert.deepEqual(await chat.receiptSummary(leader, community, ride, message.id),
+    { messageId: message.id, intendedRecipients: 2, deliveredRecipients: 2, readRecipients: 2 });
+  let downSql = ''; receiptMigration.down({ sql(value) { downSql = value; } });
+  await assert.rejects(admin.query(downSql), /Chat receipt rollback requires no intended recipients/);
 });
 
 test('malformed text and unauthorized access never create a message; leaving or ending closes access', async () => {

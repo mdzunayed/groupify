@@ -1,0 +1,7 @@
+# ADR-041: Explicit chat recipient receipts
+
+Status: P11 development increment in review on 2026-11-24. This establishes the [database receipt contract](../../02-database/ride-chat-core.md) before exposing a rider acknowledgement flow.
+
+At message commit, the server snapshots the currently joined, active-account community members other than the sender as intended recipients. Each receives a separate row. A page fetch does not change receipt state. Only a current participant explicitly acknowledging a message targeted to that account can move its receipt from unacknowledged to delivered or read. Read implies delivered. Updates are monotonic and idempotent. A batch containing any untargeted message rolls back together. The sender can read aggregate counts for their own message; individual recipient identities and timestamps are not returned by the summary.
+
+The snapshot is taken when the message transaction commits. A later join does not become an original recipient, and a later departure does not erase the original target. Earlier messages have no snapshot, so their zero counts cannot be treated as a historical absence of recipients. An acknowledgement requires a separate client action and active ride authority. The current app does not yet issue acknowledgements or display aggregate status, and there is no push/device delivery evidence. Retention and completed-ride history remain open.

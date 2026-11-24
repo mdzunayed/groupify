@@ -44,5 +44,6 @@ Records labeled **Proposed** are recommendations for evaluation, not selections 
 | [ADR-038](ADR-038-member-speaker-preemption.md) | In review | Owner-approved Member interruption in the internal PTT control slot |
 | [ADR-039](ADR-039-development-ride-chat-flow.md) | In review | Scoped development ride text HTTP and foreground chat view |
 | [ADR-040](ADR-040-leader-ride-announcements.md) | In review | Current Leader announcement records in the shared ride ledger |
+| [ADR-041](ADR-041-internal-chat-recipient-receipts.md) | In review | Explicit per-recipient delivery and read state in the internal ride ledger |
 
 The [system architecture](../system-architecture.md), [flows](../flows-and-security.md), [operations](../operations-and-testing.md), and [research/cost model](../research-cost-capacity.md) use these records as their decision register. The owner requested work through the roadmap on separate phase branches for review; that request does not itself approve the proposed decisions.
