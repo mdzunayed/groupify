@@ -35,9 +35,23 @@ export class RideEmergencyLedgerService {
         SELECT * FROM ride_emergencies WHERE ride_id = $1 AND triggered_by = $2 AND request_key = $3
       `, [context.rideId, context.accountId, selectedKey])).rows[0];
       if (prior) return output(prior);
+      const latest = (await client.query<{ sample_id: string }>(`
+        SELECT sample.sample_id FROM ride_location_samples AS sample
+        JOIN ride_location_consents AS consent ON consent.ride_id = sample.ride_id
+          AND consent.account_id = sample.account_id
+        JOIN ride_participants AS participant ON participant.ride_id = sample.ride_id
+          AND participant.account_id = sample.account_id
+        WHERE sample.ride_id = $1 AND sample.account_id = $2 AND consent.revoked_at IS NULL
+          AND sample.captured_at >= GREATEST(consent.granted_at, participant.joined_at)
+          AND sample.captured_at BETWEEN clock_timestamp() - interval '30 days' AND clock_timestamp()
+          AND sample.received_at >= clock_timestamp() - interval '30 days'
+        ORDER BY sample.captured_at DESC, sample.received_at DESC, sample.sample_id DESC LIMIT 1
+        FOR SHARE OF sample, consent
+      `, [context.rideId, context.accountId])).rows[0];
       const created = (await client.query<EmergencyRow>(`
-        INSERT INTO ride_emergencies (ride_id, triggered_by, request_key) VALUES ($1, $2, $3) RETURNING *
-      `, [context.rideId, context.accountId, selectedKey])).rows[0];
+        INSERT INTO ride_emergencies (ride_id, triggered_by, request_key, location_sample_id)
+        VALUES ($1, $2, $3, $4) RETURNING *
+      `, [context.rideId, context.accountId, selectedKey, latest?.sample_id ?? null])).rows[0];
       if (!created) throw new Error("Emergency insert has no receipt");
       await client.query(`
         WITH eligible AS (

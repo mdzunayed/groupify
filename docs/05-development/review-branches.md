@@ -57,9 +57,10 @@ increments; review ancestry before selecting a merge order.
 | 46 | [video-inspired-ride-ui](https://github.com/mdzunayed/groupify/tree/task/video-inspired-ride-ui): reference-based mobile hierarchy, motion and ride cards | Root lint/typecheck, 9 Node app checks, 73 Router checks, Android JS export and browser viewport previews; native device proof pending |
 | 47 | [p12-emergency-ledger-core](https://github.com/mdzunayed/groupify/tree/task/p12-emergency-ledger-core): internal durable SOS state and manager resolution | 74 backend checks, 145 disposable integration cases, both production image modes, 17 migrations; no public alert route |
 | 48 | [p12-emergency-recipients](https://github.com/mdzunayed/groupify/tree/task/p12-emergency-recipients): current eligible recipient intent snapshot at activation | 146 disposable integration cases, 18 migrations and both production image modes; no alert transport |
+| 49 | [p12-emergency-location-link](https://github.com/mdzunayed/groupify/tree/task/p12-emergency-location-link): optional consented sample reference that clears on purge | 147 disposable integration cases, 19 migrations and both production image modes; no public alert route |
 
 The latest local suite has 9 Node app checks, 73 rendered Router checks, 74
-backend checks and 146 actual MongoDB/PostGIS/Redis integration cases. The
+backend checks and 147 actual MongoDB/PostGIS/Redis integration cases. The
 production image passed both unconfigured and owned-store smoke checks, and
 Android and web exports passed on the parent auth branch. Native device evidence and delivered OTP are
 still open. Full per-task evidence and limits are in [implementation status](implementation-status.md)
