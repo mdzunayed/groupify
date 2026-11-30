@@ -95,6 +95,41 @@ test('only current active participants can create an idempotent durable emergenc
   await assert.rejects(ledger.activate(member, community, active, key), (error) => error.status === 403);
 });
 
+test('scoped HTTP activation commits once and never claims alert delivery', async () => {
+  const draft = await ride(false), active = await ride(), key = randomUUID();
+  const scope = '/v1/communities/{communityId}/rides/{rideId}/emergencies';
+  const path = `/v1/communities/${community}/rides/${active}/emergencies`;
+  async function activate(actor = member, requestPath = path, body = { requestKey: key }, contentType = 'application/json') {
+    const response = await fetch((await app.getUrl()) + requestPath, { method: 'POST',
+      headers: { Authorization: actor, 'Content-Type': contentType },
+      body: contentType === 'application/json' ? JSON.stringify(body) : '{}' });
+    return { status: response.status, value: await assertDocumentedResponse(response, scope, 'post') };
+  }
+  assert.equal((await activate('Bearer unknown')).status, 401);
+  assert.equal((await activate(member, path.replace(active, draft))).status, 409);
+  assert.equal((await activate(member, path, { requestKey: 'bad' })).status, 400);
+  assert.equal((await activate(member, path, { requestKey: key, triggeredBy: accounts[0] })).status, 400);
+  assert.equal((await activate(member, path + '?actor=leader')).status, 400);
+  assert.equal((await activate(member, path, { requestKey: key }, 'text/plain')).status, 415);
+  const first = await activate();
+  assert.equal(first.status, 200);
+  assert.equal(first.value.deliveryStatus, 'unconfirmed');
+  assert.equal(first.value.emergency.rideId, active);
+  assert.equal(first.value.emergency.triggeredBy, accounts[1]);
+  assert.equal(first.value.emergency.state, 'active');
+  assert.deepEqual((await activate()).value, first.value);
+  assert.equal((await admin.query('SELECT count(*)::int AS count FROM ride_emergencies WHERE ride_id = $1', [active])).rows[0].count, 1);
+  assert.equal((await admin.query('SELECT count(*)::int AS count FROM ride_emergency_recipients WHERE emergency_id = $1',
+    [first.value.emergency.id])).rows[0].count, 2);
+  await app.get(RideEmergencyLedgerService).resolve(leader, community, active, first.value.emergency.id);
+  const retry = await activate();
+  assert.equal(retry.value.emergency.id, first.value.emergency.id);
+  assert.equal(retry.value.emergency.state, 'resolved');
+  assert.equal(retry.value.deliveryStatus, 'unconfirmed');
+  await app.get(RideParticipationService).leave(member, community, active);
+  assert.equal((await activate()).status, 403);
+});
+
 test('active participants can read unresolved SOS status without location or delivery claims', async () => {
   const ledger = app.get(RideEmergencyLedgerService), active = await ride();
   await app.get(RideParticipationService).leave(coleader, community, active);

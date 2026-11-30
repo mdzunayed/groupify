@@ -24,7 +24,7 @@ function output(row: EmergencyRow): RideEmergencyRecord {
     resolvedBy: row.resolved_by, resolvedAt: row.resolved_at?.toISOString() ?? null });
 }
 
-/** Durable SOS state. Activation remains internal until an alert delivery path is ready. */
+/** Durable SOS state. A committed activation does not prove alert delivery. */
 @Injectable()
 export class RideEmergencyLedgerService {
   constructor(private readonly activeRides: ActiveRideAuthorizationService,

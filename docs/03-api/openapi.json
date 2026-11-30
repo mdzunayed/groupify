@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Groupify development HTTP API",
-    "version": "0.15.0",
+    "version": "0.16.0",
     "description": "Development API: MongoDB account authentication and PostgreSQL/PostGIS ride and location workflows. Fixed test OTP 222222 and local account authentication are enabled only with explicit development/test configuration."
   },
   "security": [],
@@ -1014,6 +1014,80 @@
         }
       }
     },
+    "/v1/communities/{communityId}/rides/{rideId}/emergencies": {
+      "post": {
+        "operationId": "activateDevelopmentRideEmergency",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "Record an SOS activation for a current active ride participant",
+        "description": "Requires an active account, current community membership and current active ride participation. A UUID request key makes exact retries return the same committed emergency, including a later resolution state. This development endpoint records SOS and snapshots intended recipients. A foreground rider view may later show it; there is no background or push transport. The response always says delivery is unconfirmed and does not prove any rider was alerted. A new key creates a separate emergency.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmergencyActivationInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/EmergencyActivationReceipt"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
     "/v1/communities/{communityId}/rides/{rideId}/emergencies/active": {
       "get": {
         "operationId": "listDevelopmentActiveRideEmergencies",
@@ -1021,7 +1095,7 @@
           "Rides"
         ],
         "summary": "List active emergency status for current ride participants",
-        "description": "Requires an active account, current community membership and current participation in an active ride. Lists unresolved emergency status visible to all current participants, including riders who joined after activation. A currently eligible linked sample is shown as last-known with capture time; otherwise location is null. This read endpoint is not an alert delivery channel and has no delivery evidence. Activation remains internal until delivery is implemented. A cursor may refer to a resolved emergency from the same ride.",
+        "description": "Requires an active account, current community membership and current participation in an active ride. Lists unresolved emergency status visible to all current participants, including riders who joined after activation. A currently eligible linked sample is shown as last-known with capture time; otherwise location is null. This read endpoint is not an alert delivery channel and has no delivery evidence. Activation has a development HTTP route but background/push alert delivery is not implemented. A cursor may refer to a resolved emergency from the same ride.",
         "security": [
           {
             "DevelopmentBearer": []
@@ -3816,6 +3890,96 @@
             }
           }
         }
+      },
+      "EmergencyActivationInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "requestKey"
+        ],
+        "properties": {
+          "requestKey": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ActiveEmergencyRecord": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "rideId",
+          "triggeredBy",
+          "triggeredAt",
+          "state",
+          "resolvedBy",
+          "resolvedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rideId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "triggeredBy": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "triggeredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "active"
+            ]
+          },
+          "resolvedBy": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              null
+            ]
+          },
+          "resolvedAt": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              null
+            ]
+          }
+        }
+      },
+      "EmergencyActivationReceipt": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "emergency",
+          "deliveryStatus"
+        ],
+        "properties": {
+          "emergency": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ActiveEmergencyRecord"
+              },
+              {
+                "$ref": "#/components/schemas/ResolvedEmergency"
+              }
+            ]
+          },
+          "deliveryStatus": {
+            "type": "string",
+            "enum": [
+              "unconfirmed"
+            ]
+          }
+        }
       }
     },
     "headers": {
@@ -4567,6 +4731,33 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/EmergencyForegroundAck"
+            }
+          }
+        }
+      },
+      "EmergencyActivationReceipt": {
+        "description": "Committed SOS record, with delivery explicitly unconfirmed.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/EmergencyActivationReceipt"
             }
           }
         }

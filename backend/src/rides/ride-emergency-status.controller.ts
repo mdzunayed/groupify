@@ -8,6 +8,23 @@ import { RideEmergencyLedgerService } from "./ride-emergency-ledger.service";
 export class RideEmergencyStatusController {
   constructor(private readonly emergencies: RideEmergencyLedgerService) {}
 
+  @Post()
+  @HttpCode(200)
+  async activate(@Param("communityId") communityId: string, @Param("rideId") rideId: string,
+    @Body() body: unknown, @Req() request: IncomingMessage, @Res({ passthrough: true }) response: ServerResponse) {
+    if (request.headers["content-type"]?.split(";")[0].trim().toLowerCase() !== "application/json") {
+      throw new UnsupportedMediaTypeException("Emergency activation requires JSON");
+    }
+    if (request.url?.includes("?") || !body || typeof body !== "object" || Array.isArray(body) ||
+        Object.keys(body).join(",") !== "requestKey") {
+      throw new BadRequestException("Emergency activation is invalid");
+    }
+    const emergency = await this.emergencies.activate(request.headers.authorization, communityId, rideId,
+      (body as { requestKey?: unknown }).requestKey);
+    response.setHeader("Cache-Control", "no-store");
+    return Object.freeze({ emergency, deliveryStatus: "unconfirmed" as const });
+  }
+
   @Get("active")
   async active(@Param("communityId") communityId: string, @Param("rideId") rideId: string,
     @Req() request: IncomingMessage, @Res({ passthrough: true }) response: ServerResponse) {

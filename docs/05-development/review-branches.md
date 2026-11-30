@@ -65,9 +65,10 @@ increments; review ancestry before selecting a merge order.
 | 54 | [p12-sos-resolution-http](https://github.com/mdzunayed/groupify/tree/task/p12-sos-resolution-http): scoped manager resolution route and confirmation control | 151 disposable integration cases, 19 migrations, both production image modes, 77 rendered Router checks and Android export; activation/alert transport still open |
 | 55 | [p12-sos-foreground-receipts](https://github.com/mdzunayed/groupify/tree/task/p12-sos-foreground-receipts): recipient-only foreground SOS app receipt | 152 disposable integration cases, 20 migrations, both production image modes, 78 rendered Router checks and Android export; activation/push transport still open |
 | 56 | [p5-mongodb-account-ttl-fix](https://github.com/mdzunayed/groupify/tree/task/p5-mongodb-account-ttl-fix): preserve Mongo accounts when OTP challenges expire and allow password-checked registration restart | Root lint/typecheck, 9 Node app checks, 78 Router checks, 74 backend checks, 152 disposable integration cases, 20 migrations and both production image modes; production OTP delivery remains open |
+| 57 | [p12-sos-activation-http](https://github.com/mdzunayed/groupify/tree/task/p12-sos-activation-http): scoped SOS activation receipt with delivery explicitly unconfirmed | 153 disposable integration cases, 20 migrations, both production image modes, 78 Router checks and Android export; rider control, offline retry and push transport remain open |
 
 The latest local suite has 9 Node app checks, 78 rendered Router checks, 74
-backend checks and 152 actual MongoDB/PostGIS/Redis integration cases. The
+backend checks and 153 actual MongoDB/PostGIS/Redis integration cases. The
 production image passed both owned-store and unconfigured smoke checks, and
 Android export passed on the history branch. Native device evidence and delivered OTP are
 still open. Full per-task evidence and limits are in [implementation status](implementation-status.md)

@@ -13,6 +13,9 @@ export type ActiveRideEmergency = Readonly<{ id: string; rideId: string; trigger
 export type ActiveRideEmergencyPage = Readonly<{ rideId: string; emergencies: readonly ActiveRideEmergency[]; nextCursor: string | null }>;
 export type ResolvedRideEmergency = Readonly<{ id: string; rideId: string; triggeredBy: string; triggeredAt: string;
   state: "resolved"; resolvedBy: string; resolvedAt: string }>;
+export type EmergencyActivationReceipt = Readonly<{ emergency: Readonly<{ id: string; rideId: string; triggeredBy: string;
+  triggeredAt: string; state: "active" | "resolved"; resolvedBy: string | null; resolvedAt: string | null }>;
+  deliveryStatus: "unconfirmed" }>;
 export type RoutePlan = Readonly<{ id: string; communityId: string; revision: number; destination: RidePoint | null; breakpoints: readonly RidePoint[] }>;
 export type RideIntent = { mode: "immediate" } | { mode: "scheduled"; scheduledFor: string };
 export type RouteInput = { expectedRevision: number; destination: RidePoint | null; breakpoints: readonly RidePoint[] };
@@ -332,6 +335,20 @@ export function createRidesApi(options: Options) {
       if (new Set(emergencies.map((item) => item.id)).size !== emergencies.length ||
           (value.nextCursor !== null && (emergencies.length !== 50 || value.nextCursor !== emergencies[49].id))) fail("protocol");
       return Object.freeze({ rideId: id, emergencies: Object.freeze(emergencies), nextCursor: value.nextCursor });
+    },
+    async activateEmergency(communityId: string, id: string, requestKey: string,
+      signal?: AbortSignal): Promise<EmergencyActivationReceipt> {
+      identifier(requestKey);
+      const value = await request(path(communityId, id) + "/emergencies", "POST", { requestKey }, undefined, signal);
+      if (!exact(value, "deliveryStatus,emergency") || value.deliveryStatus !== "unconfirmed" ||
+          !exact(value.emergency, "id,resolvedAt,resolvedBy,rideId,state,triggeredAt,triggeredBy") ||
+          !uuid(value.emergency.id) || value.emergency.rideId !== id || !uuid(value.emergency.triggeredBy) ||
+          !instant(value.emergency.triggeredAt) ||
+          !(value.emergency.state === "active" && value.emergency.resolvedBy === null && value.emergency.resolvedAt === null ||
+            value.emergency.state === "resolved" && uuid(value.emergency.resolvedBy) && instant(value.emergency.resolvedAt) &&
+            Date.parse(value.emergency.resolvedAt) >= Date.parse(value.emergency.triggeredAt))) fail("protocol");
+      return Object.freeze({ emergency: Object.freeze(value.emergency as EmergencyActivationReceipt["emergency"]),
+        deliveryStatus: "unconfirmed" });
     },
     async acknowledgeEmergencies(communityId: string, id: string, emergencyIds: readonly string[], signal?: AbortSignal): Promise<void> {
       if (!Array.isArray(emergencyIds) || emergencyIds.length < 1 || emergencyIds.length > 50 ||
