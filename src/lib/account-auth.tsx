@@ -58,6 +58,7 @@ async function request(path: string, method: string, body?: object, token?: stri
     if (response.status === 401) throw new AuthRequestError("Details or code are invalid. Please try again.", 401);
     if (response.status === 409) throw new AuthRequestError("Username is unavailable. Choose another.", 409);
     if (response.status === 400) throw new AuthRequestError("Check the name, username, password, or code and try again.", 400);
+    if (response.status === 429) throw new AuthRequestError("Too many attempts. Please wait and try again.", 429);
     throw new AuthRequestError("Sign-in is unavailable. Please try again later.", response.status);
   }
   if (response.status === 204) return null;

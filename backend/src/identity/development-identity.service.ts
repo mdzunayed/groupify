@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, OnApplicationShutdown,
+import { BadRequestException, ConflictException, HttpException, Injectable, OnApplicationShutdown,
   ServiceUnavailableException, UnauthorizedException } from "@nestjs/common";
 import { randomBytes, randomUUID, scrypt as scryptCallback, createHash, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
@@ -8,10 +8,15 @@ const scrypt = promisify(scryptCallback);
 const testOtp = "222222";
 const challengeLifetimeMs = 5 * 60 * 1000;
 const sessionLifetimeMs = 7 * 24 * 60 * 60 * 1000;
+const sourceWindowMs = 5 * 60 * 1000;
+const sourceLimit = 30;
+const usernameWindowMs = 15 * 60 * 1000;
+const usernameLimit = 10;
 type Pending = { challengeId: string; purpose: "register" | "login"; expiresAt: Date; attempts: number };
 type Account = { _id: string; username: string; displayName: string; passwordHash: string;
   verified: boolean; active: boolean; pending?: Pending; createdAt: Date };
 type Session = { _id: string; accountId: string; tokenHash: string; expiresAt: Date; createdAt: Date; revokedAt?: Date };
+type RateBucket = { _id: string; count: number; expiresAt: Date };
 export type VerifiedExternalIdentity = Readonly<{ provider: string; issuer: string; subject: string; sessionId: string }>;
 export type AuthAccount = Readonly<{ accountId: string; username: string; displayName: string }>;
 
@@ -83,6 +88,7 @@ export class DevelopmentIdentityService implements OnApplicationShutdown {
           db.collection<Account>("accounts").createIndex({ "pending.expiresAt": 1 }, { expireAfterSeconds: 0 }),
           db.collection<Session>("sessions").createIndex({ tokenHash: 1 }, { unique: true }),
           db.collection<Session>("sessions").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+          db.collection<RateBucket>("auth_rate_buckets").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
         ]);
         return { client, db };
       } catch (error) { await client.close().catch(() => undefined); throw error; }
@@ -94,14 +100,39 @@ export class DevelopmentIdentityService implements OnApplicationShutdown {
   async onApplicationShutdown() { const connection = this.connection; this.connection = null;
     if (connection) await connection.then(({ client }) => client.close()).catch(() => undefined); }
 
-  async register(input: { username: unknown; displayName: unknown; password: unknown }): Promise<{ challengeId: string }> {
+  private async consumeRateBucket(db: Db, kind: "source" | "username", value: string): Promise<void> {
+    const now = new Date();
+    const windowMs = kind === "source" ? sourceWindowMs : usernameWindowMs;
+    const limit = kind === "source" ? sourceLimit : usernameLimit;
+    const expiresAt = new Date(now.getTime() + windowMs);
+    let bucket: RateBucket | null;
+    try {
+      bucket = await db.collection<RateBucket>("auth_rate_buckets").findOneAndUpdate(
+        { _id: digest(`${kind}:${value}`) },
+        [{ $set: {
+          count: { $cond: [{ $gt: ["$expiresAt", now] }, { $add: [{ $ifNull: ["$count", 0] }, 1] }, 1] },
+          expiresAt: { $cond: [{ $gt: ["$expiresAt", now] }, "$expiresAt", expiresAt] },
+        } }], { upsert: true, returnDocument: "after" });
+    } catch { throw new ServiceUnavailableException("Account database is unavailable"); }
+    if (!bucket || !Number.isSafeInteger(bucket.count)) throw new ServiceUnavailableException("Account database is unavailable");
+    if (bucket.count > limit) throw new HttpException("Too many authentication attempts", 429);
+  }
+
+  private async limitRequest(db: Db, sourceAddress: string, selectedUsername?: string): Promise<void> {
+    await this.consumeRateBucket(db, "source", sourceAddress);
+    if (selectedUsername) await this.consumeRateBucket(db, "username", selectedUsername);
+  }
+
+  async register(input: { username: unknown; displayName: unknown; password: unknown }, sourceAddress = "internal"): Promise<{ challengeId: string }> {
     config();
     const selectedUsername = username(input.username), selectedName = displayName(input.displayName);
     const selectedPassword = password(input.password);
+    const db = await this.db();
+    await this.limitRequest(db, sourceAddress);
     const account: Account = { _id: randomUUID(), username: selectedUsername, displayName: selectedName,
       passwordHash: await hashPassword(selectedPassword), verified: false, active: true, createdAt: new Date(),
       pending: { challengeId: randomUUID(), purpose: "register", expiresAt: new Date(Date.now() + challengeLifetimeMs), attempts: 0 } };
-    try { await (await this.db()).collection<Account>("accounts").insertOne(account); }
+    try { await db.collection<Account>("accounts").insertOne(account); }
     catch (error) { if (typeof error === "object" && error !== null && "code" in error && error.code === 11000) {
       throw new ConflictException("Username is unavailable"); }
       if (error instanceof ServiceUnavailableException) throw error;
@@ -109,9 +140,10 @@ export class DevelopmentIdentityService implements OnApplicationShutdown {
     return { challengeId: account.pending!.challengeId };
   }
 
-  async login(input: { username: unknown; password: unknown }): Promise<{ challengeId: string }> {
+  async login(input: { username: unknown; password: unknown }, sourceAddress = "internal"): Promise<{ challengeId: string }> {
     const selectedUsername = username(input.username), selectedPassword = password(input.password);
     const db = await this.db();
+    await this.limitRequest(db, sourceAddress, selectedUsername);
     let account: Account | null;
     try { account = await db.collection<Account>("accounts").findOne({ username: selectedUsername, verified: true, active: true }); }
     catch { throw new ServiceUnavailableException("Account database is unavailable"); }
@@ -127,10 +159,11 @@ export class DevelopmentIdentityService implements OnApplicationShutdown {
     return { challengeId: pending.challengeId };
   }
 
-  async verifyOtp(input: { challengeId: unknown; code: unknown }): Promise<{ accessToken: string; account: AuthAccount }> {
+  async verifyOtp(input: { challengeId: unknown; code: unknown }, sourceAddress = "internal"): Promise<{ accessToken: string; account: AuthAccount }> {
     const selectedId = challengeId(input.challengeId);
     if (typeof input.code !== "string" || !/^\d{6}$/.test(input.code)) throw new BadRequestException("OTP must have six digits");
     const db = await this.db(); const accounts = db.collection<Account>("accounts");
+    await this.limitRequest(db, sourceAddress);
     if (input.code !== testOtp) {
       try { await accounts.updateOne({ "pending.challengeId": selectedId, "pending.expiresAt": { $gt: new Date() },
         "pending.attempts": { $lt: 5 } }, { $inc: { "pending.attempts": 1 } }); }

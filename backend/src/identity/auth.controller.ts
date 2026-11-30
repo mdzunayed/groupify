@@ -1,5 +1,6 @@
 import { BadRequestException, Body, Controller, Get, HttpCode, Post, Req, Res, UnsupportedMediaTypeException } from "@nestjs/common";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { isIP } from "node:net";
 
 import { DevelopmentIdentityService } from "./development-identity.service";
 
@@ -12,6 +13,11 @@ function input(request: IncomingMessage, body: unknown, fields: string): Record<
   return body as Record<string, unknown>;
 }
 function noStore(response: ServerResponse) { response.setHeader("Cache-Control", "no-store"); }
+function sourceAddress(request: IncomingMessage): string {
+  const address = request.socket.remoteAddress;
+  if (!address || !isIP(address)) throw new BadRequestException("Request source is invalid");
+  return address;
+}
 
 @Controller("v1/auth")
 export class AuthController {
@@ -22,7 +28,7 @@ export class AuthController {
   async register(@Body() body: unknown, @Req() request: IncomingMessage,
     @Res({ passthrough: true }) response: ServerResponse) {
     const value = input(request, body, "displayName,password,username");
-    const result = await this.identity.register({ username: value.username, displayName: value.displayName, password: value.password });
+    const result = await this.identity.register({ username: value.username, displayName: value.displayName, password: value.password }, sourceAddress(request));
     noStore(response); return result;
   }
 
@@ -31,7 +37,7 @@ export class AuthController {
   async login(@Body() body: unknown, @Req() request: IncomingMessage,
     @Res({ passthrough: true }) response: ServerResponse) {
     const value = input(request, body, "password,username");
-    const result = await this.identity.login({ username: value.username, password: value.password });
+    const result = await this.identity.login({ username: value.username, password: value.password }, sourceAddress(request));
     noStore(response); return result;
   }
 
@@ -40,7 +46,7 @@ export class AuthController {
   async verify(@Body() body: unknown, @Req() request: IncomingMessage,
     @Res({ passthrough: true }) response: ServerResponse) {
     const value = input(request, body, "challengeId,code");
-    const result = await this.identity.verifyOtp({ challengeId: value.challengeId, code: value.code });
+    const result = await this.identity.verifyOtp({ challengeId: value.challengeId, code: value.code }, sourceAddress(request));
     noStore(response); return result;
   }
 

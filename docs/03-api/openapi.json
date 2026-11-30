@@ -1757,7 +1757,7 @@
           "Auth"
         ],
         "summary": "Register local account",
-        "description": "Explicitly enabled in development/test only. The OTP is fixed at 222222 and is not delivered.",
+        "description": "Explicitly enabled in development/test only. The OTP is fixed at 222222 and is not delivered. Shared MongoDB fixed-window limits can return 429 after repeated attempts from an observed socket address or a normalized login username.",
         "security": [],
         "responses": {
           "200": {
@@ -1771,6 +1771,9 @@
             }
           },
           "default": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "429": {
             "$ref": "#/components/responses/HttpError"
           }
         },
@@ -1810,7 +1813,7 @@
           "Auth"
         ],
         "summary": "Login local account",
-        "description": "Explicitly enabled in development/test only. The OTP is fixed at 222222 and is not delivered.",
+        "description": "Explicitly enabled in development/test only. The OTP is fixed at 222222 and is not delivered. Shared MongoDB fixed-window limits can return 429 after repeated attempts from an observed socket address or a normalized login username.",
         "security": [],
         "responses": {
           "200": {
@@ -1824,6 +1827,9 @@
             }
           },
           "default": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "429": {
             "$ref": "#/components/responses/HttpError"
           }
         },
@@ -1859,7 +1865,7 @@
           "Auth"
         ],
         "summary": "Verify local account",
-        "description": "Explicitly enabled in development/test only. The OTP is fixed at 222222 and is not delivered.",
+        "description": "Explicitly enabled in development/test only. The OTP is fixed at 222222 and is not delivered. Shared MongoDB fixed-window limits can return 429 after repeated attempts from an observed socket address or a normalized login username.",
         "security": [],
         "responses": {
           "200": {
@@ -1873,6 +1879,9 @@
             }
           },
           "default": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "429": {
             "$ref": "#/components/responses/HttpError"
           }
         },

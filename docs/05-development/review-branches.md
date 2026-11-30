@@ -53,11 +53,12 @@ increments; review ancestry before selecting a merge order.
 | 42 | [p11-multiple-pending-chat](https://github.com/mdzunayed/groupify/tree/task/p11-multiple-pending-chat): bounded later drafts behind oldest uncertain send | Root lint/typecheck, 26 Node app checks, 83 rendered Router checks and Android JS export; native device proof pending |
 | 43 | [p11-foreground-chat-sync](https://github.com/mdzunayed/groupify/tree/task/p11-foreground-chat-sync): bounded foreground oldest-first replay and rejection stop | Root lint/typecheck, 26 Node app checks, 84 rendered Router checks and Android JS export; native device proof pending |
 | 44 | [p5-mongodb-account-auth](https://github.com/mdzunayed/groupify/tree/task/p5-mongodb-account-auth): owner-directed MongoDB accounts, password login and fixed test OTP with PostGIS retained | 74 backend checks, 141 actual Mongo/PostGIS/Redis integration cases, production image checks in both store modes, 72 rendered Router checks and Android/web exports; physical device and production identity open |
+| 45 | [p5-mongodb-auth-rate-limits](https://github.com/mdzunayed/groupify/tree/task/p5-mongodb-auth-rate-limits): shared fixed-window Mongo authentication counters and safe 429 UI | 74 backend checks, 142 actual Mongo/PostGIS/Redis integration cases, 73 rendered Router checks, root lint/typecheck and both production image modes; native device proof pending |
 
-The latest local suite has 9 Node app checks, 72 rendered Router checks, 74
-backend checks and 141 actual MongoDB/PostGIS/Redis integration cases. The
+The latest local suite has 9 Node app checks, 73 rendered Router checks, 74
+backend checks and 142 actual MongoDB/PostGIS/Redis integration cases. The
 production image passed both unconfigured and owned-store smoke checks, and
-Android and web exports passed. Native device evidence and delivered OTP are
+Android and web exports passed on the parent auth branch. Native device evidence and delivered OTP are
 still open. Full per-task evidence and limits are in [implementation status](implementation-status.md)
 and the preserving local workbook. The editable Drive folder and GitHub Actions
 API remain blocked by this environment's proxy.

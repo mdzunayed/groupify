@@ -44,3 +44,11 @@ it('clears a stored token after a confirmed unauthorized session response', asyn
   await waitFor(() => expect(view.getByText('signed out')).toBeTruthy());
   expect(SecureStore.deleteItemAsync).toHaveBeenCalledTimes(1);
 });
+
+it('shows a fixed wait message for an authentication rate limit', async () => {
+  jest.mocked(SecureStore.getItemAsync).mockResolvedValue(null);
+  jest.mocked(globalThis.fetch).mockResolvedValue(response(429, { private: 'fixture-sensitive-detail' }) as unknown as Response);
+  const view = await render(<AccountAuthProvider><Probe /></AccountAuthProvider>);
+  await waitFor(() => expect(view.getByText('signed out')).toBeTruthy());
+  await expect(current.register('rider', 'Test Rider', 'password1234')).rejects.toThrow('Too many attempts. Please wait and try again.');
+});

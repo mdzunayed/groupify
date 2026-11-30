@@ -66,3 +66,30 @@ test('Mongo accounts, fixed OTP, account mapping and revocable sessions', async 
   assert.notEqual(newToken, accessToken);
   assert.equal((await fetch(`${base}/v1/auth/session`, { headers: { Authorization: `Bearer ${newToken}` } })).status, 200);
 });
+
+test('shared Mongo counters bound password attempts and source traffic without storing raw identifiers', async () => {
+  const unknown = `unknown_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
+  for (let attempt = 0; attempt < 10; attempt++) {
+    assert.equal((await post('login', { username: unknown, password: 'incorrect-password' })).status, 401);
+  }
+  const limitedUsername = await post('login', { username: unknown, password: 'incorrect-password' });
+  assert.equal(limitedUsername.status, 429);
+  assert.equal((await limitedUsername.json()).code, 'TOO_MANY_REQUESTS');
+  let sourceLimited = false;
+  for (let attempt = 0; attempt < 30; attempt++) {
+    const response = await post('verify', { challengeId: randomUUID(), code: '000000' });
+    if (response.status === 429) { sourceLimited = true; assert.equal((await response.json()).code, 'TOO_MANY_REQUESTS'); break; }
+    assert.equal(response.status, 401);
+  }
+  assert.equal(sourceLimited, true);
+  const buckets = await mongo.db(process.env.MONGODB_DATABASE).collection('auth_rate_buckets').find().toArray();
+  assert.equal(buckets.length, 3);
+  assert.equal(JSON.stringify(buckets).includes(unknown), false);
+  assert.ok(buckets.every((bucket) => /^[0-9a-f]{64}$/.test(bucket._id) && bucket.expiresAt instanceof Date));
+  const sourceBucket = buckets.find((bucket) => bucket.count > 30);
+  const usernameBucket = buckets.find((bucket) => bucket.count === 11);
+  assert.ok(sourceBucket && usernameBucket);
+  await mongo.db(process.env.MONGODB_DATABASE).collection('auth_rate_buckets').updateMany(
+    { _id: { $in: [sourceBucket._id, usernameBucket._id] } }, { $set: { expiresAt: new Date(0) } });
+  assert.equal((await post('login', { username: unknown, password: 'incorrect-password' })).status, 401);
+});
