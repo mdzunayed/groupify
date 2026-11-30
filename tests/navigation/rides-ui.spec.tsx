@@ -25,6 +25,7 @@ function model(role: CommunityRole = 'Leader', initialState: Ride['state'] | nul
   let selected: Ride = { id, communityId, mode: 'immediate', scheduledFor: null, state: initialState ?? 'draft', createdAt: instant,
     startedAt: initialState && initialState !== 'draft' ? instant : null, endedAt: initialState === 'completed' ? instant : null, joined: false };
   let exists = initialState !== null;
+  let everJoined = initialState === 'completed';
   const receipts = new Map<string, unknown>();
   let rejectCreation = false;
   let rejectCommand = false;
@@ -43,6 +44,9 @@ function model(role: CommunityRole = 'Leader', initialState: Ride['state'] | nul
     }
     if (path === '/v1/communities' && method === 'POST') { emptyCommunities = false; currentRole = 'Leader'; return response(201, { id: communityId, name: body.name.normalize('NFC').trim(), role: 'Leader' }); }
     if (path === base && method === 'GET') return response(200, { role: currentRole, rides: exists ? [selected] : [], nextCursor: null });
+    if (path === `${base}/history` && method === 'GET') return response(200, { role: currentRole,
+      rides: selected.state === 'completed' && everJoined ? [{ ride: selected, durationSeconds: 0,
+        destination: savedRoute.destination, breakpointCount: savedRoute.breakpoints.length }] : [], nextCursor: null });
     if (path === base && method === 'POST') {
       const headers = init?.headers as Record<string, string>;
       const key = headers['Idempotency-Key'];
@@ -66,6 +70,7 @@ function model(role: CommunityRole = 'Leader', initialState: Ride['state'] | nul
     else if (path === `${base}/${id}/end`) selected = { ...selected, state: 'completed', endedAt: instant, joined: false };
     else if (path === `${base}/${id}/join` || path === `${base}/${id}/leave`) {
       selected = { ...selected, joined: path.endsWith('/join') };
+      if (selected.joined) everJoined = true;
       if (rejectCommand) { rejectCommand = false; throw new Error('private-fixture-marker'); }
       return response(200, { id, communityId, joined: selected.joined, role: currentRole });
     } else throw new Error('Unexpected fixture request');
@@ -118,6 +123,19 @@ it('shows configuration and empty membership states with actionable navigation',
   fetcher.mockResolvedValueOnce(response(200, { accountId: id })).mockResolvedValueOnce(response(200, { communities: [], nextCursor: null }));
   await user.press(button('Rides')); await user.press(button('Load rides'));
   expect(await screen.findByText('No communities yet')).toBeVisible();
+});
+
+it('loads only joined completed ride history on demand and opens its saved detail', async () => {
+  model('Member', 'completed');
+  await load();
+  expect(screen.getByRole('header', { name: 'My completed rides' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: /Completed immediate ride/ })).toBeNull();
+  await user.press(button('Load my history'));
+  const entry = await screen.findByRole('button', { name: 'Completed immediate ride, 0s' });
+  expect(entry).toBeVisible();
+  expect(screen.getByText('No destination set · 0 breakpoints')).toBeVisible();
+  await user.press(entry);
+  expect(await screen.findByRole('header', { name: 'Ride details' })).toBeVisible();
 });
 
 it('completes the manager create, route, start, join, leave and confirmed end workflow', async () => {

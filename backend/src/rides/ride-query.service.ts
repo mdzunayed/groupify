@@ -4,8 +4,10 @@ import { CommunityAuthorizationService } from "../communities/community-authoriz
 
 type RideRow = { id: string; community_id: string; mode: "immediate" | "scheduled"; scheduled_for: Date | null;
   state: "draft" | "active" | "completed"; created_at: Date; started_at: Date | null; ended_at: Date | null; joined: boolean };
+type HistoryRow = RideRow & { destination: { latitude: number; longitude: number } | null; breakpoint_count: number };
 export type RideSummary = Readonly<{ id: string; communityId: string; mode: RideRow["mode"]; scheduledFor: string | null;
   state: RideRow["state"]; createdAt: string; startedAt: string | null; endedAt: string | null; joined: boolean }>;
+export type RideHistoryEntry = Readonly<{ ride: RideSummary; durationSeconds: number; destination: HistoryRow["destination"]; breakpointCount: number }>;
 const columns = `r.id, r.community_id, r.mode, r.scheduled_for, r.state, r.created_at, r.started_at, r.ended_at,
   (r.state = 'active' AND EXISTS (SELECT 1 FROM ride_participants p WHERE p.ride_id = r.id AND p.account_id = $2 AND p.left_at IS NULL)) AS joined`;
 
@@ -44,6 +46,29 @@ export class RideQueryService {
         [context.communityId, context.accountId, rideId]);
       if (!result.rows[0]) throw new NotFoundException("Ride is unavailable");
       return Object.freeze({ role: context.role, ride: summary(result.rows[0]) });
+    });
+  }
+
+  history(authorization: unknown, communityId: unknown, after?: unknown) {
+    return this.communities.withMembership(authorization, communityId, async (client, context) => {
+      if (after !== undefined) uuid(after);
+      const result = await client.query<HistoryRow>(`
+        SELECT ${columns}, r.route_plan->'destination' AS destination,
+          jsonb_array_length(r.route_plan->'breakpoints')::int AS breakpoint_count
+        FROM rides r
+        JOIN ride_participants p ON p.ride_id = r.id AND p.account_id = $2
+        WHERE r.community_id = $1 AND r.state = 'completed'
+          AND ($3::uuid IS NULL OR (r.ended_at, r.id) < (
+            SELECT cursor.ended_at, cursor.id FROM rides cursor
+            JOIN ride_participants cp ON cp.ride_id = cursor.id AND cp.account_id = $2
+            WHERE cursor.community_id = $1 AND cursor.state = 'completed' AND cursor.id = $3))
+        ORDER BY r.ended_at DESC, r.id DESC LIMIT 51
+      `, [context.communityId, context.accountId, after ?? null]);
+      const rides: readonly RideHistoryEntry[] = Object.freeze(result.rows.slice(0, 50).map((row) => Object.freeze({
+        ride: summary(row), durationSeconds: Math.max(0, Math.floor((row.ended_at!.getTime() - row.started_at!.getTime()) / 1000)),
+        destination: row.destination, breakpointCount: row.breakpoint_count,
+      })));
+      return Object.freeze({ role: context.role, rides, nextCursor: result.rows.length > 50 ? rides[49].ride.id : null });
     });
   }
 }

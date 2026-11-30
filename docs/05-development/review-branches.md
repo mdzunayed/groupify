@@ -58,11 +58,12 @@ increments; review ancestry before selecting a merge order.
 | 47 | [p12-emergency-ledger-core](https://github.com/mdzunayed/groupify/tree/task/p12-emergency-ledger-core): internal durable SOS state and manager resolution | 74 backend checks, 145 disposable integration cases, both production image modes, 17 migrations; no public alert route |
 | 48 | [p12-emergency-recipients](https://github.com/mdzunayed/groupify/tree/task/p12-emergency-recipients): current eligible recipient intent snapshot at activation | 146 disposable integration cases, 18 migrations and both production image modes; no alert transport |
 | 49 | [p12-emergency-location-link](https://github.com/mdzunayed/groupify/tree/task/p12-emergency-location-link): optional consented sample reference that clears on purge | 147 disposable integration cases, 19 migrations and both production image modes; no public alert route |
+| 50 | [p13-participant-history](https://github.com/mdzunayed/groupify/tree/task/p13-participant-history): current-member history of completed rides the rider joined | 149 disposable integration cases, 19 migrations, both production image modes, 74 rendered Router checks and Android export; statistics and retention scheduling remain open |
 
-The latest local suite has 9 Node app checks, 73 rendered Router checks, 74
-backend checks and 147 actual MongoDB/PostGIS/Redis integration cases. The
-production image passed both unconfigured and owned-store smoke checks, and
-Android and web exports passed on the parent auth branch. Native device evidence and delivered OTP are
+The latest local suite has 9 Node app checks, 74 rendered Router checks, 74
+backend checks and 149 actual MongoDB/PostGIS/Redis integration cases. The
+production image passed both owned-store and unconfigured smoke checks, and
+Android export passed on the history branch. Native device evidence and delivered OTP are
 still open. Full per-task evidence and limits are in [implementation status](implementation-status.md)
 and the preserving local workbook. The editable Drive folder and GitHub Actions
 API remain blocked by this environment's proxy.

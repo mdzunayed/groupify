@@ -107,6 +107,27 @@ test("current memberships support discovery, route editing, explicit participati
   const history = await detail(ride.id, member);
   assert.equal(history.ride.state, "completed"); assert.equal(history.ride.joined, false);
   assert.deepEqual(await route(ride.id, undefined, member), saved);
+  const personalHistory = await checked(await request(`${base()}/history`, "GET", undefined, member), 200, `${scope}/history`);
+  assert.equal(personalHistory.rides.length, 1);
+  assert.deepEqual(personalHistory.rides[0].ride, history.ride);
+  assert.deepEqual(personalHistory.rides[0].destination, plan.destination);
+  assert.equal(personalHistory.rides[0].breakpointCount, 1);
+  assert.equal(personalHistory.rides[0].durationSeconds,
+    Math.floor((Date.parse(history.ride.endedAt) - Date.parse(history.ride.startedAt)) / 1000));
+});
+
+test("participant history excludes unjoined rides, requires current membership and keeps scoped cursors", async () => {
+  const joined = await draft(); await command(joined.id, "start"); await command(joined.id, "join", member); await command(joined.id, "end");
+  const unjoined = await draft(); await command(unjoined.id, "start"); await command(unjoined.id, "end");
+  const historyPath = `${scope}/history`;
+  const page = await checked(await request(`${base()}/history`, "GET", undefined, member), 200, historyPath);
+  assert.deepEqual(page.rides.map((entry) => entry.ride.id), [joined.id]);
+  assert.equal(page.nextCursor, null);
+  assert.deepEqual((await checked(await request(`${base()}/history?after=${unjoined.id}`, "GET", undefined, member), 200, historyPath)).rides, []);
+  await checked(await request(`${base()}/history?after=invalid`, "GET", undefined, member), 400, historyPath);
+  await checked(await request(`${base()}/history?after=${joined.id}&after=${joined.id}`, "GET", undefined, member), 400, historyPath);
+  await admin.query("DELETE FROM community_memberships WHERE community_id = $1 AND account_id = $2", [community, accounts[2]]);
+  await checked(await request(`${base()}/history`, "GET", undefined, member), 403, historyPath);
 });
 
 test("committed creation/start/end changes are visible to members exactly once and membership revocation closes the feed", async () => {
@@ -282,6 +303,23 @@ test("ride pagination handles tied creation times without repeating or skipping 
   const other = await checked(await request(`/v1/communities/${outsider}/rides`, "POST", { mode: "immediate" }, member), 201, scope, "post");
   const emptyPage = await checked(await request(base() + "?after=" + other.id), 200, scope);
   assert.deepEqual(emptyPage.rides, []);
+});
+
+test("participant history pages by completion time without repeating or skipping tied rides", async () => {
+  await admin.query(`WITH added AS (
+    INSERT INTO rides (community_id, created_by, mode, state, created_at, started_at, ended_at, started_by, ended_by)
+    SELECT $1, $2, 'immediate', 'completed', '2026-01-01T00:00:00Z'::timestamptz,
+      '2026-01-01T00:01:00Z'::timestamptz, '2026-01-01T00:02:00Z'::timestamptz, $2, $2
+    FROM generate_series(1, 57) RETURNING id, started_at, ended_at
+  ) INSERT INTO ride_participants (ride_id, account_id, first_joined_at, joined_at, left_at)
+    SELECT id, $3, started_at, started_at, ended_at FROM added`, [community, accounts[0], accounts[2]]);
+  const historyPath = `${scope}/history`;
+  const firstPage = await checked(await request(`${base()}/history`, "GET", undefined, member), 200, historyPath);
+  assert.equal(firstPage.rides.length, 50); assert.ok(firstPage.nextCursor);
+  const secondPage = await checked(await request(`${base()}/history?after=${firstPage.nextCursor}`, "GET", undefined, member), 200, historyPath);
+  assert.equal(secondPage.rides.length, 7); assert.equal(secondPage.nextCursor, null);
+  assert.equal(new Set([...firstPage.rides, ...secondPage.rides].map((entry) => entry.ride.id)).size, 57);
+  assert.ok([...firstPage.rides, ...secondPage.rides].every((entry) => entry.durationSeconds === 60));
 });
 
 test("racing join and end preserves history while completed rides confer no current participation", async () => {

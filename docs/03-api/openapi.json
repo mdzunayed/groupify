@@ -830,6 +830,71 @@
         }
       }
     },
+    "/v1/communities/{communityId}/rides/history": {
+      "get": {
+        "operationId": "listDevelopmentParticipantRideHistory",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "List my completed rides in this community",
+        "description": "Requires a current active account and community membership. Includes only completed rides the caller explicitly joined. Ordered by completion time and ride ID descending. The route summary is the saved plan, not actual travel or detailed location history. Duration is elapsed wall clock seconds between stored start and end timestamps.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Last ride ID from the previous page. Ride pages sort by creation instant and ID descending. Unknown or differently scoped cursors return an empty page."
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RideHistoryPage"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
     "/v1/communities/{communityId}/rides/{rideId}": {
       "get": {
         "operationId": "getDevelopmentRide",
@@ -3161,6 +3226,81 @@
             "$ref": "#/components/schemas/AuthAccount"
           }
         }
+      },
+      "RideHistoryEntry": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ride",
+          "durationSeconds",
+          "destination",
+          "breakpointCount"
+        ],
+        "properties": {
+          "ride": {
+            "$ref": "#/components/schemas/RideSummary"
+          },
+          "durationSeconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "destination": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "latitude",
+              "longitude"
+            ],
+            "properties": {
+              "latitude": {
+                "type": "number",
+                "minimum": -90,
+                "maximum": 90
+              },
+              "longitude": {
+                "type": "number",
+                "minimum": -180,
+                "maximum": 180
+              }
+            },
+            "nullable": true
+          },
+          "breakpointCount": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "RideHistoryPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "role",
+          "rides",
+          "nextCursor"
+        ],
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "Leader",
+              "Co-leader",
+              "Member"
+            ]
+          },
+          "rides": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "$ref": "#/components/schemas/RideHistoryEntry"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          }
+        }
       }
     },
     "headers": {
@@ -3777,6 +3917,33 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/RideChatReceiptSummary"
+            }
+          }
+        }
+      },
+      "RideHistoryPage": {
+        "description": "Completed rides explicitly joined by the current community member.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RideHistoryPage"
             }
           }
         }

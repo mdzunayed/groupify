@@ -21,6 +21,15 @@ export class RideWorkflowsController {
     return { role: page.role, rides: page.rides.map(summary), nextCursor: page.nextCursor };
   }
 
+  @Get("history")
+  async history(@Param("communityId") communityId: string, @Req() request: IncomingMessage,
+    @Res({ passthrough: true }) response: ServerResponse) {
+    const page = await this.queries.history(request.headers.authorization, communityId, pageCursor(request));
+    response.setHeader("Cache-Control", "no-store");
+    return { role: page.role, rides: page.rides.map((entry) => ({ ride: summary(entry.ride), durationSeconds: entry.durationSeconds,
+      destination: entry.destination, breakpointCount: entry.breakpointCount })), nextCursor: page.nextCursor };
+  }
+
   @Get(":rideId")
   async get(@Param("communityId") communityId: string, @Param("rideId") rideId: string, @Req() request: IncomingMessage,
     @Res({ passthrough: true }) response: ServerResponse) {

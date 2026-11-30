@@ -55,5 +55,6 @@ Records labeled **Proposed** are recommendations for evaluation, not selections 
 | [ADR-048](ADR-048-internal-sos-ledger.md) | In review | Internal idempotent emergency history and current-manager resolution boundary |
 | [ADR-049](ADR-049-sos-recipient-intent.md) | In review | Atomic intended-recipient snapshot without a delivery claim |
 | [ADR-050](ADR-050-sos-location-reference.md) | In review | Optional SOS reference to a consented sample that clears on detailed-location purge |
+| [ADR-051](ADR-051-participant-ride-history.md) | In review | Current-member completed history of explicitly joined rides, with saved route summary and duration |
 
 The [system architecture](../system-architecture.md), [flows](../flows-and-security.md), [operations](../operations-and-testing.md), and [research/cost model](../research-cost-capacity.md) use these records as their decision register. The owner requested work through the roadmap on separate phase branches for review; that request does not itself approve the proposed decisions.

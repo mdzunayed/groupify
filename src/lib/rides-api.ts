@@ -5,6 +5,7 @@ export type Community = Readonly<{ id: string; name: string; role: CommunityRole
 export type Ride = Readonly<{ id: string; communityId: string; mode: "immediate" | "scheduled"; scheduledFor: string | null;
   state: "draft" | "active" | "completed"; createdAt: string; startedAt: string | null; endedAt: string | null; joined: boolean }>;
 export type RidePoint = Readonly<{ latitude: number; longitude: number }>;
+export type RideHistoryEntry = Readonly<{ ride: Ride; durationSeconds: number; destination: RidePoint | null; breakpointCount: number }>;
 export type RoutePlan = Readonly<{ id: string; communityId: string; revision: number; destination: RidePoint | null; breakpoints: readonly RidePoint[] }>;
 export type RideIntent = { mode: "immediate" } | { mode: "scheduled"; scheduledFor: string };
 export type RouteInput = { expectedRevision: number; destination: RidePoint | null; breakpoints: readonly RidePoint[] };
@@ -70,6 +71,16 @@ function ride(value: unknown, communityId: string): Ride {
       (value.state === "draft" ? value.startedAt !== null || value.endedAt !== null : value.startedAt === null) ||
       (value.state === "completed" ? value.endedAt === null : value.endedAt !== null) || (value.state !== "active" && value.joined)) fail("protocol");
   return Object.freeze(value as unknown as Ride);
+}
+function historyEntry(value: unknown, communityId: string): RideHistoryEntry {
+  if (!exact(value, "breakpointCount,destination,durationSeconds,ride") ||
+      typeof value.durationSeconds !== "number" || !Number.isSafeInteger(value.durationSeconds) || value.durationSeconds < 0 ||
+      typeof value.breakpointCount !== "number" || !Number.isSafeInteger(value.breakpointCount) || value.breakpointCount < 0) fail("protocol");
+  const completed = ride(value.ride, communityId);
+  if (completed.state !== "completed" || completed.startedAt === null || completed.endedAt === null ||
+      value.durationSeconds !== Math.max(0, Math.floor((Date.parse(completed.endedAt) - Date.parse(completed.startedAt)) / 1000))) fail("protocol");
+  return Object.freeze({ ride: completed, durationSeconds: value.durationSeconds, breakpointCount: value.breakpointCount,
+    destination: value.destination === null ? null : point(value.destination) });
 }
 function route(value: unknown, communityId: string, id: string): RoutePlan {
   if (!exact(value, "breakpoints,communityId,destination,id,revision") || value.id !== id || value.communityId !== communityId ||
@@ -268,6 +279,15 @@ export function createRidesApi(options: Options) {
       const rides = value.rides.map((item) => ride(item, communityId));
       if (new Set(rides.map((item) => item.id)).size !== rides.length ||
           (value.nextCursor !== null && (rides.length !== 50 || value.nextCursor !== rides[49].id))) return fail("protocol");
+      return { role: value.role, rides, nextCursor: value.nextCursor };
+    },
+    async history(communityId: string, after?: string, signal?: AbortSignal) {
+      const value = await request(path(communityId) + "/history" + cursor(after), "GET", undefined, undefined, signal);
+      if (!exact(value, "nextCursor,rides,role") || !role(value.role) || !Array.isArray(value.rides) || value.rides.length > 50 ||
+          !(value.nextCursor === null || uuid(value.nextCursor)) || value.nextCursor === after) fail("protocol");
+      const rides = value.rides.map((item) => historyEntry(item, communityId));
+      if (new Set(rides.map((item) => item.ride.id)).size !== rides.length ||
+          (value.nextCursor !== null && (rides.length !== 50 || value.nextCursor !== rides[49].ride.id))) fail("protocol");
       return { role: value.role, rides, nextCursor: value.nextCursor };
     },
     async get(communityId: string, id: string, signal?: AbortSignal) {
