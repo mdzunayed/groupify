@@ -830,6 +830,61 @@
         }
       }
     },
+    "/v1/communities/{communityId}/rides/history/stats": {
+      "get": {
+        "operationId": "getDevelopmentParticipantRideStatistics",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "Get my completed ride statistics in this community",
+        "description": "Requires a current active account and community membership. Aggregates all completed rides the caller explicitly joined in this community, independent of history page size. Duration sums stored wall-clock start/end intervals, not moving time, distance, speed or GPS samples. No query selection is accepted.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RideStatistics"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
     "/v1/communities/{communityId}/rides/history": {
       "get": {
         "operationId": "listDevelopmentParticipantRideHistory",
@@ -3301,6 +3356,30 @@
             "nullable": true
           }
         }
+      },
+      "RideStatistics": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "completedRides",
+          "totalDurationSeconds",
+          "latestRideAt"
+        ],
+        "properties": {
+          "completedRides": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "totalDurationSeconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "latestRideAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
       }
     },
     "headers": {
@@ -3944,6 +4023,33 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/RideHistoryPage"
+            }
+          }
+        }
+      },
+      "RideStatistics": {
+        "description": "Aggregate counts and stored wall-clock duration for completed rides joined by the current community member.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RideStatistics"
             }
           }
         }

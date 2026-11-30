@@ -6,6 +6,7 @@ export type Ride = Readonly<{ id: string; communityId: string; mode: "immediate"
   state: "draft" | "active" | "completed"; createdAt: string; startedAt: string | null; endedAt: string | null; joined: boolean }>;
 export type RidePoint = Readonly<{ latitude: number; longitude: number }>;
 export type RideHistoryEntry = Readonly<{ ride: Ride; durationSeconds: number; destination: RidePoint | null; breakpointCount: number }>;
+export type RideStatistics = Readonly<{ completedRides: number; totalDurationSeconds: number; latestRideAt: string | null }>;
 export type RoutePlan = Readonly<{ id: string; communityId: string; revision: number; destination: RidePoint | null; breakpoints: readonly RidePoint[] }>;
 export type RideIntent = { mode: "immediate" } | { mode: "scheduled"; scheduledFor: string };
 export type RouteInput = { expectedRevision: number; destination: RidePoint | null; breakpoints: readonly RidePoint[] };
@@ -289,6 +290,16 @@ export function createRidesApi(options: Options) {
       if (new Set(rides.map((item) => item.ride.id)).size !== rides.length ||
           (value.nextCursor !== null && (rides.length !== 50 || value.nextCursor !== rides[49].ride.id))) fail("protocol");
       return { role: value.role, rides, nextCursor: value.nextCursor };
+    },
+    async statistics(communityId: string, signal?: AbortSignal): Promise<RideStatistics> {
+      const value = await request(path(communityId) + "/history/stats", "GET", undefined, undefined, signal);
+      if (!exact(value, "completedRides,latestRideAt,totalDurationSeconds") ||
+          typeof value.completedRides !== "number" || !Number.isSafeInteger(value.completedRides) || value.completedRides < 0 ||
+          typeof value.totalDurationSeconds !== "number" || !Number.isSafeInteger(value.totalDurationSeconds) || value.totalDurationSeconds < 0 ||
+          !(value.latestRideAt === null || instant(value.latestRideAt)) ||
+          (value.completedRides === 0 ? value.latestRideAt !== null || value.totalDurationSeconds !== 0 : value.latestRideAt === null)) fail("protocol");
+      return Object.freeze({ completedRides: value.completedRides, totalDurationSeconds: value.totalDurationSeconds,
+        latestRideAt: value.latestRideAt });
     },
     async get(communityId: string, id: string, signal?: AbortSignal) {
       const value = await request(path(communityId, id), "GET", undefined, undefined, signal);

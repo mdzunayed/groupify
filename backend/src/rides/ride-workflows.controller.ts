@@ -21,6 +21,16 @@ export class RideWorkflowsController {
     return { role: page.role, rides: page.rides.map(summary), nextCursor: page.nextCursor };
   }
 
+  @Get("history/stats")
+  async statistics(@Param("communityId") communityId: string, @Req() request: IncomingMessage,
+    @Res({ passthrough: true }) response: ServerResponse) {
+    if (request.url?.includes("?")) throw new BadRequestException("Ride statistics selection is invalid");
+    pageCursor(request);
+    const value = await this.queries.statistics(request.headers.authorization, communityId);
+    response.setHeader("Cache-Control", "no-store");
+    return value;
+  }
+
   @Get("history")
   async history(@Param("communityId") communityId: string, @Req() request: IncomingMessage,
     @Res({ passthrough: true }) response: ServerResponse) {

@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
 
 import { CommunityAuthorizationService } from "../communities/community-authorization.service";
 
@@ -8,6 +8,7 @@ type HistoryRow = RideRow & { destination: { latitude: number; longitude: number
 export type RideSummary = Readonly<{ id: string; communityId: string; mode: RideRow["mode"]; scheduledFor: string | null;
   state: RideRow["state"]; createdAt: string; startedAt: string | null; endedAt: string | null; joined: boolean }>;
 export type RideHistoryEntry = Readonly<{ ride: RideSummary; durationSeconds: number; destination: HistoryRow["destination"]; breakpointCount: number }>;
+type StatisticsRow = { completed_rides: string; total_duration_seconds: string; latest_ended_at: Date | null };
 const columns = `r.id, r.community_id, r.mode, r.scheduled_for, r.state, r.created_at, r.started_at, r.ended_at,
   (r.state = 'active' AND EXISTS (SELECT 1 FROM ride_participants p WHERE p.ride_id = r.id AND p.account_id = $2 AND p.left_at IS NULL)) AS joined`;
 
@@ -69,6 +70,26 @@ export class RideQueryService {
         destination: row.destination, breakpointCount: row.breakpoint_count,
       })));
       return Object.freeze({ role: context.role, rides, nextCursor: result.rows.length > 50 ? rides[49].ride.id : null });
+    });
+  }
+
+  statistics(authorization: unknown, communityId: unknown) {
+    return this.communities.withMembership(authorization, communityId, async (client, context) => {
+      const result = await client.query<StatisticsRow>(`
+        SELECT COUNT(*)::text AS completed_rides,
+          COALESCE(SUM(GREATEST(0, FLOOR(EXTRACT(EPOCH FROM
+            (date_trunc('milliseconds', r.ended_at) - date_trunc('milliseconds', r.started_at)))))), 0)::text AS total_duration_seconds,
+          MAX(r.ended_at) AS latest_ended_at
+        FROM rides r JOIN ride_participants p ON p.ride_id = r.id AND p.account_id = $2
+        WHERE r.community_id = $1 AND r.state = 'completed'
+      `, [context.communityId, context.accountId]);
+      const row = result.rows[0];
+      const count = BigInt(row.completed_rides), duration = BigInt(row.total_duration_seconds);
+      if (count > BigInt(Number.MAX_SAFE_INTEGER) || duration > BigInt(Number.MAX_SAFE_INTEGER)) {
+        throw new ServiceUnavailableException("Ride statistics are unavailable");
+      }
+      return Object.freeze({ completedRides: Number(count), totalDurationSeconds: Number(duration),
+        latestRideAt: row.latest_ended_at?.toISOString() ?? null });
     });
   }
 }

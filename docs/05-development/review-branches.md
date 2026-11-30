@@ -59,6 +59,7 @@ increments; review ancestry before selecting a merge order.
 | 48 | [p12-emergency-recipients](https://github.com/mdzunayed/groupify/tree/task/p12-emergency-recipients): current eligible recipient intent snapshot at activation | 146 disposable integration cases, 18 migrations and both production image modes; no alert transport |
 | 49 | [p12-emergency-location-link](https://github.com/mdzunayed/groupify/tree/task/p12-emergency-location-link): optional consented sample reference that clears on purge | 147 disposable integration cases, 19 migrations and both production image modes; no public alert route |
 | 50 | [p13-participant-history](https://github.com/mdzunayed/groupify/tree/task/p13-participant-history): current-member history of completed rides the rider joined | 149 disposable integration cases, 19 migrations, both production image modes, 74 rendered Router checks and Android export; statistics and retention scheduling remain open |
+| 51 | [p13-ride-statistics](https://github.com/mdzunayed/groupify/tree/task/p13-ride-statistics): complete joined-ride count, duration total and latest completion | 149 disposable integration cases, 19 migrations, both production image modes, 74 rendered Router checks and Android export; retention scheduling remains open |
 
 The latest local suite has 9 Node app checks, 74 rendered Router checks, 74
 backend checks and 149 actual MongoDB/PostGIS/Redis integration cases. The

@@ -17,17 +17,21 @@ This is a snapshot of evidence in the repository and current development environ
 | P10 — Walkie-talkie / PTT | **In progress:** an internal single-speaker control slot, fencing and owner-approved Leader/Co-leader interruption of a Member are in review. Audio transport, media enforcement, peer priority, disconnect recovery, app controls and device evidence remain open. |
 | P11 — Group chat and notifications | **In progress:** current participants have development text, Leader announcement and explicit-recipient receipt APIs over an ordered ledger. The foreground rider view acknowledges client delivery, offers a deliberate read action and lets senders inspect aggregate counts. Android encrypted persist-before-send, multiple pending drafts and bounded foreground replay are in review; background sync, WebSocket/FCM, production identity and device evidence remain open. |
 | P12 — Emergency SOS | **In progress:** an internal active-participant emergency ledger, intended-recipient snapshot, optional consented sample reference and current Leader/Co-leader resolution boundary are in review. Actual alert delivery, rider status UI, offline behavior and device evidence remain open. |
-| P13 — Ride completion and history | **In progress:** existing durable end-ride transition and completed records now feed a separate, paginated history for current community members who explicitly joined each ride. It shows saved destination, breakpoint count and wall-clock duration without detailed location samples. Basic statistics, scheduled/legal retention cleanup, device evidence and owner acceptance remain open. |
+| P13 — Ride completion and history | **In progress:** existing durable end-ride transition and completed records feed paginated history and exact all-page totals for current community members who explicitly joined each ride. Saved route summary and wall-clock duration use no detailed location samples. Scheduled/legal retention cleanup, device evidence and owner acceptance remain open. |
 | P14–P16 — Subscriptions through release | **Not started:** provider, product and release evidence remain dependencies. |
 
 See [open decisions](../00-product/open-decisions.md), the [architecture decision index](../01-architecture/architecture-decisions/README.md), and the [device validation plan](../01-architecture/device-validation-plan.md) for the specific gaps. Update this snapshot as work progresses and reconcile it with the live tracker when access is available.
 
 ## Latest task
 
-See the newest dated entry for `task/p13-participant-history` and the
+See the newest dated entry for `task/p13-ride-statistics` and the
 [review branch index](review-branches.md). Entries below are
 historical commit snapshots; later recorded hosted results supersede their earlier
 pending CI statements. Implementations remain in review; acceptance belongs to the owner.
+
+## 2026-11-30 — Phase 13 completed-ride statistics
+
+Branch `task/p13-ride-statistics` follows participant history. [ADR-052](../01-architecture/architecture-decisions/ADR-052-participant-ride-statistics.md) adds current-member statistics over all completed rides the account joined in that community: count, summed stored wall-clock duration, and most recent completion. The rider view loads these with the history page. The totals do not depend on which page is visible and do not infer distance, speed or movement. T104 is in review; T105 retention scheduling and legal exceptions remain open. Root lint, typecheck, 9 Node app checks, 74 rendered Router checks and Android export passed. Backend build, 74 unit checks, 149 disposable MongoDB/PostGIS/Redis integration cases, the 19-migration empty cycle and both production image modes passed.
 
 ## 2026-11-30 — Phase 13 participant ride history
 

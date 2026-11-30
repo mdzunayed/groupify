@@ -126,8 +126,15 @@ test("participant history excludes unjoined rides, requires current membership a
   assert.deepEqual((await checked(await request(`${base()}/history?after=${unjoined.id}`, "GET", undefined, member), 200, historyPath)).rides, []);
   await checked(await request(`${base()}/history?after=invalid`, "GET", undefined, member), 400, historyPath);
   await checked(await request(`${base()}/history?after=${joined.id}&after=${joined.id}`, "GET", undefined, member), 400, historyPath);
+  const statsPath = `${historyPath}/stats`;
+  const stats = await checked(await request(`${base()}/history/stats`, "GET", undefined, member), 200, statsPath);
+  assert.deepEqual(stats, { completedRides: 1, totalDurationSeconds: page.rides[0].durationSeconds, latestRideAt: page.rides[0].ride.endedAt });
+  assert.deepEqual(await checked(await request(`${base()}/history/stats`, "GET", undefined, second), 200, statsPath),
+    { completedRides: 0, totalDurationSeconds: 0, latestRideAt: null });
+  await checked(await request(`${base()}/history/stats?after=${joined.id}`, "GET", undefined, member), 400, statsPath);
   await admin.query("DELETE FROM community_memberships WHERE community_id = $1 AND account_id = $2", [community, accounts[2]]);
   await checked(await request(`${base()}/history`, "GET", undefined, member), 403, historyPath);
+  await checked(await request(`${base()}/history/stats`, "GET", undefined, member), 403, statsPath);
 });
 
 test("committed creation/start/end changes are visible to members exactly once and membership revocation closes the feed", async () => {
@@ -320,6 +327,8 @@ test("participant history pages by completion time without repeating or skipping
   assert.equal(secondPage.rides.length, 7); assert.equal(secondPage.nextCursor, null);
   assert.equal(new Set([...firstPage.rides, ...secondPage.rides].map((entry) => entry.ride.id)).size, 57);
   assert.ok([...firstPage.rides, ...secondPage.rides].every((entry) => entry.durationSeconds === 60));
+  assert.deepEqual(await checked(await request(`${base()}/history/stats`, "GET", undefined, member), 200, `${scope}/history/stats`),
+    { completedRides: 57, totalDurationSeconds: 3420, latestRideAt: '2026-01-01T00:02:00.000Z' });
 });
 
 test("racing join and end preserves history while completed rides confer no current participation", async () => {

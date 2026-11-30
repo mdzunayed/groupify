@@ -44,6 +44,8 @@ function model(role: CommunityRole = 'Leader', initialState: Ride['state'] | nul
     }
     if (path === '/v1/communities' && method === 'POST') { emptyCommunities = false; currentRole = 'Leader'; return response(201, { id: communityId, name: body.name.normalize('NFC').trim(), role: 'Leader' }); }
     if (path === base && method === 'GET') return response(200, { role: currentRole, rides: exists ? [selected] : [], nextCursor: null });
+    if (path === `${base}/history/stats` && method === 'GET') return response(200, { completedRides: selected.state === 'completed' && everJoined ? 1 : 0,
+      totalDurationSeconds: 0, latestRideAt: selected.state === 'completed' && everJoined ? selected.endedAt : null });
     if (path === `${base}/history` && method === 'GET') return response(200, { role: currentRole,
       rides: selected.state === 'completed' && everJoined ? [{ ride: selected, durationSeconds: 0,
         destination: savedRoute.destination, breakpointCount: savedRoute.breakpoints.length }] : [], nextCursor: null });
@@ -133,6 +135,7 @@ it('loads only joined completed ride history on demand and opens its saved detai
   await user.press(button('Load my history'));
   const entry = await screen.findByRole('button', { name: 'Completed immediate ride, 0s' });
   expect(entry).toBeVisible();
+  expect(screen.getByText('1 completed ride · 0s total')).toBeVisible();
   expect(screen.getByText('No destination set · 0 breakpoints')).toBeVisible();
   await user.press(entry);
   expect(await screen.findByRole('header', { name: 'Ride details' })).toBeVisible();

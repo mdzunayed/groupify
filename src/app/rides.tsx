@@ -19,7 +19,7 @@ import { StateNotice } from "../components/StateNotice";
 import { StateScreen } from "../components/StateScreen";
 import { TextField } from "../components/TextField";
 import { ProfileApiError } from "../lib/profile-api";
-import { createRidesApi, RidesApiError, type Community, type CommunityRole, type Ride, type RideEvent, type RideHistoryEntry, type RideIntent, type RidePoint, type RoutePlan } from "../lib/rides-api";
+import { createRidesApi, RidesApiError, type Community, type CommunityRole, type Ride, type RideEvent, type RideHistoryEntry, type RideIntent, type RidePoint, type RideStatistics, type RoutePlan } from "../lib/rides-api";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 
 type PointDraft = { latitude: string; longitude: string };
@@ -77,6 +77,7 @@ function RideWorkspace({ identityKey, getToken }: { identityKey: string; getToke
   const [rides, setRides] = useState<Ride[]>([]);
   const [rideCursor, setRideCursor] = useState<string | null>(null);
   const [history, setHistory] = useState<RideHistoryEntry[]>([]);
+  const [historyStatistics, setHistoryStatistics] = useState<RideStatistics | null>(null);
   const [historyCursor, setHistoryCursor] = useState<string | null>(null);
   const [historyLoaded, setHistoryLoaded] = useState(false);
   const [selected, setSelected] = useState<Ride | null>(null);
@@ -132,7 +133,7 @@ function RideWorkspace({ identityKey, getToken }: { identityKey: string; getToke
       } catch (error) {
         if (abort.signal.aborted) return;
         if (error instanceof RidesApiError && (error.kind === "authentication" || error.kind === "forbidden")) {
-          setCommunities([]); setCommunity(null); setRides([]); setHistory([]); setHistoryLoaded(false); setSelected(null); setPlan(null);
+          setCommunities([]); setCommunity(null); setRides([]); setHistory([]); setHistoryStatistics(null); setHistoryLoaded(false); setSelected(null); setPlan(null);
           setDraft({ destination: null, breakpoints: [] }); setCreation(null); setCommunityCreation(null);
           setCommunityName(""); setEventUpdates([]); setOpened(false); setBlocked(true);
         } else setEventWarning(true);
@@ -167,7 +168,7 @@ function RideWorkspace({ identityKey, getToken }: { identityKey: string; getToke
       if (!active.current || abort.signal.aborted) return;
       const kind = error instanceof RidesApiError || error instanceof ProfileApiError ? error.kind : "unavailable";
       if (kind === "authentication" || kind === "forbidden") {
-        setCommunities([]); setCommunity(null); setRides([]); setHistory([]); setHistoryLoaded(false); setSelected(null); setPlan(null);
+        setCommunities([]); setCommunity(null); setRides([]); setHistory([]); setHistoryStatistics(null); setHistoryLoaded(false); setSelected(null); setPlan(null);
         setDraft({ destination: null, breakpoints: [] }); setCreation(null); setCommunityCreation(null); setCommunityName("");
         setEventBaseline(null); setEventUpdates([]); setMapPick(null); setOpened(false); setBlocked(true);
         setNotice({ title: "Rides unavailable", message: "Your account cannot access these rides. Return home and check your sign-in status.", error: true });
@@ -208,7 +209,7 @@ function RideWorkspace({ identityKey, getToken }: { identityKey: string; getToke
     void run("list", async (client, signal) => ({ baseline: more ? null : await client.events(value.id, undefined, signal),
       page: await client.list(value.id, more ? rideCursor ?? undefined : undefined, signal) }), ({ baseline, page }) => {
       setCommunity(value); setRole(page.role); setSelected(null); setPlan(null); setRouteReload(false); setMapPick(null);
-      if (!more) { setHistory([]); setHistoryCursor(null); setHistoryLoaded(false); }
+      if (!more) { setHistory([]); setHistoryStatistics(null); setHistoryCursor(null); setHistoryLoaded(false); }
       if (baseline) { setEventBaseline(baseline.nextCursor); setEventUpdates([]); setEventWarning(false); }
       if (page.role === "Member" && creation) {
         setCreation(null);
@@ -221,9 +222,14 @@ function RideWorkspace({ identityKey, getToken }: { identityKey: string; getToke
   function loadHistory(more = false) {
     if (!community) return;
     const communityId = community.id;
-    void run("history", (client, signal) => client.history(communityId, more ? historyCursor ?? undefined : undefined, signal), (page) => {
+    void run("history", async (client, signal) => {
+      if (more) return { page: await client.history(communityId, historyCursor ?? undefined, signal), statistics: null };
+      const [page, statistics] = await Promise.all([client.history(communityId, undefined, signal), client.statistics(communityId, signal)]);
+      return { page, statistics };
+    }, ({ page, statistics }) => {
       setRole(page.role);
       setHistory((current) => more ? [...new Map([...current, ...page.rides].map((entry) => [entry.ride.id, entry])).values()] : page.rides);
+      if (statistics) setHistoryStatistics(statistics);
       setHistoryCursor(page.nextCursor); setHistoryLoaded(true);
     });
   }
@@ -246,7 +252,7 @@ function RideWorkspace({ identityKey, getToken }: { identityKey: string; getToke
       const selectedCommunity = { ...created, role: page.role };
       setCommunities((current) => [...current.filter((item) => item.id !== created.id), selectedCommunity]);
       setCommunity(selectedCommunity); setRole(page.role); setRides(page.rides); setRideCursor(page.nextCursor);
-      setHistory([]); setHistoryCursor(null); setHistoryLoaded(false);
+      setHistory([]); setHistoryStatistics(null); setHistoryCursor(null); setHistoryLoaded(false);
       setEventBaseline(baseline.nextCursor); setEventUpdates([]); setEventWarning(false);
       setCommunityCreation(null); setCommunityName("");
     });
@@ -278,7 +284,7 @@ function RideWorkspace({ identityKey, getToken }: { identityKey: string; getToke
       if (action === "start" || action === "end") await client.transition(community.id, selected.id, action, signal);
       else await client.participate(community.id, selected.id, action === "join", signal);
       return { detail: await client.get(community.id, selected.id, signal), route: await client.route(community.id, selected.id, signal) };
-    }, (value) => { showDetail(value); if (action === "end") { setHistory([]); setHistoryCursor(null); setHistoryLoaded(false); } });
+    }, (value) => { showDetail(value); if (action === "end") { setHistory([]); setHistoryStatistics(null); setHistoryCursor(null); setHistoryLoaded(false); } });
   }
   function saveRoute() {
     if (!community || !selected || !plan || routeReload) return;
@@ -373,6 +379,10 @@ function RideWorkspace({ identityKey, getToken }: { identityKey: string; getToke
           <Text accessibilityRole="header" style={styles.subheading}>My completed rides</Text>
           <Text style={styles.muted}>Rides you joined, with their saved route and time.</Text>
           {!historyLoaded ? <Button label="Load my history" disabled={unavailable} loading={busy === "history"} onPress={() => loadHistory()} /> : <>
+            {historyStatistics ? <View style={styles.group}>
+              <Text style={styles.body}>{historyStatistics.completedRides} completed {historyStatistics.completedRides === 1 ? "ride" : "rides"} · {rideDuration(historyStatistics.totalDurationSeconds)} total</Text>
+              {historyStatistics.latestRideAt ? <Text style={styles.cardMeta}>Latest · {new Date(historyStatistics.latestRideAt).toLocaleString()}</Text> : null}
+            </View> : null}
             {history.length === 0 ? <Text style={styles.body}>No completed rides you joined yet.</Text> : null}
             {history.map(({ ride, durationSeconds, destination, breakpointCount }) => <Pressable key={ride.id} accessibilityRole="button"
               accessibilityLabel={`Completed ${ride.mode} ride, ${rideDuration(durationSeconds)}`} disabled={unavailable}
@@ -400,7 +410,7 @@ function RideWorkspace({ identityKey, getToken }: { identityKey: string; getToke
           <Button label={creation ? "Retry creation" : "Create ride"} loading={busy === "create"} disabled={unavailable} onPress={createRide} />
         </View> : null}
         <Button label="Back to communities" variant="text" disabled={unavailable || !!creation} onPress={() => {
-          setCommunity(null); setRides([]); setHistory([]); setHistoryCursor(null); setHistoryLoaded(false); setEventBaseline(null); setEventUpdates([]); setNotice(null);
+          setCommunity(null); setRides([]); setHistory([]); setHistoryStatistics(null); setHistoryCursor(null); setHistoryLoaded(false); setEventBaseline(null); setEventUpdates([]); setNotice(null);
         }} />
       </> : null}
       {selected && plan ? <>
