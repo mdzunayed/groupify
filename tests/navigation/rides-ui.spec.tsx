@@ -3,7 +3,7 @@ import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testi
 import { fetch as expoFetch } from 'expo/fetch';
 import { AppState } from 'react-native';
 
-import { getToken, resetIdentity, setIdentity } from './clerk';
+import { getToken, resetIdentity, setIdentity } from './auth';
 import type { CommunityRole, Ride } from '../../src/lib/rides-api';
 
 jest.mock('expo-crypto', () => ({ randomUUID: () => '00000000-0000-4000-8000-000000000009' }));

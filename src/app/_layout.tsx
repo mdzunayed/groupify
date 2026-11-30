@@ -5,31 +5,24 @@ import { Inter_500Medium } from "@expo-google-fonts/inter/500Medium";
 import { Inter_600SemiBold } from "@expo-google-fonts/inter/600SemiBold";
 import { Inter_700Bold } from "@expo-google-fonts/inter/700Bold";
 import { Inter_800ExtraBold } from "@expo-google-fonts/inter/800ExtraBold";
-import { ClerkProvider, useAuth, useSession } from "@clerk/expo";
-import { tokenCache } from "@clerk/expo/token-cache";
+import { AccountAuthProvider, useAccountAuth } from "../lib/account-auth";
 import { Stack } from "expo-router";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { StateScreen } from "../components/StateScreen";
+import { Button } from "../components/Button";
 
-import { SignOutButton } from "../components/SignOutButton";
-
-const publishableKey = process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY ?? "";
 
 function AuthNavigator() {
-  const { isLoaded, isSignedIn } = useAuth();
-  const { session } = useSession();
+  const { isLoaded, isSignedIn, sessionUnavailable, retrySession } = useAccountAuth();
 
   if (!isLoaded) {
     return <StateScreen kind="loading" title="Loading your session" message="Checking your sign-in status…" />;
   }
-
-  if (session?.status === "pending" || session?.currentTask) {
-    return (
-      <StateScreen title="One more step is needed" message="Your account requires additional setup. Please contact Groupify support to continue.">
-        <SignOutButton />
-      </StateScreen>
-    );
+  if (sessionUnavailable) {
+    return <StateScreen kind="error" title="Unable to check your session" message="Connect to the sign-in service and try again.">
+      <Button label="Retry session check" onPress={() => void retrySession()} />
+    </StateScreen>;
   }
 
   return (
@@ -59,15 +52,7 @@ function Startup() {
     return <StateScreen kind="loading" fontsReady={false} title="Loading Groupify" message="Preparing the app…" />;
   }
 
-  if (!publishableKey) {
-    return <StateScreen kind="error" title="Sign-in is unavailable" message="This installation is not ready for sign-in. Please contact Groupify support." />;
-  }
-
-  return (
-    <ClerkProvider publishableKey={publishableKey} tokenCache={tokenCache}>
-      <AuthNavigator />
-    </ClerkProvider>
-  );
+  return <AccountAuthProvider><AuthNavigator /></AccountAuthProvider>;
 }
 
 export default function RootLayout() {

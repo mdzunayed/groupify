@@ -1,60 +1,181 @@
-import { createClerkClient } from "@clerk/backend";
-import { Injectable, ServiceUnavailableException, UnauthorizedException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, OnApplicationShutdown,
+  ServiceUnavailableException, UnauthorizedException } from "@nestjs/common";
+import { randomBytes, randomUUID, scrypt as scryptCallback, createHash, timingSafeEqual } from "node:crypto";
+import { promisify } from "node:util";
+import { Db, MongoClient } from "mongodb";
 
-import { developmentIdentityConfig } from "./development-identity.config";
-import { assertActiveProviderSession } from "./provider-session";
+const scrypt = promisify(scryptCallback);
+const testOtp = "222222";
+const challengeLifetimeMs = 5 * 60 * 1000;
+const sessionLifetimeMs = 7 * 24 * 60 * 60 * 1000;
+type Pending = { challengeId: string; purpose: "register" | "login"; expiresAt: Date; attempts: number };
+type Account = { _id: string; username: string; displayName: string; passwordHash: string;
+  verified: boolean; active: boolean; pending?: Pending; createdAt: Date };
+type Session = { _id: string; accountId: string; tokenHash: string; expiresAt: Date; createdAt: Date; revokedAt?: Date };
+export type VerifiedExternalIdentity = Readonly<{ provider: string; issuer: string; subject: string; sessionId: string }>;
+export type AuthAccount = Readonly<{ accountId: string; username: string; displayName: string }>;
 
-export type VerifiedExternalIdentity = Readonly<{
-  provider: "clerk";
-  issuer: string;
-  subject: string;
-  sessionId: string;
-}>;
+function config(): { uri: string; database: string } {
+  const uri = process.env.MONGODB_URI?.trim() ?? "";
+  const database = process.env.MONGODB_DATABASE?.trim() ?? "";
+  if (process.env.GROUPIFY_DEV_AUTH_ENABLED !== "true" || !["development", "test"].includes(process.env.NODE_ENV ?? "") ||
+      !/^mongodb(?:\+srv)?:\/\//.test(uri) || !/^[a-zA-Z0-9_-]{1,64}$/.test(database)) {
+    throw new ServiceUnavailableException("Development account authentication is unavailable");
+  }
+  return { uri, database };
+}
+function username(value: unknown): string {
+  if (typeof value !== "string" || !/^[a-zA-Z][a-zA-Z0-9_]{2,31}$/.test(value)) {
+    throw new BadRequestException("Username must be 3–32 letters, numbers or underscores");
+  }
+  return value.toLowerCase();
+}
+function displayName(value: unknown): string {
+  if (typeof value !== "string" || value.trim().length < 1 || [...value.trim()].length > 80 ||
+      [...value].some((part) => { const point = part.codePointAt(0)!; return point < 32 || point === 127 || point >= 0xd800 && point <= 0xdfff; })) {
+    throw new BadRequestException("Name must contain 1–80 visible characters");
+  }
+  return value.normalize("NFC").trim();
+}
+function password(value: unknown): string {
+  if (typeof value !== "string" || value.length < 10 || value.length > 128 || /[\u0000-\u001f\u007f]/.test(value)) {
+    throw new BadRequestException("Password must contain 10–128 characters");
+  }
+  return value;
+}
+function challengeId(value: unknown): string {
+  if (typeof value !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) {
+    throw new BadRequestException("Challenge is invalid");
+  }
+  return value.toLowerCase();
+}
+function bearer(authorization: unknown): string {
+  const match = typeof authorization === "string" ? /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(authorization) : null;
+  if (!match) throw new UnauthorizedException("Authentication is required");
+  return match[1];
+}
+function digest(value: string): string { return createHash("sha256").update(value).digest("hex"); }
+async function hashPassword(value: string): Promise<string> {
+  const salt = randomBytes(16).toString("hex");
+  const key = await scrypt(value, Buffer.from(salt, "hex"), 64) as Buffer;
+  return `scrypt-v1:${salt}:${key.toString("hex")}`;
+}
+async function matchesPassword(value: string, stored: string): Promise<boolean> {
+  const parts = stored.split(":");
+  if (parts.length !== 3 || parts[0] !== "scrypt-v1" || !/^[0-9a-f]{32}$/.test(parts[1]) || !/^[0-9a-f]{128}$/.test(parts[2])) return false;
+  const actual = await scrypt(value, Buffer.from(parts[1], "hex"), 64) as Buffer;
+  return timingSafeEqual(actual, Buffer.from(parts[2], "hex"));
+}
 
 @Injectable()
-export class DevelopmentIdentityService {
-  async verifyBearer(authorization: unknown): Promise<VerifiedExternalIdentity> {
-    const config = developmentIdentityConfig();
-    try {
-      // A session JWT only: no cookie fallback, API keys, comma lists or whitespace.
-      const bearer = typeof authorization === "string"
-        ? /^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/i.exec(authorization)
-        : null;
-      if (!bearer) throw new Error();
-      const clerk = createClerkClient({
-        publishableKey: config.publishableKey,
-        secretKey: config.secretKey,
-        jwtKey: config.jwtKey,
-        telemetry: { disabled: true },
-      });
-      const result = await clerk.authenticateRequest(new Request("https://groupify.invalid/", {
-        method: "POST", headers: { authorization: `Bearer ${bearer[1]}` },
-      }), {
-        acceptsToken: "session_token",
-        issuer: config.issuer,
-        audience: config.audience,
-        authorizedParties: config.authorizedParties,
-        clockSkewInMs: 0,
-      });
-      if (!result.isAuthenticated || result.status !== "signed-in") throw new Error();
-      const auth = result.toAuth({ treatPendingAsSignedOut: true });
-      const claims = auth.sessionClaims;
-      const audience = claims?.aud;
-      if (typeof auth.userId !== "string" || !auth.userId.trim() || typeof auth.sessionId !== "string" || !/^sess_[A-Za-z0-9_-]+$/.test(auth.sessionId) ||
-          auth.actor || !claims || claims.act != null || claims.v !== 2 || claims.sts !== "active" ||
-          claims.iss !== config.issuer || typeof claims.azp !== "string" || !config.authorizedParties.includes(claims.azp) ||
-          !(typeof audience === "string" ? audience === config.audience : Array.isArray(audience) && audience.every((value) => typeof value === "string") && audience.includes(config.audience)) ||
-          ![claims.iat, claims.nbf, claims.exp].every(Number.isInteger) || claims.exp <= claims.iat || claims.exp <= claims.nbf) {
-        throw new Error();
-      }
-      await assertActiveProviderSession(config.secretKey, auth.sessionId, auth.userId);
-      // A provider round trip must not extend the bearer token's validity.
-      if (Date.now() >= claims.exp * 1000) throw new Error();
-      return Object.freeze({ provider: "clerk", issuer: config.issuer, subject: auth.userId, sessionId: auth.sessionId });
-    } catch (error) {
+export class DevelopmentIdentityService implements OnApplicationShutdown {
+  private connection: Promise<{ client: MongoClient; db: Db }> | null = null;
+
+  private async db(): Promise<Db> {
+    const selected = config();
+    this.connection ??= (async () => {
+      const client = new MongoClient(selected.uri, { serverSelectionTimeoutMS: 2500, socketTimeoutMS: 3000, maxPoolSize: 10 });
+      try {
+        await client.connect();
+        const db = client.db(selected.database);
+        await Promise.all([
+          db.collection<Account>("accounts").createIndex({ username: 1 }, { unique: true }),
+          db.collection<Account>("accounts").createIndex({ "pending.expiresAt": 1 }, { expireAfterSeconds: 0 }),
+          db.collection<Session>("sessions").createIndex({ tokenHash: 1 }, { unique: true }),
+          db.collection<Session>("sessions").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+        ]);
+        return { client, db };
+      } catch (error) { await client.close().catch(() => undefined); throw error; }
+    })().catch((error) => { this.connection = null; throw error; });
+    try { return (await this.connection).db; }
+    catch { throw new ServiceUnavailableException("Account database is unavailable"); }
+  }
+
+  async onApplicationShutdown() { const connection = this.connection; this.connection = null;
+    if (connection) await connection.then(({ client }) => client.close()).catch(() => undefined); }
+
+  async register(input: { username: unknown; displayName: unknown; password: unknown }): Promise<{ challengeId: string }> {
+    config();
+    const selectedUsername = username(input.username), selectedName = displayName(input.displayName);
+    const selectedPassword = password(input.password);
+    const account: Account = { _id: randomUUID(), username: selectedUsername, displayName: selectedName,
+      passwordHash: await hashPassword(selectedPassword), verified: false, active: true, createdAt: new Date(),
+      pending: { challengeId: randomUUID(), purpose: "register", expiresAt: new Date(Date.now() + challengeLifetimeMs), attempts: 0 } };
+    try { await (await this.db()).collection<Account>("accounts").insertOne(account); }
+    catch (error) { if (typeof error === "object" && error !== null && "code" in error && error.code === 11000) {
+      throw new ConflictException("Username is unavailable"); }
       if (error instanceof ServiceUnavailableException) throw error;
-      // Do not leak SDK messages, claims, keys, token values or refresh/handshake hints.
-      throw new UnauthorizedException("Authentication is required");
+      throw new ServiceUnavailableException("Account database is unavailable"); }
+    return { challengeId: account.pending!.challengeId };
+  }
+
+  async login(input: { username: unknown; password: unknown }): Promise<{ challengeId: string }> {
+    const selectedUsername = username(input.username), selectedPassword = password(input.password);
+    const db = await this.db();
+    let account: Account | null;
+    try { account = await db.collection<Account>("accounts").findOne({ username: selectedUsername, verified: true, active: true }); }
+    catch { throw new ServiceUnavailableException("Account database is unavailable"); }
+    const valid = account ? await matchesPassword(selectedPassword, account.passwordHash) :
+      await matchesPassword(selectedPassword, "scrypt-v1:00000000000000000000000000000000:" + "0".repeat(128));
+    if (!account || !valid) throw new UnauthorizedException("Login details are invalid");
+    const pending: Pending = { challengeId: randomUUID(), purpose: "login",
+      expiresAt: new Date(Date.now() + challengeLifetimeMs), attempts: 0 };
+    try { const result = await db.collection<Account>("accounts").updateOne({ _id: account._id, active: true }, { $set: { pending } });
+      if (!result.matchedCount) throw new UnauthorizedException("Login details are invalid"); }
+    catch (error) { if (error instanceof UnauthorizedException) throw error;
+      throw new ServiceUnavailableException("Account database is unavailable"); }
+    return { challengeId: pending.challengeId };
+  }
+
+  async verifyOtp(input: { challengeId: unknown; code: unknown }): Promise<{ accessToken: string; account: AuthAccount }> {
+    const selectedId = challengeId(input.challengeId);
+    if (typeof input.code !== "string" || !/^\d{6}$/.test(input.code)) throw new BadRequestException("OTP must have six digits");
+    const db = await this.db(); const accounts = db.collection<Account>("accounts");
+    if (input.code !== testOtp) {
+      try { await accounts.updateOne({ "pending.challengeId": selectedId, "pending.expiresAt": { $gt: new Date() },
+        "pending.attempts": { $lt: 5 } }, { $inc: { "pending.attempts": 1 } }); }
+      catch { throw new ServiceUnavailableException("Account database is unavailable"); }
+      throw new UnauthorizedException("OTP is invalid or expired");
     }
+    let account: Account | null;
+    try { account = await accounts.findOneAndUpdate({ "pending.challengeId": selectedId,
+      "pending.expiresAt": { $gt: new Date() }, "pending.attempts": { $lt: 5 }, active: true },
+    { $unset: { pending: "" }, $set: { verified: true } }, { returnDocument: "after" }); }
+    catch { throw new ServiceUnavailableException("Account database is unavailable"); }
+    if (!account) throw new UnauthorizedException("OTP is invalid or expired");
+    const accessToken = randomBytes(32).toString("base64url");
+    const session: Session = { _id: randomUUID(), accountId: account._id,
+      tokenHash: digest(accessToken), createdAt: new Date(), expiresAt: new Date(Date.now() + sessionLifetimeMs) };
+    try { await db.collection<Session>("sessions").insertOne(session); }
+    catch { throw new ServiceUnavailableException("Account database is unavailable"); }
+    return { accessToken, account: { accountId: account._id, username: account.username, displayName: account.displayName } };
+  }
+
+  private async session(authorization: unknown): Promise<{ account: Account; session: Session }> {
+    config();
+    const token = bearer(authorization);
+    const db = await this.db();
+    let session: Session | null, account: Account | null;
+    try {
+      session = await db.collection<Session>("sessions").findOne({ tokenHash: digest(token),
+        expiresAt: { $gt: new Date() }, revokedAt: { $exists: false } });
+      account = session ? await db.collection<Account>("accounts").findOne({ _id: session.accountId, verified: true, active: true }) : null;
+    } catch { throw new ServiceUnavailableException("Account database is unavailable"); }
+    if (!session || !account) throw new UnauthorizedException("Authentication is required");
+    return { account, session };
+  }
+
+  async current(authorization: unknown): Promise<AuthAccount> {
+    const { account } = await this.session(authorization);
+    return { accountId: account._id, username: account.username, displayName: account.displayName };
+  }
+  async logout(authorization: unknown): Promise<void> {
+    const { session } = await this.session(authorization);
+    try { await (await this.db()).collection<Session>("sessions").updateOne({ _id: session._id }, { $set: { revokedAt: new Date() } }); }
+    catch { throw new ServiceUnavailableException("Account database is unavailable"); }
+  }
+  async verifyBearer(authorization: unknown): Promise<VerifiedExternalIdentity> {
+    const { account, session } = await this.session(authorization);
+    return Object.freeze({ provider: "groupify", issuer: "mongodb-local", subject: account._id, sessionId: session._id });
   }
 }

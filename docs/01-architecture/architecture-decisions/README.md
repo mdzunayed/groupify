@@ -48,6 +48,7 @@ Records labeled **Proposed** are recommendations for evaluation, not selections 
 | [ADR-042](ADR-042-development-chat-receipt-api.md) | In review | Scoped development acknowledgement and sender aggregate HTTP routes |
 | [ADR-043](ADR-043-rider-chat-receipt-flow.md) | In review | Foreground client delivery acknowledgement and explicit read action |
 | [ADR-044](ADR-044-encrypted-chat-queue-core.md) | In review | SQLCipher Android pending chat records bound to exact retry intent |
+| [ADR-045](ADR-045-mongodb-development-accounts.md) | Owner-directed, in review | MongoDB development accounts, fixed test OTP and retained PostGIS app data |
 | [ADR-045](ADR-045-durable-chat-retry.md) | In review | Persist-before-send Android chat draft and exact retry after restart |
 | [ADR-046](ADR-046-multiple-pending-chat-drafts.md) | In review | Bounded multiple Android drafts behind the oldest uncertain send |
 | [ADR-047](ADR-047-foreground-chat-replay.md) | In review | Bounded automatic oldest-first retry while chat is open and foregrounded |

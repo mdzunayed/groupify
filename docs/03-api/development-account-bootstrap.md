@@ -4,11 +4,11 @@
 the tested [provisioning transaction](../02-database/account-authorization-foundation.md).
 It creates/resolves only the verified caller's account. It is not a complete
 registration/profile flow, live OTP/session proof, recovery action, production
-identity choice or phase acceptance. The app client is not integrated yet.
+identity choice or phase acceptance. The app profile and ride screens call this endpoint before their first product action.
 
 The existing verifier must be enabled and correctly configured in development/test.
 Disabled, unconfigured or production use fails closed with 503. Configured calls
-validate bearer/current provider session before SQL. Cookies, caller identity
+validate the current MongoDB account session before SQL. Cookies, caller identity
 fields and phone matching are not used. See [settings and compatibility gaps](../authentication-backend.md).
 
 Send one Authorization bearer header and either no body or an empty JSON object.
@@ -43,6 +43,4 @@ broader responses/operations, not this actual contract.
 Local HTTP tests stub provisioning for routing/body/status/header checks and use
 the actual verifier for disabled/production rejection. Database tests stub only
 upstream identity and exercise actual HTTP, provisioning, SQL, repeated/concurrent
-requests, inactive refusal and input no-write behavior. No real Clerk request/key,
-native session or physical device is used. Production limits/hardening and the
-rest of P5 remain open.
+requests, inactive refusal and input no-write behavior. The separate MongoDB integration test exercises a real local account session. These checks do not establish delivered OTP, native-device behavior or production hardening. The rest of P5 remains open.

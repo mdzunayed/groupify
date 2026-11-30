@@ -68,7 +68,7 @@ function payload(input: Partial<ProfileInput>) {
   return JSON.stringify(body);
 }
 
-/** Default Clerk token only; never choose a JWT template or store/log credentials. */
+/** Current account session token only; never choose a JWT template or store/log credentials. */
 export function createProfileApi(options: Options) {
   const base = baseUrl(options.baseUrl);
   const fetcher: ProfileTransport = options.fetcher ?? globalThis.fetch;

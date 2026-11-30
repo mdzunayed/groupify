@@ -1,4 +1,4 @@
-import { useUser } from "@clerk/expo";
+import { useAccountAuth } from "../lib/account-auth";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -12,7 +12,7 @@ import { colors, spacing, typography } from "../theme/tokens";
 
 export default function Home() {
   const insets = useSafeAreaInsets();
-  const { user } = useUser();
+  const { displayName } = useAccountAuth();
   const router = useRouter();
 
   return (
@@ -22,7 +22,7 @@ export default function Home() {
     ]}>
       <StatusBar style="dark" />
       <View style={styles.header}>
-        <Text accessibilityRole="header" style={styles.title}>Welcome, {user?.firstName || "Rider"}</Text>
+        <Text accessibilityRole="header" style={styles.title}>Welcome, {displayName || "Rider"}</Text>
         <BrandMark size={40} />
       </View>
       <Text style={styles.subtitle}>Your ride, connected.</Text>

@@ -2,7 +2,7 @@ import { userEvent } from '@testing-library/react-native';
 import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import { fetch as expoFetch } from 'expo/fetch';
 
-import { getToken, resetIdentity, setIdentity } from './clerk';
+import { getToken, resetIdentity, setIdentity } from './auth';
 
 const fetcher = jest.mocked(expoFetch);
 const id = '00000000-0000-4000-8000-000000000001';

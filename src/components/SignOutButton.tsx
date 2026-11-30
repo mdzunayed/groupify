@@ -1,4 +1,4 @@
-import { useClerk } from "@clerk/expo";
+import { useAccountAuth } from "../lib/account-auth";
 import { useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
@@ -6,10 +6,9 @@ import { Button } from "./Button";
 
 import { colors, spacing, typography } from "../theme/tokens";
 
-import { getAuthError } from "../lib/phone-auth";
 
 export function SignOutButton() {
-  const { signOut } = useClerk();
+  const { signOut } = useAccountAuth();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const inFlight = useRef(false);
@@ -21,9 +20,8 @@ export function SignOutButton() {
     setError("");
     try {
       await signOut();
-      // The protected stack redirects only after Clerk clears the session.
-    } catch (cause) {
-      setError(getAuthError(cause));
+    } catch {
+      setError("Could not sign out. Please try again.");
     } finally {
       inFlight.current = false;
       setBusy(false);

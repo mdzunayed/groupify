@@ -1,5 +1,7 @@
 # ADR-018: Development external-identity verification boundary
 
+**Historical development decision:** The owner replaced this Clerk implementation direction with MongoDB accounts and fixed test OTP on 2026-11-30; see [ADR-045](ADR-045-mongodb-development-accounts.md).
+
 **Status: implementation direction for review, not phase acceptance or production identity approval.** Clerk remains approved only for development. This bounded adapter introduces no product endpoint, account schema or authorization grant.
 
 **2026-11-14 extension:** [ADR-020](ADR-020-development-session-status.md) adds a

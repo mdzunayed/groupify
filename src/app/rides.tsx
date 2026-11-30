@@ -1,4 +1,4 @@
-import { useAuth } from "@clerk/expo";
+import { useAccountAuth } from "../lib/account-auth";
 import Constants from "expo-constants";
 import { fetch as expoFetch } from "expo/fetch";
 import { randomUUID } from "expo-crypto";
@@ -48,7 +48,7 @@ function rideLabel(ride: Ride) {
 }
 
 export default function Rides() {
-  const { isLoaded, isSignedIn, userId, sessionId, getToken } = useAuth();
+  const { isLoaded, isSignedIn, userId, sessionId, getToken } = useAccountAuth();
   const router = useRouter();
   if (!isLoaded || !isSignedIn || !userId || !sessionId) {
     return <StateScreen title="Rides unavailable" message="Return home and check your sign-in status.">

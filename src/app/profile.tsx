@@ -1,4 +1,4 @@
-import { useAuth } from "@clerk/expo";
+import { useAccountAuth } from "../lib/account-auth";
 import { fetch as expoFetch } from "expo/fetch";
 import { useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
@@ -14,7 +14,7 @@ import { createProfileApi, ProfileApiError, type ProfileRecord, type RiderType }
 import { colors, radius, spacing, typography } from "../theme/tokens";
 
 export default function Profile() {
-  const { isLoaded, isSignedIn, userId, sessionId, getToken } = useAuth();
+  const { isLoaded, isSignedIn, userId, sessionId, getToken } = useAccountAuth();
   const router = useRouter();
   if (!isLoaded || !isSignedIn || !userId || !sessionId) {
     return <StateScreen title="Rider details unavailable" message="Return home and check your sign-in status.">

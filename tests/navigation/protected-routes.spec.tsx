@@ -1,7 +1,7 @@
 import { userEvent } from "@testing-library/react-native";
 import { act, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 
-import { resetIdentity, setIdentity, signOut } from './clerk';
+import { resetIdentity, retrySession, setIdentity, signOut } from './auth';
 
 beforeEach(() => { resetIdentity(); });
 const user = userEvent.setup();
@@ -10,7 +10,7 @@ it('redirects a signed-out home deep link to the public route', async () => {
   await renderRouter('./src/app', { initialUrl: '/home' });
   expect(screen).toHavePathname('/');
   expect(screen.queryByRole('button', { name: 'Rides' })).toBeNull();
-  expect(screen.getByRole('button', { name: 'Continue to welcome' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Create account' })).toBeVisible();
 });
 
 it.each(['/', '/home'])('opens home for an existing signed-in session from %s', async (initialUrl) => {
@@ -44,17 +44,14 @@ it('keeps home hidden while the session is loading', async () => {
   await waitFor(() => { expect(screen).toHavePathname('/home'); });
 });
 
-it.each([
-  { status: 'pending' },
-  { status: 'active', currentTask: { key: 'test-task' } },
-])('blocks home when account setup is required: %j', async (session) => {
-  resetIdentity({ isSignedIn: true, session });
+it('keeps protected routes closed while session status is unavailable and offers retry', async () => {
+  resetIdentity({ sessionUnavailable: true });
   await renderRouter('./src/app', { initialUrl: '/home' });
-  expect(screen.getByText('One more step is needed')).toBeVisible();
+  expect(screen.getByText('Unable to check your session')).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Rides' })).toBeNull();
-  await user.press(screen.getByRole('button', { name: 'Sign out' }));
-  await waitFor(() => { expect(screen).toHavePathname('/'); });
-  expect(signOut).toHaveBeenCalledTimes(1);
+  await user.press(screen.getByRole('button', { name: 'Retry session check' }));
+  expect(retrySession).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(screen).toHavePathname('/'));
 });
 
 it('retains home on failed sign-out and redirects only after a successful retry', async () => {
@@ -68,7 +65,7 @@ it('retains home on failed sign-out and redirects only after a successful retry'
   expect(signOut).toHaveBeenCalledTimes(1);
   expect(screen).toHavePathname('/home');
   await act(async () => { rejectSignOut(new Error('synthetic_sensitive_marker')); });
-  expect(screen.getByRole('alert')).toHaveTextContent('We couldn’t complete that request. Please try again.');
+  expect(screen.getByRole('alert')).toHaveTextContent('Could not sign out. Please try again.');
   expect(screen.queryByText(/synthetic_sensitive_marker/)).toBeNull();
   expect(screen).toHavePathname('/home');
   await user.press(screen.getByRole('button', { name: 'Sign out' }));

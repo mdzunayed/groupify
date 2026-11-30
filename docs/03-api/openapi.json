@@ -2,14 +2,18 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Groupify development HTTP API",
-    "version": "0.14.0",
-    "description": "Implemented health, protected development account/bootstrap, self-profile text, own-community discovery, community creation, scoped ride workflows and lifecycle event reconciliation. Development identity is disabled by default and unavailable in production. Current community members may view and explicitly join/leave active rides; Leaders and Co-leaders manage creation, routes and lifecycle. Map/routing, full location tracking, chat delivery/PTT/SOS, production identity and native-device evidence remain unfinished; no phase acceptance is implied. A separate development location-consent endpoint records explicit rider intent; it does not request device permission or collect GPS data. A guarded development location-sample upload records one opted-in active participant sample at a time; it does not activate device GPS or expose a live map. A ride-scoped development last-known read returns only recent points from currently consented, active participants to another current active participant; no background collection or tile provider is implied. An active-ride text endpoint returns committed, idempotent server receipts and ordered pages; it does not establish delivery or read status. A separate Leader-only announcement command stores a distinguished ride text record; its receipt is server acceptance only. An opt-in development receipt API records explicit recipient delivery/read acknowledgements and provides sender-only aggregate counts; loading messages alone does not acknowledge them."
+    "version": "0.15.0",
+    "description": "Development API: MongoDB account authentication and PostgreSQL/PostGIS ride and location workflows. Fixed test OTP 222222 and local account authentication are enabled only with explicit development/test configuration."
   },
   "security": [],
   "tags": [
     {
       "name": "Health",
       "description": "Public liveness and dependency-readiness probes. No product data."
+    },
+    {
+      "name": "Auth",
+      "description": "MongoDB account authentication for development and test."
     },
     {
       "name": "Accounts",
@@ -58,7 +62,7 @@
           "Health"
         ],
         "summary": "Check dependency and migration readiness",
-        "description": "Requires PostgreSQL with PostGIS and Redis to respond, and every local migration name to be recorded as applied. Does not verify migration contents or product behavior.",
+        "description": "Requires migrated PostgreSQL with PostGIS and Redis. Also checks MongoDB when development/test account authentication is enabled.",
         "responses": {
           "200": {
             "$ref": "#/components/responses/Healthy"
@@ -1745,6 +1749,212 @@
           }
         }
       }
+    },
+    "/v1/auth/register": {
+      "post": {
+        "operationId": "registerLocalAccount",
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Register local account",
+        "description": "Explicitly enabled in development/test only. The OTP is fixed at 222222 and is not delivered.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthChallenge"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "username",
+                  "displayName",
+                  "password"
+                ],
+                "properties": {
+                  "username": {
+                    "type": "string"
+                  },
+                  "displayName": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/login": {
+      "post": {
+        "operationId": "loginLocalAccount",
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Login local account",
+        "description": "Explicitly enabled in development/test only. The OTP is fixed at 222222 and is not delivered.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthChallenge"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "username",
+                  "password"
+                ],
+                "properties": {
+                  "username": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/verify": {
+      "post": {
+        "operationId": "verifyLocalAccount",
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Verify local account",
+        "description": "Explicitly enabled in development/test only. The OTP is fixed at 222222 and is not delivered.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthSession"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "challengeId",
+                  "code"
+                ],
+                "properties": {
+                  "challengeId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "code": {
+                    "type": "string",
+                    "pattern": "^[0-9]{6}$"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/session": {
+      "get": {
+        "operationId": "sessionLocalAccount",
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Session local account",
+        "description": "Explicitly enabled in development/test only. The OTP is fixed at 222222 and is not delivered.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthAccount"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/auth/logout": {
+      "post": {
+        "operationId": "logoutLocalAccount",
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Logout local account",
+        "description": "Explicitly enabled in development/test only. The OTP is fixed at 222222 and is not delivered.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2891,6 +3101,57 @@
             "minimum": 0
           }
         }
+      },
+      "AuthAccount": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "accountId",
+          "username",
+          "displayName"
+        ],
+        "properties": {
+          "accountId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "username": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          }
+        }
+      },
+      "AuthChallenge": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "challengeId"
+        ],
+        "properties": {
+          "challengeId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "AuthSession": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "accessToken",
+          "account"
+        ],
+        "properties": {
+          "accessToken": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          },
+          "account": {
+            "$ref": "#/components/schemas/AuthAccount"
+          }
+        }
       }
     },
     "headers": {
@@ -3516,8 +3777,8 @@
       "DevelopmentBearer": {
         "type": "http",
         "scheme": "bearer",
-        "bearerFormat": "JWT",
-        "description": "Opt-in non-production Clerk development session verification plus current provider status. Requires documented trusted configuration; never cookie/URL credentials."
+        "bearerFormat": "Opaque",
+        "description": "Random opaque MongoDB session token; development/test only."
       }
     }
   }

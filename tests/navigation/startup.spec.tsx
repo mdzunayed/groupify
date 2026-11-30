@@ -1,7 +1,7 @@
 import { useFonts } from 'expo-font';
 import { renderRouter, screen } from 'expo-router/testing-library';
 
-import { providerRendered, resetIdentity } from './clerk';
+import { providerRendered, resetIdentity } from './auth';
 
 beforeEach(() => { resetIdentity(); jest.mocked(useFonts).mockReturnValue([true, null]); });
 

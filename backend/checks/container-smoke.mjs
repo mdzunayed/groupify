@@ -53,7 +53,8 @@ try {
     networkArguments.push("--network", network, "--env", "DATABASE_URL", "--env", "REDIS_URL");
   }
   await new Promise((resolve, reject) => {
-    const build = spawn("docker", ["build", "--tag", image, "."], { cwd: directory, stdio: "inherit" });
+    const buildCa = process.env.GROUPIFY_CONTAINER_BUILD_CA;
+    const build = spawn("docker", ["build", ...(buildCa ? ["--secret", `id=proxy_ca,src=${buildCa}`] : []), "--tag", image, "."], { cwd: directory, stdio: "inherit" });
     build.on("error", reject);
     build.on("exit", (code) => code === 0 ? resolve() : reject(new Error("Backend image build failed")));
   });
@@ -90,7 +91,12 @@ try {
   await assertDocumentedResponse(ready, "/health/ready");
   const community = "11111111-1111-4111-8111-111111111111";
   const ride = "22222222-2222-4222-8222-222222222222";
-  for (const [path, method, body, documentedPath = path] of [["/v1/accounts/bootstrap", "POST", {}], ["/v1/me/communities", "GET", undefined], ["/v1/me/profile", "GET", undefined],
+  for (const [path, method, body, documentedPath = path] of [["/v1/accounts/bootstrap", "POST", {}],
+    ["/v1/auth/register", "POST", { username: "containerrider", displayName: "Test Rider", password: "local-test-password" }],
+    ["/v1/auth/login", "POST", { username: "containerrider", password: "local-test-password" }],
+    ["/v1/auth/verify", "POST", { challengeId: "11111111-1111-4111-8111-111111111111", code: "222222" }],
+    ["/v1/auth/session", "GET", undefined], ["/v1/auth/logout", "POST", undefined],
+    ["/v1/me/communities", "GET", undefined], ["/v1/me/profile", "GET", undefined],
     ["/v1/communities", "POST", { name: "container-fixture-private-marker" }],
     [`/v1/communities/${community}/rides`, "POST", { mode: "immediate" }, "/v1/communities/{communityId}/rides"],
     ...["start", "end", "join", "leave"].map((action) => [`/v1/communities/${community}/rides/${ride}/${action}`, "POST", {}, `/v1/communities/{communityId}/rides/{rideId}/${action}`]),

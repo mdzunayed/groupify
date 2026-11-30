@@ -1,8 +1,5 @@
-// A noncredential marker: Clerk is entirely mocked in this suite.
-process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY = 'fixture_only_not_a_real_key';
-
-jest.mock('@clerk/expo', () => require('./clerk'));
-jest.mock('@clerk/expo/token-cache', () => ({ tokenCache: {} }));
+// Account auth is mocked in navigation tests.
+jest.mock('../../src/lib/account-auth', () => require('./auth'));
 jest.mock('expo/fetch', () => ({ fetch: jest.fn() }));
 jest.mock('expo-font', () => ({
   ...jest.requireActual('expo-font'),

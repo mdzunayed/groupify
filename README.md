@@ -1,6 +1,6 @@
 # Welcome to your Expo app 👋
 
-Groupify's existing custom phone/OTP flow uses Clerk. Its use in the current code does not establish the final OTP/SMS provider; that decision remains open. See [Authentication setup](docs/authentication.md) for the current development setup.
+Groupify uses a MongoDB-backed local account login with a fixed test OTP in development. See [authentication setup](docs/authentication.md).
 
 This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
 
@@ -29,8 +29,7 @@ In the output, you'll find options to open the app in a
 
 You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
 
-The current app requires `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` at runtime. Copy the blank [.env.example](.env.example) to `.env` and supply a development publishable key from the configured provider. Variables prefixed `EXPO_PUBLIC_` are included in the client bundle; do not put secrets in them. The example contains no key.
-
+The app uses a MongoDB-backed development account login with username, password, and test OTP `222222`. Configure `EXPO_PUBLIC_GROUPIFY_API_URL` as a trusted HTTPS backend origin and the server-side MongoDB settings. See [authentication setup](docs/authentication.md). The fixed OTP is enabled only in development/test.
 The optional development rider-details screen also needs a trusted HTTPS `EXPO_PUBLIC_GROUPIFY_API_URL` and a separately configured development backend. Opening that screen makes no request until the rider chooses **Open rider details**. See [the profile client guide](docs/05-development/profile-client.md) for setup, partial text-profile behavior and validation limits.
 
 The signed-in Rides screen supports the development community and ride workflows described in [the ride contract](docs/03-api/development-rides.md). The [Phase 8 map preview](docs/05-development/map-route-foundation.md) displays saved waypoints on an Android development build. It uses a bundled coordinate background by default. A licensed public HTTPS map style can be configured through `EXPO_PUBLIC_GROUPIFY_MAP_STYLE_URL` after provider review; no provider key or tile source is bundled.
@@ -41,7 +40,7 @@ The signed-in Rides screen supports the development community and ride workflows
 npm run check
 ```
 
-This runs lint, TypeScript checking, and the existing automated tests. The authentication tests use mocks and do not send SMS or prove that a remote service is configured. See the [development foundation](docs/05-development/foundation.md) for environment, build, and secrets boundaries.
+This runs lint, TypeScript checking, and the existing automated tests. The navigation tests mock authentication; the backend integration suite exercises a disposable MongoDB instance and PostgreSQL account mapping. See the [development foundation](docs/05-development/foundation.md) for environment, build, and secrets boundaries.
 
 For an Android JavaScript and asset bundle, run `npm run bundle:android`. This does not produce an installable APK or validate native device behavior.
 

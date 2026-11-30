@@ -1,5 +1,7 @@
 # ADR-020: Current development provider-session status
 
+**Historical development decision:** The owner replaced this Clerk implementation direction with MongoDB accounts and fixed test OTP on 2026-11-30; see [ADR-045](ADR-045-mongodb-development-accounts.md).
+
 **Status: implementation direction in review; no phase acceptance or production
 provider decision.** Extends ADR-018's local JWT verification using the already
 approved development Clerk provider. No product endpoint, account permission,

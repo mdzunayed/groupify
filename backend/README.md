@@ -32,9 +32,7 @@ authenticates before upgrade and each supported account-check message on the
 existing HTTP server. It is disabled by default and in production, and adds no
 product broadcast, room, chat/PTT/SOS/location or automatic account creation.
 
-Development verification checks local token validity and then current Clerk session
-status through a bounded, read-only provider request. It fails closed on revocation
-or provider unavailability; no product access follows. See [configuration and evidence](../docs/authentication-backend.md).
+Development authentication uses MongoDB account documents, password hashes, fixed test OTP challenges and revocable sessions. It is disabled in production. See [configuration and evidence](../docs/authentication-backend.md).
 
 ## Local development
 
@@ -42,15 +40,17 @@ Use the Node version in the repository's `.nvmrc` and Docker Compose. From `back
 
 1. Run `npm ci`.
 2. Supply a local `POSTGRES_PASSWORD` securely in your shell or environment settings, then run `docker compose up -d --wait`. Keep the same password while reusing the database volume; changing the variable does not rotate an existing database password.
-3. Set `DATABASE_URL` to the local `groupify` database using the `groupify` user and the URL-encoded password. Set `REDIS_URL` to `redis://127.0.0.1:6379`. The optional `POSTGRES_PORT` and `REDIS_PORT` variables change the published local ports.
+3. Set `DATABASE_URL` to the local `groupify` database using the `groupify` user and the URL-encoded password. Set `REDIS_URL` to `redis://127.0.0.1:6379`. Set `MONGODB_URI` and `MONGODB_DATABASE`, `GROUPIFY_DEV_AUTH_ENABLED=true`, and `NODE_ENV=development` for local account login. The optional `POSTGRES_PORT`, `REDIS_PORT`, and `MONGO_PORT` variables change the published local ports.
 4. Run `npm run migrate:up`, `npm run build`, and `npm start`. The server binds to `127.0.0.1:3000` by default; `HOST` and `PORT` can override this.
+
+In a managed environment whose HTTPS proxy uses a private CA, set `GROUPIFY_CONTAINER_BUILD_CA` to the CA certificate path for `npm run test:container` or `npm run test:integration:docker`. The Docker build mounts it as a BuildKit secret for dependency installation; TLS verification stays enabled and the certificate is not copied into the image.
 
 The checked-in Compose configuration is for local development. Its ports bind to loopback, and its Redis instance has no authentication. Production hosting, access controls, TLS and secret handling must be configured separately; they are not selected or proven by this setup.
 
 ## Health and testing
 
 - `GET /health/live` returns `200` when the process serves requests.
-- `GET /health/ready` returns `200` only when PostgreSQL with PostGIS and Redis respond and every local migration is recorded as applied. Missing, invalid, unreachable, or unmigrated dependencies return `503` without connection details. The database role needs read access to `public.pgmigrations`, and deployments must include the `migrations/` directory. This check compares migration names; it does not verify migration contents or product behavior.
+- `GET /health/ready` returns `200` only when PostgreSQL with PostGIS and Redis respond, plus MongoDB when local authentication is enabled and every local migration is recorded as applied. Missing, invalid, unreachable, or unmigrated dependencies return `503` without connection details. The database role needs read access to `public.pgmigrations`, and deployments must include the `migrations/` directory. This check compares migration names; it does not verify migration contents or product behavior.
 - `npm test` builds the backend and runs health and HTTP-error checks, including malformed/oversized JSON, safe error/log contents and server-generated correlation IDs.
 - `npm run test:integration:docker` creates isolated temporary Compose services with a generated password, checks migration repeatability and full empty-chain rollback/reapply, and verifies readiness against healthy, unmigrated, and failing dependencies. It removes only the containers and volume created for that test. The runner marks its own fresh database with the test-only `GROUPIFY_TEST_DISPOSABLE_DATABASE=true`; direct `test:integration` callers must explicitly assure an empty disposable target with that marker before the full-chain case can run. Never use it to authorize a production/shared-data rollback. See [the migration-cycle proof](../docs/06-testing/migration-cycle.md).
 
@@ -58,7 +58,7 @@ The checked-in Compose configuration is for local development. Its ports bind to
 
 `node-pg-migrate` tracks ordered, transactional migrations in PostgreSQL. The baseline verifies that PostGIS is already installed; it creates no product tables and does not own or remove the extension. Its down migration removes only the baseline's migration record. Future schema changes require reviewed migrations, a rollback or forward-recovery plan, and appropriate backup/restore evidence before use on shared data. Never treat a local migration test as evidence of a production rollback.
 
-The health endpoints expose no product data. Future API and WebSocket operations must validate identity and enforce account state, membership, role, active-ride status, and consent on the server; an unimplemented policy must not become an implicit grant. Production Clerk/SMS selection, detailed role assignment, schema and API contracts remain open.
+The health endpoints expose no product data. Future API and WebSocket operations must validate identity and enforce account state, membership, role, active-ride status, and consent on the server; an unimplemented policy must not become an implicit grant. Production OTP delivery, detailed role assignment, schema and API contracts remain open.
 
 `node-pg-migrate` currently declares a vulnerable `glob` dependency range. The lockfile overrides it to `glob` 14.0.4; the migration integration checks exercise the selected combination. Reassess this override and upstream compatibility when dependencies are updated. The backend production-dependency audit reported no vulnerabilities on 2026-11-11; that is a point-in-time result, not a security review.
 
@@ -88,11 +88,7 @@ responses against the same document when its required services are available.
 
 ## Development identity boundary
 
-`IdentityModule` exports a disabled-by-default Clerk development verifier with
-pinned public-key checks and explicit issuer/audience/authorized-party policy.
-It adds no public endpoint or product-access grant. The installed SDK also
-requires a server-only development secret. See [configuration and limits](../docs/authentication-backend.md)
-and `npm run test:identity`. Health endpoints do not require identity configuration.
+`IdentityModule` exports MongoDB account registration, password login, fixed test OTP verification and revocable opaque sessions. The endpoints are disabled by default and unavailable in production. See [configuration and limits](../docs/authentication-backend.md) and `npm run test:identity`.
 
 ## Module composition
 

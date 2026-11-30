@@ -8,8 +8,7 @@ includes pictures; the UI does not claim completion or gate unrelated features.
 ## Configuration and entry
 
 Use the pinned Node version and locked install. Copy the blank `.env.example`
-and configure the development Clerk publishable key plus
-`EXPO_PUBLIC_GROUPIFY_API_URL` with the trusted development API HTTPS base URL.
+and configure `EXPO_PUBLIC_GROUPIFY_API_URL` with the trusted development API HTTPS base URL.
 No credentials, query or fragment are accepted in that URL; an optional path
 prefix is retained. Public environment values are bundled, so never put a secret
 in either setting. Restart Expo after changes. HTTP/TLS validation is not weakened
@@ -18,10 +17,8 @@ for a local server. An appropriate HTTPS development endpoint is required.
 The backend needs its separate server-only development identity configuration,
 PostGIS/Redis and applied migrations; see [backend setup](../../backend/README.md)
 and [the actual text API](../03-api/self-profile-text.md). It rejects disabled,
-unconfigured or production identity verification. Native default-token
-issuer/audience/authorized-party compatibility remains unproven: use Clerk's
-default `getToken()` without selecting a JWT template or weakening verification.
-The backend does not currently configure browser CORS; this Android-first task
+unconfigured or production identity verification. The client uses its current MongoDB account bearer session. Native device evidence remains pending.
+The backend allows explicitly configured development browser origins; this Android-first task
 does not silently add an origin policy or claim a working live web flow.
 
 Home opens the protected `/profile` route. Only **Open rider details** requests
@@ -76,4 +73,4 @@ used [SDK 58](https://docs.expo.dev/versions/v58.0.0/),
 [environment variables](https://docs.expo.dev/guides/environment-variables.md),
 [Router tests](https://docs.expo.dev/router/reference/testing.md), RN 0.88
 TextInput/ScrollView/accessibility docs and
-[Clerk useAuth](https://clerk.com/docs/expo/reference/hooks/use-auth.md).
+[account authentication](../authentication.md).
