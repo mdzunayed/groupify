@@ -159,6 +159,41 @@ test('active participants can read unresolved SOS status without location or del
   await read(member, '', 409);
 });
 
+test('completed SOS history is paged only to current members who joined that ride', async () => {
+  const ledger = app.get(RideEmergencyLedgerService), completed = await ride(false);
+  await app.get(RideLifecycleService).start(leader, community, completed);
+  await app.get(RideParticipationService).join(leader, community, completed);
+  await app.get(RideParticipationService).join(member, community, completed);
+  const created = [];
+  for (let index = 0; index < 51; index++) created.push(await ledger.activate(member, community, completed, randomUUID()));
+  await ledger.resolve(leader, community, completed, created[0].id);
+  await app.get(RideLifecycleService).end(leader, community, completed);
+  const scope = '/v1/communities/{communityId}/rides/{rideId}/emergencies/history';
+  const path = `/v1/communities/${community}/rides/${completed}/emergencies/history`;
+  async function read(actor = member, suffix = '', requestPath = path) {
+    const response = await fetch((await app.getUrl()) + requestPath + suffix, { headers: { Authorization: actor } });
+    return { status: response.status, value: await assertDocumentedResponse(response, scope) };
+  }
+  assert.equal((await read('Bearer unknown')).status, 401);
+  assert.equal((await read(coleader)).status, 404);
+  const first = await read();
+  assert.equal(first.status, 200);
+  assert.equal(first.value.rideId, completed);
+  assert.equal(first.value.emergencies.length, 50);
+  assert.equal(first.value.nextCursor, first.value.emergencies[49].id);
+  assert.deepEqual(first.value.emergencies.map((item) => item.id), created.slice(1).reverse().map((item) => item.id));
+  assert.ok(first.value.emergencies.every((item) => !('location' in item) && !('requestKey' in item)));
+  const second = await read(leader, `?after=${first.value.nextCursor}`);
+  assert.deepEqual(second.value.emergencies, [{ ...created[0], state: 'resolved', resolvedBy: accounts[0],
+    resolvedAt: second.value.emergencies[0].resolvedAt }]);
+  assert.equal(second.value.nextCursor, null);
+  assert.deepEqual((await read(member, `?after=${randomUUID()}`)).value.emergencies, []);
+  assert.equal((await read(member, '?after=invalid')).status, 400);
+  assert.equal((await read(member, '?actor=leader')).status, 400);
+  await admin.query('DELETE FROM community_memberships WHERE community_id = $1 AND account_id = $2', [community, accounts[1]]);
+  assert.equal((await read(member)).status, 403);
+});
+
 test('only intended foreground SOS recipients can acknowledge status and exact retries retain the first receipt', async () => {
   const ledger = app.get(RideEmergencyLedgerService), active = await ride();
   const emergency = await ledger.activate(member, community, active, randomUUID());

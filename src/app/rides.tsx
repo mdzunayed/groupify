@@ -14,6 +14,7 @@ import { Entrance } from "../components/Entrance";
 import { ActiveRideLocations } from "../components/ActiveRideLocations";
 import { ActiveRideEmergencyStatus } from "../components/ActiveRideEmergencyStatus";
 import { ActiveRideSosControl } from "../components/ActiveRideSosControl";
+import { CompletedRideEmergencyHistory } from "../components/CompletedRideEmergencyHistory";
 import { ActiveRideChat } from "../components/ActiveRideChat";
 import { ForegroundRideSharing } from "../components/ForegroundRideSharing";
 import { RideMap } from "../components/RideMap";
@@ -466,6 +467,8 @@ function RideWorkspace({ identityKey, getToken }: { identityKey: string; getToke
             </> : <Button label="End ride" variant="text" disabled={unavailable || commandReload} onPress={() => setEndConfirmation(true)} />}
           </> : null}
         </> : null}
+        {selected.state === "completed" ? <CompletedRideEmergencyHistory key={`sos-history:${community?.id}:${selected.id}`}
+          api={api} communityId={community!.id} rideId={selected.id} /> : null}
         <Button label={dirtyRoute ? "Discard edits and return to rides" : "Back to rides"} variant="text" disabled={unavailable} onPress={() => { if (community) openCommunity(community); }} />
       </> : null}
       {community && eventUpdates.length > 0 ? <View style={styles.group}>

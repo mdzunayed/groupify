@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Groupify development HTTP API",
-    "version": "0.16.0",
+    "version": "0.17.0",
     "description": "Development API: MongoDB account authentication and PostgreSQL/PostGIS ride and location workflows. Fixed test OTP 222222 and local account authentication are enabled only with explicit development/test configuration."
   },
   "security": [],
@@ -1134,6 +1134,80 @@
         "responses": {
           "200": {
             "$ref": "#/components/responses/ActiveEmergencyPage"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/rides/{rideId}/emergencies/history": {
+      "get": {
+        "operationId": "listDevelopmentCompletedRideEmergencyHistory",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "List emergency history for a completed ride the caller joined",
+        "description": "Requires an active account, current community membership, a completed ride in that community and a historical participation row for the caller. Current managers who did not join have no implicit access. Pages records newest first by trigger time and ID, including unresolved records. Returns trigger/resolution actors and times only; no location, request key, recipient or delivery data. An unknown or differently scoped cursor gives an empty page.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Last emergency ID from the previous page. Pages sort by activation time and ID descending. Unknown or differently scoped cursors return an empty page."
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/CompletedEmergencyHistoryPage"
           },
           "400": {
             "$ref": "#/components/responses/HttpError"
@@ -3980,6 +4054,40 @@
             ]
           }
         }
+      },
+      "CompletedEmergencyHistoryPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rideId",
+          "emergencies",
+          "nextCursor"
+        ],
+        "properties": {
+          "rideId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "emergencies": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/ActiveEmergencyRecord"
+                },
+                {
+                  "$ref": "#/components/schemas/ResolvedEmergency"
+                }
+              ]
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          }
+        }
       }
     },
     "headers": {
@@ -4758,6 +4866,33 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/EmergencyActivationReceipt"
+            }
+          }
+        }
+      },
+      "CompletedEmergencyHistoryPage": {
+        "description": "Completed-ride emergency history for a current member who joined that ride; no location or delivery evidence.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/CompletedEmergencyHistoryPage"
             }
           }
         }

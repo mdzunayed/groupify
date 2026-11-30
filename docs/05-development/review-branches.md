@@ -67,9 +67,10 @@ increments; review ancestry before selecting a merge order.
 | 56 | [p5-mongodb-account-ttl-fix](https://github.com/mdzunayed/groupify/tree/task/p5-mongodb-account-ttl-fix): preserve Mongo accounts when OTP challenges expire and allow password-checked registration restart | Root lint/typecheck, 9 Node app checks, 78 Router checks, 74 backend checks, 152 disposable integration cases, 20 migrations and both production image modes; production OTP delivery remains open |
 | 57 | [p12-sos-activation-http](https://github.com/mdzunayed/groupify/tree/task/p12-sos-activation-http): scoped SOS activation receipt with delivery explicitly unconfirmed | 153 disposable integration cases, 20 migrations, both production image modes, 78 Router checks and Android export; rider control, offline retry and push transport remain open |
 | 58 | [p12-sos-foreground-control](https://github.com/mdzunayed/groupify/tree/task/p12-sos-foreground-control): Android SOS confirmation and encrypted persist-before-send foreground retry | Root lint/typecheck, 9 Node app checks, 84 Router checks and Android export; physical device, background push and recipient delivery remain open |
+| 59 | [p12-completed-sos-history](https://github.com/mdzunayed/groupify/tree/task/p12-completed-sos-history): joined-rider, location-free completed SOS history and app view | 154 disposable integration cases, 20 migrations, both production image modes, 85 Router checks and Android export; retention policy and audience decision remain open |
 
-The latest local suite has 9 Node app checks, 84 rendered Router checks, 74
-backend checks and 153 actual MongoDB/PostGIS/Redis integration cases. The
+The latest local suite has 9 Node app checks, 85 rendered Router checks, 74
+backend checks and 154 actual MongoDB/PostGIS/Redis integration cases. The
 production image passed both owned-store and unconfigured smoke checks, and
 Android export passed on the history branch. Native device evidence and delivered OTP are
 still open. Full per-task evidence and limits are in [implementation status](implementation-status.md)

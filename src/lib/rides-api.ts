@@ -13,9 +13,10 @@ export type ActiveRideEmergency = Readonly<{ id: string; rideId: string; trigger
 export type ActiveRideEmergencyPage = Readonly<{ rideId: string; emergencies: readonly ActiveRideEmergency[]; nextCursor: string | null }>;
 export type ResolvedRideEmergency = Readonly<{ id: string; rideId: string; triggeredBy: string; triggeredAt: string;
   state: "resolved"; resolvedBy: string; resolvedAt: string }>;
-export type EmergencyActivationReceipt = Readonly<{ emergency: Readonly<{ id: string; rideId: string; triggeredBy: string;
+export type RideEmergencyRecord = Readonly<{ id: string; rideId: string; triggeredBy: string;
   triggeredAt: string; state: "active" | "resolved"; resolvedBy: string | null; resolvedAt: string | null }>;
-  deliveryStatus: "unconfirmed" }>;
+export type EmergencyActivationReceipt = Readonly<{ emergency: RideEmergencyRecord; deliveryStatus: "unconfirmed" }>;
+export type EmergencyHistoryPage = Readonly<{ rideId: string; emergencies: readonly RideEmergencyRecord[]; nextCursor: string | null }>;
 export type RoutePlan = Readonly<{ id: string; communityId: string; revision: number; destination: RidePoint | null; breakpoints: readonly RidePoint[] }>;
 export type RideIntent = { mode: "immediate" } | { mode: "scheduled"; scheduledFor: string };
 export type RouteInput = { expectedRevision: number; destination: RidePoint | null; breakpoints: readonly RidePoint[] };
@@ -108,6 +109,14 @@ function activeEmergency(value: unknown, rideId: string): ActiveRideEmergency {
   }
   return Object.freeze({ id: value.id, rideId, triggeredBy: value.triggeredBy, triggeredAt: value.triggeredAt,
     state: "active", resolvedBy: null, resolvedAt: null, viewerRelation: value.viewerRelation as ActiveRideEmergency["viewerRelation"], location });
+}
+function emergencyRecord(value: unknown, rideId: string): RideEmergencyRecord {
+  if (!exact(value, "id,resolvedAt,resolvedBy,rideId,state,triggeredAt,triggeredBy") ||
+      !uuid(value.id) || value.rideId !== rideId || !uuid(value.triggeredBy) || !instant(value.triggeredAt) ||
+      !(value.state === "active" && value.resolvedBy === null && value.resolvedAt === null ||
+        value.state === "resolved" && uuid(value.resolvedBy) && instant(value.resolvedAt) &&
+        Date.parse(value.resolvedAt) >= Date.parse(value.triggeredAt))) fail("protocol");
+  return Object.freeze(value as RideEmergencyRecord);
 }
 function route(value: unknown, communityId: string, id: string): RoutePlan {
   if (!exact(value, "breakpoints,communityId,destination,id,revision") || value.id !== id || value.communityId !== communityId ||
@@ -340,15 +349,17 @@ export function createRidesApi(options: Options) {
       signal?: AbortSignal): Promise<EmergencyActivationReceipt> {
       identifier(requestKey);
       const value = await request(path(communityId, id) + "/emergencies", "POST", { requestKey }, undefined, signal);
-      if (!exact(value, "deliveryStatus,emergency") || value.deliveryStatus !== "unconfirmed" ||
-          !exact(value.emergency, "id,resolvedAt,resolvedBy,rideId,state,triggeredAt,triggeredBy") ||
-          !uuid(value.emergency.id) || value.emergency.rideId !== id || !uuid(value.emergency.triggeredBy) ||
-          !instant(value.emergency.triggeredAt) ||
-          !(value.emergency.state === "active" && value.emergency.resolvedBy === null && value.emergency.resolvedAt === null ||
-            value.emergency.state === "resolved" && uuid(value.emergency.resolvedBy) && instant(value.emergency.resolvedAt) &&
-            Date.parse(value.emergency.resolvedAt) >= Date.parse(value.emergency.triggeredAt))) fail("protocol");
-      return Object.freeze({ emergency: Object.freeze(value.emergency as EmergencyActivationReceipt["emergency"]),
-        deliveryStatus: "unconfirmed" });
+      if (!exact(value, "deliveryStatus,emergency") || value.deliveryStatus !== "unconfirmed") fail("protocol");
+      return Object.freeze({ emergency: emergencyRecord(value.emergency, id), deliveryStatus: "unconfirmed" });
+    },
+    async emergencyHistory(communityId: string, id: string, after?: string, signal?: AbortSignal): Promise<EmergencyHistoryPage> {
+      const value = await request(path(communityId, id) + "/emergencies/history" + cursor(after), "GET", undefined, undefined, signal);
+      if (!exact(value, "emergencies,nextCursor,rideId") || value.rideId !== id || !Array.isArray(value.emergencies) ||
+          value.emergencies.length > 50 || !(value.nextCursor === null || uuid(value.nextCursor)) || value.nextCursor === after) fail("protocol");
+      const emergencies = value.emergencies.map((item) => emergencyRecord(item, id));
+      if (new Set(emergencies.map((item) => item.id)).size !== emergencies.length ||
+          (value.nextCursor !== null && (emergencies.length !== 50 || value.nextCursor !== emergencies[49].id))) fail("protocol");
+      return Object.freeze({ rideId: id, emergencies: Object.freeze(emergencies), nextCursor: value.nextCursor });
     },
     async acknowledgeEmergencies(communityId: string, id: string, emergencyIds: readonly string[], signal?: AbortSignal): Promise<void> {
       if (!Array.isArray(emergencyIds) || emergencyIds.length < 1 || emergencyIds.length > 50 ||

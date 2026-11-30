@@ -25,6 +25,14 @@ export class RideEmergencyStatusController {
     return Object.freeze({ emergency, deliveryStatus: "unconfirmed" as const });
   }
 
+  @Get("history")
+  async history(@Param("communityId") communityId: string, @Param("rideId") rideId: string,
+    @Req() request: IncomingMessage, @Res({ passthrough: true }) response: ServerResponse) {
+    const page = await this.emergencies.history(request.headers.authorization, communityId, rideId, pageCursor(request));
+    response.setHeader("Cache-Control", "no-store");
+    return page;
+  }
+
   @Get("active")
   async active(@Param("communityId") communityId: string, @Param("rideId") rideId: string,
     @Req() request: IncomingMessage, @Res({ passthrough: true }) response: ServerResponse) {

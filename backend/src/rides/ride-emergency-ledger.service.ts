@@ -73,6 +73,32 @@ export class RideEmergencyLedgerService {
     });
   }
 
+  history(authorization: unknown, communityId: unknown, rideId: unknown, after?: unknown) {
+    const selectedRide = identifier(rideId);
+    const cursor = after === undefined ? null : identifier(after);
+    return this.communities.withMembership(authorization, communityId, async (client, context) => {
+      const joined = (await client.query(`
+        SELECT 1 FROM rides AS ride
+        JOIN ride_participants AS participant ON participant.ride_id = ride.id
+        WHERE ride.id = $1 AND ride.community_id = $2 AND ride.state = 'completed'
+          AND participant.account_id = $3
+        FOR SHARE OF ride, participant
+      `, [selectedRide, context.communityId, context.accountId])).rows[0];
+      if (!joined) throw new NotFoundException("Emergency history is unavailable");
+      const result = await client.query<EmergencyRow>(`
+        SELECT emergency.* FROM ride_emergencies AS emergency
+        WHERE emergency.ride_id = $1
+          AND ($2::uuid IS NULL OR (emergency.triggered_at, emergency.id) < (
+            SELECT prior.triggered_at, prior.id FROM ride_emergencies AS prior
+            WHERE prior.ride_id = $1 AND prior.id = $2))
+        ORDER BY emergency.triggered_at DESC, emergency.id DESC LIMIT 51
+      `, [selectedRide, cursor]);
+      const emergencies: readonly RideEmergencyRecord[] = Object.freeze(result.rows.slice(0, 50).map(output));
+      return Object.freeze({ rideId: selectedRide, emergencies,
+        nextCursor: result.rows.length > 50 ? emergencies[49].id : null });
+    });
+  }
+
   listActive(authorization: unknown, communityId: unknown, rideId: unknown, after?: unknown) {
     const cursor = after === undefined ? null : identifier(after);
     return this.activeRides.withParticipant(authorization, communityId, rideId, async (client, context) => {

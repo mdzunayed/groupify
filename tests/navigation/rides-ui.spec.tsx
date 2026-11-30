@@ -50,6 +50,9 @@ function model(role: CommunityRole = 'Leader', initialState: Ride['state'] | nul
     if (path === `${base}/${id}/emergencies/active` && method === 'GET') return response(200, { rideId: id,
       emergencies: activeEmergency ? [{ id: requestId, rideId: id, triggeredBy: communityId, triggeredAt: instant,
         state: 'active', resolvedBy: null, resolvedAt: null, location: emergencyLocation, viewerRelation: emergencyRelation }] : [], nextCursor: null });
+    if (path === `${base}/${id}/emergencies/history` && method === 'GET') return response(200, { rideId: id,
+      emergencies: activeEmergency ? [{ id: requestId, rideId: id, triggeredBy: communityId, triggeredAt: instant,
+        state: 'resolved', resolvedBy: communityId, resolvedAt: instant }] : [], nextCursor: null });
     if (path === `${base}/${id}/emergencies/receipts` && method === 'POST') return response(200, { emergencyIds: body.emergencyIds });
     if (path === `${base}/${id}/emergencies/${requestId}/resolve` && method === 'POST') {
       activeEmergency = false;
@@ -154,6 +157,24 @@ it('loads only joined completed ride history on demand and opens its saved detai
   expect(screen.getByText('No destination set · 0 breakpoints')).toBeVisible();
   await user.press(entry);
   expect(await screen.findByRole('header', { name: 'Ride details' })).toBeVisible();
+});
+
+it('loads completed SOS history on request without exposing location or delivery details', async () => {
+  const prior = AppState.currentState;
+  Object.defineProperty(AppState, 'currentState', { configurable: true, value: 'active' });
+  try {
+    const fixture = model('Member', 'completed');
+    fixture.pushEmergency({ latitude: 23.8, longitude: 90.4, accuracyM: 12, capturedAt: instant });
+    await load(); await user.press(button('Load my history'));
+    await user.press(await screen.findByRole('button', { name: 'Completed immediate ride, 0s' }));
+    await screen.findByRole('header', { name: 'Ride details' });
+    expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/emergencies/history'))).toBe(false);
+    await user.press(button('View SOS history'));
+    expect(await screen.findByRole('header', { name: 'SOS history' })).toBeVisible();
+    expect(await screen.findByText(/Resolved .* by account/)).toBeVisible();
+    expect(screen.getByText(/Location and delivery details are not included in history/)).toBeVisible();
+    expect(screen.queryByText(/23\.8, 90\.4/)).toBeNull();
+  } finally { Object.defineProperty(AppState, 'currentState', { configurable: true, value: prior }); }
 });
 
 it('shows active SOS status to a joined rider without claiming alert delivery', async () => {
