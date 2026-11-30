@@ -1088,6 +1088,80 @@
         }
       }
     },
+    "/v1/communities/{communityId}/rides/{rideId}/emergencies/receipts": {
+      "post": {
+        "operationId": "acknowledgeDevelopmentEmergencyForeground",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "Acknowledge SOS status displayed to an intended recipient app",
+        "description": "Requires a current active account, community membership and active ride participation. Only send-time intended recipient rows for the caller can be acknowledged. Repeated exact acknowledgements preserve the first server timestamp. The receipt records a foreground app report, not human attention, push delivery or an alert sent to every rider. The entire batch rolls back if any ID is not a current intended-recipient target.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmergencyForegroundAckInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/EmergencyForegroundAck"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
     "/v1/communities/{communityId}/rides/{rideId}/emergencies/{emergencyId}/resolve": {
       "post": {
         "operationId": "resolveDevelopmentRideEmergency",
@@ -3551,7 +3625,8 @@
           "state",
           "resolvedBy",
           "resolvedAt",
-          "location"
+          "location",
+          "viewerRelation"
         ],
         "properties": {
           "id": {
@@ -3621,6 +3696,14 @@
               }
             },
             "nullable": true
+          },
+          "viewerRelation": {
+            "type": "string",
+            "enum": [
+              "trigger",
+              "recipient",
+              "other"
+            ]
           }
         }
       },
@@ -3693,6 +3776,44 @@
           "resolvedAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "EmergencyForegroundAckInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "emergencyIds"
+        ],
+        "properties": {
+          "emergencyIds": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
+      "EmergencyForegroundAck": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "emergencyIds"
+        ],
+        "properties": {
+          "emergencyIds": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         }
       }
@@ -4419,6 +4540,33 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/ResolvedEmergency"
+            }
+          }
+        }
+      },
+      "EmergencyForegroundAck": {
+        "description": "Committed foreground app acknowledgement for the caller’s intended SOS records.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/EmergencyForegroundAck"
             }
           }
         }

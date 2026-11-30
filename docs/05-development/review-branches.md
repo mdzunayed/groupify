@@ -63,9 +63,10 @@ increments; review ancestry before selecting a merge order.
 | 52 | [p12-emergency-active-status](https://github.com/mdzunayed/groupify/tree/task/p12-emergency-active-status): active SOS status read for current ride participants and foreground view | 150 disposable integration cases, 19 migrations, both production image modes, 75 rendered Router checks and Android export; activation/alert transport still open |
 | 53 | [p12-sos-status-location](https://github.com/mdzunayed/groupify/tree/task/p12-sos-status-location): consented last-known SOS point or explicit location-unavailable marker | 150 disposable integration cases, 19 migrations, both production image modes, 76 rendered Router checks and Android export; activation/alert transport still open |
 | 54 | [p12-sos-resolution-http](https://github.com/mdzunayed/groupify/tree/task/p12-sos-resolution-http): scoped manager resolution route and confirmation control | 151 disposable integration cases, 19 migrations, both production image modes, 77 rendered Router checks and Android export; activation/alert transport still open |
+| 55 | [p12-sos-foreground-receipts](https://github.com/mdzunayed/groupify/tree/task/p12-sos-foreground-receipts): recipient-only foreground SOS app receipt | 152 disposable integration cases, 20 migrations, both production image modes, 78 rendered Router checks and Android export; activation/push transport still open |
 
-The latest local suite has 9 Node app checks, 77 rendered Router checks, 74
-backend checks and 151 actual MongoDB/PostGIS/Redis integration cases. The
+The latest local suite has 9 Node app checks, 78 rendered Router checks, 74
+backend checks and 152 actual MongoDB/PostGIS/Redis integration cases. The
 production image passed both owned-store and unconfigured smoke checks, and
 Android export passed on the history branch. Native device evidence and delivered OTP are
 still open. Full per-task evidence and limits are in [implementation status](implementation-status.md)

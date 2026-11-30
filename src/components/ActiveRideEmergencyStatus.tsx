@@ -11,14 +11,19 @@ type Client = ReturnType<typeof createRidesApi>;
 export function ActiveRideEmergencyStatus({ api, communityId, rideId, role }: { api: Client; communityId: string; rideId: string; role: CommunityRole }) {
   const currentApi = useRef(api);
   const resolutionAbort = useRef<AbortController | null>(null);
+  const receiptAbort = useRef<AbortController | null>(null);
+  const receiptBusy = useRef(false);
+  const acknowledged = useRef(new Set<string>());
   const [emergencies, setEmergencies] = useState<readonly ActiveRideEmergency[]>([]);
   const [status, setStatus] = useState<"checking" | "ready" | "error">("checking");
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [resolving, setResolving] = useState<string | null>(null);
   const [resolutionError, setResolutionError] = useState(false);
+  const [receiptError, setReceiptError] = useState(false);
+  const [receiptTick, setReceiptTick] = useState(0);
   const [refresh, setRefresh] = useState(0);
   useEffect(() => { currentApi.current = api; }, [api]);
-  useEffect(() => () => { resolutionAbort.current?.abort(); }, []);
+  useEffect(() => () => { resolutionAbort.current?.abort(); receiptAbort.current?.abort(); }, []);
 
   async function resolve(emergencyId: string) {
     if (resolving || (role !== "Leader" && role !== "Co-leader")) return;
@@ -64,13 +69,25 @@ export function ActiveRideEmergencyStatus({ api, communityId, rideId, role }: { 
     }
     const listener = AppState.addEventListener("change", (state) => {
       foreground = state === "active";
-      if (!foreground) { controller?.abort(); setEmergencies([]); setStatus("checking"); }
+      if (!foreground) { controller?.abort(); receiptAbort.current?.abort(); setEmergencies([]); setStatus("checking"); }
       else void load();
     });
     const timer = setInterval(() => { void load(); }, 10000);
     void load();
     return () => { enabled = false; controller?.abort(); clearInterval(timer); listener?.remove(); };
   }, [communityId, rideId, refresh]);
+
+  useEffect(() => {
+    if (status !== "ready" || AppState.currentState !== "active" || receiptBusy.current) return;
+    const ids = emergencies.filter((emergency) => emergency.viewerRelation === "recipient" && !acknowledged.current.has(emergency.id))
+      .slice(0, 50).map((emergency) => emergency.id);
+    if (!ids.length) return;
+    const controller = new AbortController(); receiptAbort.current = controller; receiptBusy.current = true;
+    void currentApi.current.acknowledgeEmergencies(communityId, rideId, ids, controller.signal)
+      .then(() => { if (!controller.signal.aborted) { ids.forEach((id) => acknowledged.current.add(id)); setReceiptError(false); setReceiptTick((value) => value + 1); } })
+      .catch(() => { if (!controller.signal.aborted) setReceiptError(true); })
+      .finally(() => { receiptBusy.current = false; receiptAbort.current = null; });
+  }, [communityId, rideId, emergencies, status, receiptTick]);
 
   if (status === "checking") return <StateNotice kind="loading" title="Checking emergency status"
     message="Checking for active SOS in this ride." />;
@@ -94,7 +111,9 @@ export function ActiveRideEmergencyStatus({ api, communityId, rideId, role }: { 
         <Button label="Keep SOS active" variant="text" disabled={!!resolving} onPress={() => { setConfirmId(null); setResolutionError(false); }} />
       </> : <Button label="Resolve SOS" variant="text" disabled={!!resolving} onPress={() => { setConfirmId(emergency.id); setResolutionError(false); }} /> : null}
     </View>)}
-    <Text style={styles.note}>This status refreshes while the app is open. Seeing it does not confirm that anyone received an alert.</Text>
+    <Text style={styles.note}>This status refreshes while the app is open. This view does not confirm that other riders received an alert.</Text>
+    {receiptError ? <StateNotice kind="error" title="SOS receipt unconfirmed"
+      message="This app could not confirm it received the SOS. It will retry while the ride is open." /> : null}
     <Button label="Refresh emergency status" variant="text" onPress={() => { setResolutionError(false); setRefresh((current) => current + 1); }} />
   </View>;
 }

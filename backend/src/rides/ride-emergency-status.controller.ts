@@ -16,6 +16,23 @@ export class RideEmergencyStatusController {
     return page;
   }
 
+  @Post("receipts")
+  @HttpCode(200)
+  async acknowledgeForeground(@Param("communityId") communityId: string, @Param("rideId") rideId: string,
+    @Body() body: unknown, @Req() request: IncomingMessage, @Res({ passthrough: true }) response: ServerResponse) {
+    if (request.headers["content-type"]?.split(";")[0].trim().toLowerCase() !== "application/json") {
+      throw new UnsupportedMediaTypeException("Emergency acknowledgement requires JSON");
+    }
+    if (request.url?.includes("?") || !body || typeof body !== "object" || Array.isArray(body) ||
+        Object.keys(body).join(",") !== "emergencyIds") {
+      throw new BadRequestException("Emergency acknowledgement is invalid");
+    }
+    const ids = (body as { emergencyIds?: unknown }).emergencyIds;
+    const value = await this.emergencies.acknowledgeForeground(request.headers.authorization, communityId, rideId, ids);
+    response.setHeader("Cache-Control", "no-store");
+    return value;
+  }
+
   @Post(":emergencyId/resolve")
   @HttpCode(200)
   async resolve(@Param("communityId") communityId: string, @Param("rideId") rideId: string,

@@ -20,6 +20,7 @@ const { LocationSampleService } = require('../dist/tracking/location-sample.serv
 const migration = require('../migrations/1795428000000_ride_emergency_ledger.cjs');
 const recipientMigration = require('../migrations/1795431600000_ride_emergency_recipients.cjs');
 const locationMigration = require('../migrations/1795435200000_ride_emergency_location_link.cjs');
+const foregroundMigration = require('../migrations/1795438800000_ride_emergency_foreground_ack.cjs');
 const leader = 'Bearer sos-leader', member = 'Bearer sos-member', coleader = 'Bearer sos-coleader';
 const previous = { NODE_ENV: process.env.NODE_ENV, GROUPIFY_DEV_WS_ENABLED: process.env.GROUPIFY_DEV_WS_ENABLED };
 let app, admin, identities, accounts, community, rides;
@@ -109,6 +110,8 @@ test('active participants can read unresolved SOS status without location or del
   };
   const page = await read();
   assert.deepEqual(page.emergencies.map((value) => value.id), [second.id, first.id]);
+  assert.deepEqual(page.emergencies.map((value) => value.viewerRelation), ['other', 'other']);
+  assert.deepEqual((await read(member)).emergencies.map((value) => value.viewerRelation), ['recipient', 'trigger']);
   assert.equal(page.nextCursor, null);
   assert.ok(page.emergencies.every((value) => value.location === null));
   await ledger.resolve(coleader, community, active, second.id);
@@ -119,6 +122,34 @@ test('active participants can read unresolved SOS status without location or del
   await read(coleader, '', 403);
   await app.get(RideLifecycleService).end(leader, community, active);
   await read(member, '', 409);
+});
+
+test('only intended foreground SOS recipients can acknowledge status and exact retries retain the first receipt', async () => {
+  const ledger = app.get(RideEmergencyLedgerService), active = await ride();
+  const emergency = await ledger.activate(member, community, active, randomUUID());
+  const path = `/v1/communities/${community}/rides/${active}/emergencies/receipts`;
+  const scope = '/v1/communities/{communityId}/rides/{rideId}/emergencies/receipts';
+  async function acknowledge(actor, ids) {
+    const response = await fetch((await app.getUrl()) + path, { method: 'POST', headers: { Authorization: actor,
+      'Content-Type': 'application/json' }, body: JSON.stringify({ emergencyIds: ids }) });
+    return { status: response.status, value: await assertDocumentedResponse(response, scope, 'post') };
+  }
+  assert.equal((await acknowledge(member, [emergency.id])).status, 404);
+  assert.equal((await acknowledge(leader, [emergency.id, emergency.id])).status, 400);
+  assert.equal((await acknowledge(leader, [emergency.id, randomUUID()])).status, 404);
+  assert.equal((await admin.query('SELECT foreground_acknowledged_at FROM ride_emergency_recipients WHERE emergency_id = $1 AND account_id = $2',
+    [emergency.id, accounts[0]])).rows[0].foreground_acknowledged_at, null);
+  assert.deepEqual(await acknowledge(leader, [emergency.id]), { status: 200, value: { emergencyIds: [emergency.id] } });
+  const first = (await admin.query('SELECT foreground_acknowledged_at FROM ride_emergency_recipients WHERE emergency_id = $1 AND account_id = $2',
+    [emergency.id, accounts[0]])).rows[0].foreground_acknowledged_at;
+  assert.ok(first instanceof Date);
+  await acknowledge(leader, [emergency.id]);
+  assert.deepEqual((await admin.query('SELECT foreground_acknowledged_at FROM ride_emergency_recipients WHERE emergency_id = $1 AND account_id = $2',
+    [emergency.id, accounts[0]])).rows[0].foreground_acknowledged_at, first);
+  assert.equal((await admin.query('SELECT foreground_acknowledged_at FROM ride_emergency_recipients WHERE emergency_id = $1 AND account_id = $2',
+    [emergency.id, accounts[2]])).rows[0].foreground_acknowledged_at, null);
+  let downSql = ''; foregroundMigration.down({ sql(value) { downSql = value; } });
+  await assert.rejects(admin.query(downSql), /Emergency foreground acknowledgement rollback requires no acknowledgements/);
 });
 
 test('current managers resolve once and preserve history after ride completion', async () => {

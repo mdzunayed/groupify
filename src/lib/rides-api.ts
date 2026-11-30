@@ -8,7 +8,8 @@ export type RidePoint = Readonly<{ latitude: number; longitude: number }>;
 export type RideHistoryEntry = Readonly<{ ride: Ride; durationSeconds: number; destination: RidePoint | null; breakpointCount: number }>;
 export type RideStatistics = Readonly<{ completedRides: number; totalDurationSeconds: number; latestRideAt: string | null }>;
 export type ActiveRideEmergency = Readonly<{ id: string; rideId: string; triggeredBy: string; triggeredAt: string;
-  state: "active"; resolvedBy: null; resolvedAt: null; location: Readonly<RidePoint & { accuracyM: number; capturedAt: string }> | null }>;
+  state: "active"; resolvedBy: null; resolvedAt: null; viewerRelation: "trigger" | "recipient" | "other";
+  location: Readonly<RidePoint & { accuracyM: number; capturedAt: string }> | null }>;
 export type ActiveRideEmergencyPage = Readonly<{ rideId: string; emergencies: readonly ActiveRideEmergency[]; nextCursor: string | null }>;
 export type ResolvedRideEmergency = Readonly<{ id: string; rideId: string; triggeredBy: string; triggeredAt: string;
   state: "resolved"; resolvedBy: string; resolvedAt: string }>;
@@ -89,9 +90,10 @@ function historyEntry(value: unknown, communityId: string): RideHistoryEntry {
     destination: value.destination === null ? null : point(value.destination) });
 }
 function activeEmergency(value: unknown, rideId: string): ActiveRideEmergency {
-  if (!exact(value, "id,location,resolvedAt,resolvedBy,rideId,state,triggeredAt,triggeredBy") || !uuid(value.id) ||
+  if (!exact(value, "id,location,resolvedAt,resolvedBy,rideId,state,triggeredAt,triggeredBy,viewerRelation") || !uuid(value.id) ||
       value.rideId !== rideId || !uuid(value.triggeredBy) || !instant(value.triggeredAt) ||
-      value.state !== "active" || value.resolvedBy !== null || value.resolvedAt !== null) fail("protocol");
+      value.state !== "active" || value.resolvedBy !== null || value.resolvedAt !== null ||
+      !["trigger", "recipient", "other"].includes(value.viewerRelation as string)) fail("protocol");
   let location: ActiveRideEmergency["location"] = null;
   if (value.location !== null) {
     if (!exact(value.location, "accuracyM,capturedAt,latitude,longitude") ||
@@ -102,7 +104,7 @@ function activeEmergency(value: unknown, rideId: string): ActiveRideEmergency {
       accuracyM: value.location.accuracyM, capturedAt: value.location.capturedAt });
   }
   return Object.freeze({ id: value.id, rideId, triggeredBy: value.triggeredBy, triggeredAt: value.triggeredAt,
-    state: "active", resolvedBy: null, resolvedAt: null, location });
+    state: "active", resolvedBy: null, resolvedAt: null, viewerRelation: value.viewerRelation as ActiveRideEmergency["viewerRelation"], location });
 }
 function route(value: unknown, communityId: string, id: string): RoutePlan {
   if (!exact(value, "breakpoints,communityId,destination,id,revision") || value.id !== id || value.communityId !== communityId ||
@@ -330,6 +332,13 @@ export function createRidesApi(options: Options) {
       if (new Set(emergencies.map((item) => item.id)).size !== emergencies.length ||
           (value.nextCursor !== null && (emergencies.length !== 50 || value.nextCursor !== emergencies[49].id))) fail("protocol");
       return Object.freeze({ rideId: id, emergencies: Object.freeze(emergencies), nextCursor: value.nextCursor });
+    },
+    async acknowledgeEmergencies(communityId: string, id: string, emergencyIds: readonly string[], signal?: AbortSignal): Promise<void> {
+      if (!Array.isArray(emergencyIds) || emergencyIds.length < 1 || emergencyIds.length > 50 ||
+          emergencyIds.some((value) => !uuid(value)) || new Set(emergencyIds).size !== emergencyIds.length) fail("invalid");
+      const value = await request(path(communityId, id) + "/emergencies/receipts", "POST", { emergencyIds }, undefined, signal);
+      if (!exact(value, "emergencyIds") || !Array.isArray(value.emergencyIds) || value.emergencyIds.length !== emergencyIds.length ||
+          value.emergencyIds.some((item, index) => item !== emergencyIds[index])) fail("protocol");
     },
     async resolveEmergency(communityId: string, id: string, emergencyId: string, signal?: AbortSignal): Promise<ResolvedRideEmergency> {
       const value = await request(path(communityId, id) + `/emergencies/${identifier(emergencyId)}/resolve`, "POST", {}, undefined, signal);

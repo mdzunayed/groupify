@@ -16,7 +16,7 @@ This is a snapshot of evidence in the repository and current development environ
 | P9 — GPS and live location | **In progress:** explicit consent, guarded sample ingestion, manual 30-day purge, Android foreground sharing, encrypted pending retries, adaptive foreground watcher hints and current rider location view are in review. Background service/GPS, durable offline sync, licensed basemap, device proof and deployed purge scheduling remain undone. |
 | P10 — Walkie-talkie / PTT | **In progress:** an internal single-speaker control slot, fencing and owner-approved Leader/Co-leader interruption of a Member are in review. Audio transport, media enforcement, peer priority, disconnect recovery, app controls and device evidence remain open. |
 | P11 — Group chat and notifications | **In progress:** current participants have development text, Leader announcement and explicit-recipient receipt APIs over an ordered ledger. The foreground rider view acknowledges client delivery, offers a deliberate read action and lets senders inspect aggregate counts. Android encrypted persist-before-send, multiple pending drafts and bounded foreground replay are in review; background sync, WebSocket/FCM, production identity and device evidence remain open. |
-| P12 — Emergency SOS | **In progress:** an internal active-participant emergency ledger, intended-recipient snapshot, optional consented sample reference and current Leader/Co-leader resolution route/control are in review. Current active participants can read unresolved status and an eligible last-known point or an explicit unavailable marker in the foreground rider view. Public activation, actual alert delivery, offline behavior, emergency history access and device evidence remain open. |
+| P12 — Emergency SOS | **In progress:** an internal active-participant emergency ledger, intended-recipient snapshot, optional consented sample reference and current Leader/Co-leader resolution route/control are in review. Current active participants can read unresolved status and an eligible last-known point or an explicit unavailable marker in the foreground rider view. Intended recipients can submit a foreground app acknowledgement without a human-read or push-delivery claim. Public activation, actual alert transport, offline behavior, emergency history access and device evidence remain open. |
 | P13 — Ride completion and history | **In progress:** existing durable end-ride transition and completed records feed paginated history and exact all-page totals for current community members who explicitly joined each ride. Saved route summary and wall-clock duration use no detailed location samples. Scheduled/legal retention cleanup, device evidence and owner acceptance remain open. |
 | P14–P16 — Subscriptions through release | **Not started:** provider, product and release evidence remain dependencies. |
 
@@ -24,10 +24,14 @@ See [open decisions](../00-product/open-decisions.md), the [architecture decisio
 
 ## Latest task
 
-See the newest dated entry for `task/p12-sos-resolution-http` and the
+See the newest dated entry for `task/p12-sos-foreground-receipts` and the
 [review branch index](review-branches.md). Entries below are
 historical commit snapshots; later recorded hosted results supersede their earlier
 pending CI statements. Implementations remain in review; acceptance belongs to the owner.
+
+## 2026-11-30 — Phase 12 foreground SOS acknowledgements
+
+Branch `task/p12-sos-foreground-receipts` follows the manager resolution branch. [ADR-056](../01-architecture/architecture-decisions/ADR-056-sos-foreground-acknowledgement.md) distinguishes the trigger, send-time intended recipient and later participant in active status. An intended recipient's foreground app acknowledges displayed SOS status using a bounded, idempotent server receipt; nonrecipients cannot record a receipt, and repeated requests retain the first timestamp. The rider view continues to show SOS if acknowledgement fails and retries while open. This advances T094 without claiming human read, push/background delivery or public activation. Root lint, typecheck, 9 Node app checks, 78 rendered Router checks, backend build, 74 unit checks, 152 disposable MongoDB/PostGIS/Redis integration cases, the 20-migration empty cycle, both production image smoke modes and Android export passed.
 
 ## 2026-11-30 — Phase 12 emergency resolution HTTP and manager control
 

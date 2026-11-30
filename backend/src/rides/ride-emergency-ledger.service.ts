@@ -4,12 +4,13 @@ import { CommunityAuthorizationService } from "../communities/community-authoriz
 import { ActiveRideAuthorizationService } from "./active-ride-authorization.service";
 
 type EmergencyRow = { id: string; ride_id: string; triggered_by: string; request_key: string;
-  triggered_at: Date; resolved_by: string | null; resolved_at: Date | null; location_sample_id: string | null };
+  triggered_at: Date; resolved_by: string | null; resolved_at: Date | null; location_sample_id: string | null;
+  viewer_relation?: "trigger" | "recipient" | "other" };
 type LocationRow = { emergency_id: string; latitude: string; longitude: string; accuracy_m: string; captured_at: Date };
 export type RideEmergencyRecord = Readonly<{ id: string; rideId: string; triggeredBy: string; triggeredAt: string;
   state: "active" | "resolved"; resolvedBy: string | null; resolvedAt: string | null }>;
-export type ActiveEmergencyStatus = RideEmergencyRecord & Readonly<{ location: Readonly<{
-  latitude: number; longitude: number; accuracyM: number; capturedAt: string }> | null }>;
+export type ActiveEmergencyStatus = RideEmergencyRecord & Readonly<{ viewerRelation: "trigger" | "recipient" | "other";
+  location: Readonly<{ latitude: number; longitude: number; accuracyM: number; capturedAt: string }> | null }>;
 
 function identifier(value: unknown): string {
   if (typeof value !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) {
@@ -76,14 +77,19 @@ export class RideEmergencyLedgerService {
     const cursor = after === undefined ? null : identifier(after);
     return this.activeRides.withParticipant(authorization, communityId, rideId, async (client, context) => {
       const result = await client.query<EmergencyRow>(`
-        SELECT emergency.* FROM ride_emergencies AS emergency
+        SELECT emergency.*,
+          CASE WHEN emergency.triggered_by = $3 THEN 'trigger'
+            WHEN EXISTS (SELECT 1 FROM ride_emergency_recipients AS recipient
+              WHERE recipient.emergency_id = emergency.id AND recipient.account_id = $3) THEN 'recipient'
+            ELSE 'other' END AS viewer_relation
+        FROM ride_emergencies AS emergency
         WHERE emergency.ride_id = $1 AND emergency.resolved_at IS NULL
           AND ($2::uuid IS NULL OR (emergency.triggered_at, emergency.id) < (
             SELECT prior.triggered_at, prior.id FROM ride_emergencies AS prior
             WHERE prior.ride_id = $1 AND prior.id = $2))
         ORDER BY emergency.triggered_at DESC, emergency.id DESC LIMIT 51
         FOR SHARE OF emergency
-      `, [context.rideId, cursor]);
+      `, [context.rideId, cursor, context.accountId]);
       const rows = result.rows.slice(0, 50);
       const linked = rows.filter((row) => row.location_sample_id !== null).map((row) => row.id);
       const locations = linked.length ? (await client.query<LocationRow>(`
@@ -110,11 +116,28 @@ export class RideEmergencyLedgerService {
       const byEmergency = new Map(locations.map((row) => [row.emergency_id, row]));
       const emergencies: readonly ActiveEmergencyStatus[] = Object.freeze(rows.map((row) => {
         const location = byEmergency.get(row.id);
-        return Object.freeze({ ...output(row), location: location ? Object.freeze({ latitude: Number(location.latitude),
+        return Object.freeze({ ...output(row), viewerRelation: row.viewer_relation!, location: location ? Object.freeze({ latitude: Number(location.latitude),
           longitude: Number(location.longitude), accuracyM: Number(location.accuracy_m), capturedAt: location.captured_at.toISOString() }) : null });
       }));
       return Object.freeze({ rideId: context.rideId, emergencies,
         nextCursor: result.rows.length > 50 ? emergencies[49].id : null });
+    });
+  }
+
+  acknowledgeForeground(authorization: unknown, communityId: unknown, rideId: unknown, emergencyIds: unknown) {
+    if (!Array.isArray(emergencyIds) || emergencyIds.length < 1 || emergencyIds.length > 50) {
+      throw new BadRequestException("Emergency acknowledgement selection is invalid");
+    }
+    const selected = emergencyIds.map(identifier);
+    if (new Set(selected).size !== selected.length) throw new BadRequestException("Emergency acknowledgement selection is invalid");
+    return this.activeRides.withParticipant(authorization, communityId, rideId, async (client, context) => {
+      const updated = await client.query(`
+        UPDATE ride_emergency_recipients AS recipient
+          SET foreground_acknowledged_at = COALESCE(recipient.foreground_acknowledged_at, clock_timestamp())
+        WHERE recipient.ride_id = $1 AND recipient.account_id = $2 AND recipient.emergency_id = ANY($3::uuid[])
+      `, [context.rideId, context.accountId, selected]);
+      if (updated.rowCount !== selected.length) throw new NotFoundException("Emergency acknowledgement target is unavailable");
+      return Object.freeze({ emergencyIds: Object.freeze(selected) });
     });
   }
 

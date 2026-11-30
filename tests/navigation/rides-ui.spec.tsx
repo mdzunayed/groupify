@@ -30,6 +30,7 @@ function model(role: CommunityRole = 'Leader', initialState: Ride['state'] | nul
   let rejectCreation = false;
   let rejectCommand = false;
   let activeEmergency = false;
+  let emergencyRelation: 'trigger' | 'recipient' | 'other' = 'other';
   let emergencyLocation: { latitude: number; longitude: number; accuracyM: number; capturedAt: string } | null = null;
   const eventHistory: { sequence: string; rideId: string; kind: 'created' | 'started' | 'ended'; occurredAt: string }[] = [];
   fetcher.mockImplementation(async (url, init) => {
@@ -48,7 +49,8 @@ function model(role: CommunityRole = 'Leader', initialState: Ride['state'] | nul
     if (path === base && method === 'GET') return response(200, { role: currentRole, rides: exists ? [selected] : [], nextCursor: null });
     if (path === `${base}/${id}/emergencies/active` && method === 'GET') return response(200, { rideId: id,
       emergencies: activeEmergency ? [{ id: requestId, rideId: id, triggeredBy: communityId, triggeredAt: instant,
-        state: 'active', resolvedBy: null, resolvedAt: null, location: emergencyLocation }] : [], nextCursor: null });
+        state: 'active', resolvedBy: null, resolvedAt: null, location: emergencyLocation, viewerRelation: emergencyRelation }] : [], nextCursor: null });
+    if (path === `${base}/${id}/emergencies/receipts` && method === 'POST') return response(200, { emergencyIds: body.emergencyIds });
     if (path === `${base}/${id}/emergencies/${requestId}/resolve` && method === 'POST') {
       activeEmergency = false;
       return response(200, { id: requestId, rideId: id, triggeredBy: communityId, triggeredAt: instant,
@@ -95,7 +97,9 @@ function model(role: CommunityRole = 'Leader', initialState: Ride['state'] | nul
     changeRoute: () => { savedRoute = { ...savedRoute, revision: savedRoute.revision + 1 }; },
     setRole: (value: CommunityRole) => { currentRole = value; },
     pushEvent: (kind: 'created' | 'started' | 'ended') => eventHistory.push({ sequence: String(eventHistory.length + 1), rideId: id, kind, occurredAt: instant }),
-    pushEmergency: (location?: typeof emergencyLocation) => { activeEmergency = true; emergencyLocation = location ?? null; },
+    pushEmergency: (location?: typeof emergencyLocation, relation: typeof emergencyRelation = 'other') => {
+      activeEmergency = true; emergencyLocation = location ?? null; emergencyRelation = relation;
+    },
   };
 }
 const button = (name: string) => screen.getByRole('button', { name });
@@ -163,7 +167,7 @@ it('shows active SOS status to a joined rider without claiming alert delivery', 
     expect(screen.getByText('A rider activated SOS')).toBeVisible();
     expect(screen.getByText(/Location unavailable/)).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Resolve SOS' })).toBeNull();
-    expect(screen.getByText(/Seeing it does not confirm that anyone received an alert/)).toBeVisible();
+    expect(screen.getByText(/does not confirm that other riders received an alert/)).toBeVisible();
   } finally { Object.defineProperty(AppState, 'currentState', { configurable: true, value: prior }); }
 });
 
@@ -190,6 +194,18 @@ it('labels an SOS point as last-known with its capture time', async () => {
     await load(); await openRide(); await user.press(button('Join ride'));
     expect(await screen.findByText(/Last-known point: 23.8, 90.4/)).toBeVisible();
     expect(screen.getByText(/This is not a live position/)).toBeVisible();
+  } finally { Object.defineProperty(AppState, 'currentState', { configurable: true, value: prior }); }
+});
+
+it('acknowledges only an intended SOS shown to the foreground rider app', async () => {
+  const prior = AppState.currentState;
+  Object.defineProperty(AppState, 'currentState', { configurable: true, value: 'active' });
+  try {
+    const fixture = model('Member', 'active'); fixture.pushEmergency(null, 'recipient');
+    await load(); await openRide(); await user.press(button('Join ride'));
+    await screen.findByRole('header', { name: 'Active SOS' });
+    await waitFor(() => expect(fetcher.mock.calls.some(([url, init]) => String(url).endsWith('/emergencies/receipts') && init?.method === 'POST')).toBe(true));
+    expect(screen.getByText(/does not confirm that other riders received an alert/)).toBeVisible();
   } finally { Object.defineProperty(AppState, 'currentState', { configurable: true, value: prior }); }
 });
 
