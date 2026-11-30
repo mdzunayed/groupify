@@ -10,6 +10,8 @@ export type RideStatistics = Readonly<{ completedRides: number; totalDurationSec
 export type ActiveRideEmergency = Readonly<{ id: string; rideId: string; triggeredBy: string; triggeredAt: string;
   state: "active"; resolvedBy: null; resolvedAt: null; location: Readonly<RidePoint & { accuracyM: number; capturedAt: string }> | null }>;
 export type ActiveRideEmergencyPage = Readonly<{ rideId: string; emergencies: readonly ActiveRideEmergency[]; nextCursor: string | null }>;
+export type ResolvedRideEmergency = Readonly<{ id: string; rideId: string; triggeredBy: string; triggeredAt: string;
+  state: "resolved"; resolvedBy: string; resolvedAt: string }>;
 export type RoutePlan = Readonly<{ id: string; communityId: string; revision: number; destination: RidePoint | null; breakpoints: readonly RidePoint[] }>;
 export type RideIntent = { mode: "immediate" } | { mode: "scheduled"; scheduledFor: string };
 export type RouteInput = { expectedRevision: number; destination: RidePoint | null; breakpoints: readonly RidePoint[] };
@@ -328,6 +330,13 @@ export function createRidesApi(options: Options) {
       if (new Set(emergencies.map((item) => item.id)).size !== emergencies.length ||
           (value.nextCursor !== null && (emergencies.length !== 50 || value.nextCursor !== emergencies[49].id))) fail("protocol");
       return Object.freeze({ rideId: id, emergencies: Object.freeze(emergencies), nextCursor: value.nextCursor });
+    },
+    async resolveEmergency(communityId: string, id: string, emergencyId: string, signal?: AbortSignal): Promise<ResolvedRideEmergency> {
+      const value = await request(path(communityId, id) + `/emergencies/${identifier(emergencyId)}/resolve`, "POST", {}, undefined, signal);
+      if (!exact(value, "id,resolvedAt,resolvedBy,rideId,state,triggeredAt,triggeredBy") || value.id !== emergencyId ||
+          value.rideId !== id || !uuid(value.triggeredBy) || !instant(value.triggeredAt) || value.state !== "resolved" ||
+          !uuid(value.resolvedBy) || !instant(value.resolvedAt) || Date.parse(value.resolvedAt) < Date.parse(value.triggeredAt)) fail("protocol");
+      return Object.freeze(value as unknown as ResolvedRideEmergency);
     },
     async get(communityId: string, id: string, signal?: AbortSignal) {
       const value = await request(path(communityId, id), "GET", undefined, undefined, signal);

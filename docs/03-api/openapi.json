@@ -1088,6 +1088,91 @@
         }
       }
     },
+    "/v1/communities/{communityId}/rides/{rideId}/emergencies/{emergencyId}/resolve": {
+      "post": {
+        "operationId": "resolveDevelopmentRideEmergency",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "Resolve an active or retained ride emergency",
+        "description": "Requires an active account and current Leader/Co-leader membership in the ride community. The ride may already have completed. A repeated resolution returns its first committed resolution receipt. Only an empty JSON object or no body is accepted. Resolution closes active status but preserves emergency history; this route does not prove alert delivery.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "emergencyId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "maxProperties": 0
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ResolvedEmergency"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
     "/v1/communities/{communityId}/rides/{rideId}/join": {
       "post": {
         "operationId": "joinDevelopmentRide",
@@ -3565,6 +3650,51 @@
             "nullable": true
           }
         }
+      },
+      "ResolvedEmergency": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "rideId",
+          "triggeredBy",
+          "triggeredAt",
+          "state",
+          "resolvedBy",
+          "resolvedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rideId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "triggeredBy": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "triggeredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "resolved"
+            ]
+          },
+          "resolvedBy": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "resolvedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
       }
     },
     "headers": {
@@ -4262,6 +4392,33 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/ActiveEmergencyPage"
+            }
+          }
+        }
+      },
+      "ResolvedEmergency": {
+        "description": "First committed resolution receipt for a scoped ride emergency.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ResolvedEmergency"
             }
           }
         }

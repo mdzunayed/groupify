@@ -1,17 +1,39 @@
 import { useEffect, useRef, useState } from "react";
 import { AppState, StyleSheet, Text, View } from "react-native";
 
-import { createRidesApi, type ActiveRideEmergency } from "../lib/rides-api";
+import { createRidesApi, type ActiveRideEmergency, type CommunityRole } from "../lib/rides-api";
 import { colors, spacing, typography } from "../theme/tokens";
+import { Button } from "./Button";
 import { StateNotice } from "./StateNotice";
 
 type Client = ReturnType<typeof createRidesApi>;
 
-export function ActiveRideEmergencyStatus({ api, communityId, rideId }: { api: Client; communityId: string; rideId: string }) {
+export function ActiveRideEmergencyStatus({ api, communityId, rideId, role }: { api: Client; communityId: string; rideId: string; role: CommunityRole }) {
   const currentApi = useRef(api);
+  const resolutionAbort = useRef<AbortController | null>(null);
   const [emergencies, setEmergencies] = useState<readonly ActiveRideEmergency[]>([]);
   const [status, setStatus] = useState<"checking" | "ready" | "error">("checking");
+  const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [resolving, setResolving] = useState<string | null>(null);
+  const [resolutionError, setResolutionError] = useState(false);
+  const [refresh, setRefresh] = useState(0);
   useEffect(() => { currentApi.current = api; }, [api]);
+  useEffect(() => () => { resolutionAbort.current?.abort(); }, []);
+
+  async function resolve(emergencyId: string) {
+    if (resolving || (role !== "Leader" && role !== "Co-leader")) return;
+    const controller = new AbortController(); resolutionAbort.current = controller;
+    setResolving(emergencyId); setResolutionError(false);
+    try {
+      await currentApi.current.resolveEmergency(communityId, rideId, emergencyId, controller.signal);
+      if (controller.signal.aborted) return;
+      setConfirmId(null); setRefresh((current) => current + 1);
+    } catch {
+      if (!controller.signal.aborted) setResolutionError(true);
+    } finally {
+      if (!controller.signal.aborted) { setResolving(null); resolutionAbort.current = null; }
+    }
+  }
 
   useEffect(() => {
     let enabled = true;
@@ -48,20 +70,32 @@ export function ActiveRideEmergencyStatus({ api, communityId, rideId }: { api: C
     const timer = setInterval(() => { void load(); }, 10000);
     void load();
     return () => { enabled = false; controller?.abort(); clearInterval(timer); listener?.remove(); };
-  }, [communityId, rideId]);
+  }, [communityId, rideId, refresh]);
 
   if (status === "checking") return <StateNotice kind="loading" title="Checking emergency status"
     message="Checking for active SOS in this ride." />;
-  if (status === "error") return <StateNotice kind="error" title="Emergency status unavailable"
-    message="Current ride emergency status could not be confirmed. Try again when connected." />;
+  if (status === "error") return <View style={styles.group}>
+    <StateNotice kind="error" title="Emergency status unavailable"
+      message="Current ride emergency status could not be confirmed. Try again when connected." />
+    <Button label="Retry emergency status" variant="text" onPress={() => { setStatus("checking"); setRefresh((current) => current + 1); }} />
+  </View>;
   if (emergencies.length === 0) return null;
   return <View style={styles.group}>
     <Text accessibilityRole="header" style={styles.heading}>Active SOS</Text>
-    {emergencies.map((emergency) => <StateNotice key={emergency.id} kind="error" title="A rider activated SOS"
-      message={`Activated ${new Date(emergency.triggeredAt).toLocaleString()}. ${emergency.location
-        ? `Last-known point: ${emergency.location.latitude}, ${emergency.location.longitude} · ±${emergency.location.accuracyM} m · captured ${new Date(emergency.location.capturedAt).toLocaleString()}. This is not a live position.`
-        : "Location unavailable."} Check on the rider directly and contact local emergency services if needed.`} />)}
+    {emergencies.map((emergency) => <View key={emergency.id} style={styles.group}>
+      <StateNotice kind="error" title="A rider activated SOS"
+        message={`Activated ${new Date(emergency.triggeredAt).toLocaleString()}. ${emergency.location
+          ? `Last-known point: ${emergency.location.latitude}, ${emergency.location.longitude} · ±${emergency.location.accuracyM} m · captured ${new Date(emergency.location.capturedAt).toLocaleString()}. This is not a live position.`
+          : "Location unavailable."} Check on the rider directly and contact local emergency services if needed.`} />
+      {role === "Leader" || role === "Co-leader" ? confirmId === emergency.id ? <>
+        <StateNotice title="Resolve this SOS?" message="The active status will close for riders. Emergency history remains recorded." />
+        {resolutionError ? <StateNotice kind="error" title="Resolution unconfirmed" message="Refresh emergency status before deciding whether to retry." /> : null}
+        <Button label="Confirm SOS resolved" disabled={!!resolving} loading={resolving === emergency.id} onPress={() => void resolve(emergency.id)} />
+        <Button label="Keep SOS active" variant="text" disabled={!!resolving} onPress={() => { setConfirmId(null); setResolutionError(false); }} />
+      </> : <Button label="Resolve SOS" variant="text" disabled={!!resolving} onPress={() => { setConfirmId(emergency.id); setResolutionError(false); }} /> : null}
+    </View>)}
     <Text style={styles.note}>This status refreshes while the app is open. Seeing it does not confirm that anyone received an alert.</Text>
+    <Button label="Refresh emergency status" variant="text" onPress={() => { setResolutionError(false); setRefresh((current) => current + 1); }} />
   </View>;
 }
 

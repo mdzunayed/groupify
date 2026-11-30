@@ -137,6 +137,31 @@ test('current managers resolve once and preserve history after ride completion',
   assert.equal(saved.triggered_by, accounts[1]); assert.equal(saved.resolved_by, accounts[2]); assert.ok(saved.resolved_at);
 });
 
+test('HTTP resolution requires current managers and preserves the first committed receipt', async () => {
+  const ledger = app.get(RideEmergencyLedgerService), active = await ride();
+  const emergency = await ledger.activate(member, community, active, randomUUID());
+  const scope = '/v1/communities/{communityId}/rides/{rideId}/emergencies/{emergencyId}/resolve';
+  const path = `/v1/communities/${community}/rides/${active}/emergencies/${emergency.id}/resolve`;
+  async function resolve(actor, requestPath = path, body = {}) {
+    const response = await fetch((await app.getUrl()) + requestPath, { method: 'POST', headers: { Authorization: actor,
+      'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    return { status: response.status, value: await assertDocumentedResponse(response, scope, 'post') };
+  }
+  assert.equal((await resolve(member)).status, 403);
+  assert.equal((await resolve(coleader, path, { extra: true })).status, 400);
+  assert.equal((await resolve(coleader, path + '?actor=leader')).status, 400);
+  assert.equal((await resolve(coleader, path.replace(emergency.id, randomUUID()))).status, 404);
+  const first = await resolve(coleader);
+  assert.equal(first.status, 200); assert.equal(first.value.state, 'resolved'); assert.equal(first.value.resolvedBy, accounts[2]);
+  assert.deepEqual((await resolve(leader)).value, first.value);
+  const statusResponse = await fetch((await app.getUrl()) + `/v1/communities/${community}/rides/${active}/emergencies/active`,
+    { headers: { Authorization: member } });
+  assert.deepEqual((await assertDocumentedResponse(statusResponse,
+    '/v1/communities/{communityId}/rides/{rideId}/emergencies/active')).emergencies, []);
+  await app.get(RideLifecycleService).end(leader, community, active);
+  assert.deepEqual((await resolve(coleader)).value, first.value);
+});
+
 test('ledger constraints and guarded rollback protect recorded history', async () => {
   const ledger = app.get(RideEmergencyLedgerService), active = await ride();
   const emergency = await ledger.activate(member, community, active, randomUUID());

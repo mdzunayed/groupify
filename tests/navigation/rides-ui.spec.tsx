@@ -49,6 +49,11 @@ function model(role: CommunityRole = 'Leader', initialState: Ride['state'] | nul
     if (path === `${base}/${id}/emergencies/active` && method === 'GET') return response(200, { rideId: id,
       emergencies: activeEmergency ? [{ id: requestId, rideId: id, triggeredBy: communityId, triggeredAt: instant,
         state: 'active', resolvedBy: null, resolvedAt: null, location: emergencyLocation }] : [], nextCursor: null });
+    if (path === `${base}/${id}/emergencies/${requestId}/resolve` && method === 'POST') {
+      activeEmergency = false;
+      return response(200, { id: requestId, rideId: id, triggeredBy: communityId, triggeredAt: instant,
+        state: 'resolved', resolvedBy: communityId, resolvedAt: instant });
+    }
     if (path === `${base}/history/stats` && method === 'GET') return response(200, { completedRides: selected.state === 'completed' && everJoined ? 1 : 0,
       totalDurationSeconds: 0, latestRideAt: selected.state === 'completed' && everJoined ? selected.endedAt : null });
     if (path === `${base}/history` && method === 'GET') return response(200, { role: currentRole,
@@ -157,7 +162,22 @@ it('shows active SOS status to a joined rider without claiming alert delivery', 
     expect(await screen.findByRole('header', { name: 'Active SOS' })).toBeVisible();
     expect(screen.getByText('A rider activated SOS')).toBeVisible();
     expect(screen.getByText(/Location unavailable/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Resolve SOS' })).toBeNull();
     expect(screen.getByText(/Seeing it does not confirm that anyone received an alert/)).toBeVisible();
+  } finally { Object.defineProperty(AppState, 'currentState', { configurable: true, value: prior }); }
+});
+
+it('requires a manager confirmation before resolving active SOS status', async () => {
+  const prior = AppState.currentState;
+  Object.defineProperty(AppState, 'currentState', { configurable: true, value: 'active' });
+  try {
+    const fixture = model('Leader', 'active'); fixture.pushEmergency();
+    await load(); await openRide(); await user.press(button('Join ride'));
+    await screen.findByRole('header', { name: 'Active SOS' });
+    await user.press(button('Resolve SOS'));
+    expect(screen.getByText('Resolve this SOS?')).toBeVisible();
+    await user.press(button('Confirm SOS resolved'));
+    await waitFor(() => expect(screen.queryByRole('header', { name: 'Active SOS' })).toBeNull());
   } finally { Object.defineProperty(AppState, 'currentState', { configurable: true, value: prior }); }
 });
 

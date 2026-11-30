@@ -445,7 +445,7 @@ function RideWorkspace({ identityKey, getToken }: { identityKey: string; getToke
         {selected.state === "active" ? <>
           <Button label={selected.joined ? "Leave ride" : "Join ride"} disabled={unavailable || commandReload} loading={busy === "command"} onPress={() => command(selected.joined ? "leave" : "join")} />
           {selected.joined && busy !== "command" ? <ActiveRideEmergencyStatus key={`emergencies:${community?.id}:${selected.id}`}
-            api={api} communityId={community!.id} rideId={selected.id} /> : null}
+            api={api} communityId={community!.id} rideId={selected.id} role={role} /> : null}
           {selected.joined && Platform.OS === "android" && Constants.appOwnership !== "expo" ?
             (busy !== "command" ? <ForegroundRideSharing key={`${community?.id}:${selected.id}`} api={api} identityKey={identityKey} communityId={community!.id} rideId={selected.id} /> : null) :
             <StateNotice title="Location sharing" message={selected.joined
