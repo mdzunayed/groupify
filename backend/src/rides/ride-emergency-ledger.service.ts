@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
 
 import { CommunityAuthorizationService } from "../communities/community-authorization.service";
 import { ActiveRideAuthorizationService } from "./active-ride-authorization.service";
@@ -164,6 +164,29 @@ export class RideEmergencyLedgerService {
       `, [context.rideId, context.accountId, selected]);
       if (updated.rowCount !== selected.length) throw new NotFoundException("Emergency acknowledgement target is unavailable");
       return Object.freeze({ emergencyIds: Object.freeze(selected) });
+    });
+  }
+
+  receiptSummary(authorization: unknown, communityId: unknown, rideId: unknown, emergencyId: unknown) {
+    const selectedEmergency = identifier(emergencyId);
+    return this.activeRides.withParticipant(authorization, communityId, rideId, async (client, context) => {
+      const own = (await client.query(`
+        SELECT 1 FROM ride_emergencies
+        WHERE id = $1 AND ride_id = $2 AND triggered_by = $3
+        FOR SHARE
+      `, [selectedEmergency, context.rideId, context.accountId])).rows[0];
+      if (!own) throw new NotFoundException("Emergency receipt summary is unavailable");
+      const counts = (await client.query<{ intended: string; acknowledged: string }>(`
+        SELECT count(*)::text AS intended,
+          count(foreground_acknowledged_at)::text AS acknowledged
+        FROM ride_emergency_recipients WHERE emergency_id = $1 AND ride_id = $2
+      `, [selectedEmergency, context.rideId])).rows[0];
+      const intended = BigInt(counts.intended), acknowledged = BigInt(counts.acknowledged);
+      if (intended > BigInt(Number.MAX_SAFE_INTEGER) || acknowledged > intended) {
+        throw new ServiceUnavailableException("Emergency receipt summary is unavailable");
+      }
+      return Object.freeze({ emergencyId: selectedEmergency, intendedRecipients: Number(intended),
+        foregroundAcknowledgedRecipients: Number(acknowledged) });
     });
   }
 

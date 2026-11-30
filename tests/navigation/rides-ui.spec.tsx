@@ -54,6 +54,8 @@ function model(role: CommunityRole = 'Leader', initialState: Ride['state'] | nul
       emergencies: activeEmergency ? [{ id: requestId, rideId: id, triggeredBy: communityId, triggeredAt: instant,
         state: 'resolved', resolvedBy: communityId, resolvedAt: instant }] : [], nextCursor: null });
     if (path === `${base}/${id}/emergencies/receipts` && method === 'POST') return response(200, { emergencyIds: body.emergencyIds });
+    if (path === `${base}/${id}/emergencies/${requestId}/receipts` && method === 'GET') return response(200,
+      { emergencyId: requestId, intendedRecipients: 2, foregroundAcknowledgedRecipients: 1 });
     if (path === `${base}/${id}/emergencies/${requestId}/resolve` && method === 'POST') {
       activeEmergency = false;
       return response(200, { id: requestId, rideId: id, triggeredBy: communityId, triggeredAt: instant,
@@ -188,7 +190,22 @@ it('shows active SOS status to a joined rider without claiming alert delivery', 
     expect(screen.getByText('A rider activated SOS')).toBeVisible();
     expect(screen.getByText(/Location unavailable/)).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Resolve SOS' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Check SOS app acknowledgements' })).toBeNull();
     expect(screen.getByText(/does not confirm that other riders received an alert/)).toBeVisible();
+  } finally { Object.defineProperty(AppState, 'currentState', { configurable: true, value: prior }); }
+});
+
+it('shows a triggerer only the aggregate foreground app acknowledgement count', async () => {
+  const prior = AppState.currentState;
+  Object.defineProperty(AppState, 'currentState', { configurable: true, value: 'active' });
+  try {
+    const fixture = model('Member', 'active'); fixture.pushEmergency(null, 'trigger');
+    await load(); await openRide(); await user.press(button('Join ride'));
+    await screen.findByRole('header', { name: 'Active SOS' });
+    expect(fetcher.mock.calls.some(([url]) => String(url).endsWith(`/emergencies/${requestId}/receipts`))).toBe(false);
+    await user.press(button('Check SOS app acknowledgements'));
+    expect(await screen.findByText(/1 of 2 intended rider apps acknowledged/)).toBeVisible();
+    expect(screen.getByText(/does not confirm human attention or push delivery/)).toBeVisible();
   } finally { Object.defineProperty(AppState, 'currentState', { configurable: true, value: prior }); }
 });
 

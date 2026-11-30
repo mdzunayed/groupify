@@ -17,6 +17,8 @@ export type RideEmergencyRecord = Readonly<{ id: string; rideId: string; trigger
   triggeredAt: string; state: "active" | "resolved"; resolvedBy: string | null; resolvedAt: string | null }>;
 export type EmergencyActivationReceipt = Readonly<{ emergency: RideEmergencyRecord; deliveryStatus: "unconfirmed" }>;
 export type EmergencyHistoryPage = Readonly<{ rideId: string; emergencies: readonly RideEmergencyRecord[]; nextCursor: string | null }>;
+export type EmergencyForegroundReceiptSummary = Readonly<{ emergencyId: string; intendedRecipients: number;
+  foregroundAcknowledgedRecipients: number }>;
 export type RoutePlan = Readonly<{ id: string; communityId: string; revision: number; destination: RidePoint | null; breakpoints: readonly RidePoint[] }>;
 export type RideIntent = { mode: "immediate" } | { mode: "scheduled"; scheduledFor: string };
 export type RouteInput = { expectedRevision: number; destination: RidePoint | null; breakpoints: readonly RidePoint[] };
@@ -367,6 +369,17 @@ export function createRidesApi(options: Options) {
       const value = await request(path(communityId, id) + "/emergencies/receipts", "POST", { emergencyIds }, undefined, signal);
       if (!exact(value, "emergencyIds") || !Array.isArray(value.emergencyIds) || value.emergencyIds.length !== emergencyIds.length ||
           value.emergencyIds.some((item, index) => item !== emergencyIds[index])) fail("protocol");
+    },
+    async emergencyReceiptSummary(communityId: string, id: string, emergencyId: string,
+      signal?: AbortSignal): Promise<EmergencyForegroundReceiptSummary> {
+      identifier(emergencyId);
+      const value = await request(path(communityId, id) + `/emergencies/${emergencyId}/receipts`, "GET", undefined, undefined, signal);
+      if (!exact(value, "emergencyId,foregroundAcknowledgedRecipients,intendedRecipients") || value.emergencyId !== emergencyId ||
+          typeof value.intendedRecipients !== "number" || !Number.isSafeInteger(value.intendedRecipients) || value.intendedRecipients < 0 ||
+          typeof value.foregroundAcknowledgedRecipients !== "number" || !Number.isSafeInteger(value.foregroundAcknowledgedRecipients) ||
+          value.foregroundAcknowledgedRecipients < 0 || value.foregroundAcknowledgedRecipients > value.intendedRecipients) fail("protocol");
+      return Object.freeze({ emergencyId, intendedRecipients: value.intendedRecipients,
+        foregroundAcknowledgedRecipients: value.foregroundAcknowledgedRecipients });
     },
     async resolveEmergency(communityId: string, id: string, emergencyId: string, signal?: AbortSignal): Promise<ResolvedRideEmergency> {
       const value = await request(path(communityId, id) + `/emergencies/${identifier(emergencyId)}/resolve`, "POST", {}, undefined, signal);

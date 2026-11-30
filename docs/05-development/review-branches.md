@@ -69,9 +69,10 @@ increments; review ancestry before selecting a merge order.
 | 58 | [p12-sos-foreground-control](https://github.com/mdzunayed/groupify/tree/task/p12-sos-foreground-control): Android SOS confirmation and encrypted persist-before-send foreground retry | Root lint/typecheck, 9 Node app checks, 84 Router checks and Android export; physical device, background push and recipient delivery remain open |
 | 59 | [p12-completed-sos-history](https://github.com/mdzunayed/groupify/tree/task/p12-completed-sos-history): joined-rider, location-free completed SOS history and app view | 154 disposable integration cases, 20 migrations, both production image modes, 85 Router checks and Android export; retention policy and audience decision remain open |
 | 60 | [p5-mongodb-identity-alignment](https://github.com/mdzunayed/groupify/tree/task/p5-mongodb-identity-alignment): current Mongo identity namespace in backend fixtures and corrected active decision documents | 74 backend checks, 154 disposable integration cases, 20 migrations, both production image modes, root lint/typecheck, 9 Node app checks and 85 Router checks |
+| 61 | [p12-sos-ack-summary](https://github.com/mdzunayed/groupify/tree/task/p12-sos-ack-summary): triggerer-only aggregate foreground SOS app acknowledgement count | 74 backend checks, 155 disposable integration cases, 20 migrations, both production image modes, 86 Router checks and Android export |
 
-The latest local suite has 9 Node app checks, 85 rendered Router checks, 74
-backend checks and 154 actual MongoDB/PostGIS/Redis integration cases. The
+The latest local suite has 9 Node app checks, 86 rendered Router checks, 74
+backend checks and 155 actual MongoDB/PostGIS/Redis integration cases. The
 production image passed both owned-store and unconfigured smoke checks, and
 Android export passed on the history branch. Native device evidence and delivered OTP are
 still open. Full per-task evidence and limits are in [implementation status](implementation-status.md)

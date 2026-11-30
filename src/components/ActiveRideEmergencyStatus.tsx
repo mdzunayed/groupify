@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AppState, StyleSheet, Text, View } from "react-native";
 
-import { createRidesApi, type ActiveRideEmergency, type CommunityRole } from "../lib/rides-api";
+import { createRidesApi, type ActiveRideEmergency, type CommunityRole, type EmergencyForegroundReceiptSummary } from "../lib/rides-api";
 import { colors, spacing, typography } from "../theme/tokens";
 import { Button } from "./Button";
 import { StateNotice } from "./StateNotice";
@@ -12,6 +12,7 @@ export function ActiveRideEmergencyStatus({ api, communityId, rideId, role }: { 
   const currentApi = useRef(api);
   const resolutionAbort = useRef<AbortController | null>(null);
   const receiptAbort = useRef<AbortController | null>(null);
+  const summaryAbort = useRef<AbortController | null>(null);
   const receiptBusy = useRef(false);
   const acknowledged = useRef(new Set<string>());
   const [emergencies, setEmergencies] = useState<readonly ActiveRideEmergency[]>([]);
@@ -20,10 +21,26 @@ export function ActiveRideEmergencyStatus({ api, communityId, rideId, role }: { 
   const [resolving, setResolving] = useState<string | null>(null);
   const [resolutionError, setResolutionError] = useState(false);
   const [receiptError, setReceiptError] = useState(false);
+  const [summaries, setSummaries] = useState<Record<string, EmergencyForegroundReceiptSummary & { checkedAt: string }>>({});
+  const [summaryBusy, setSummaryBusy] = useState<string | null>(null);
+  const [summaryError, setSummaryError] = useState<string | null>(null);
   const [receiptTick, setReceiptTick] = useState(0);
   const [refresh, setRefresh] = useState(0);
   useEffect(() => { currentApi.current = api; }, [api]);
-  useEffect(() => () => { resolutionAbort.current?.abort(); receiptAbort.current?.abort(); }, []);
+  useEffect(() => () => { resolutionAbort.current?.abort(); receiptAbort.current?.abort(); summaryAbort.current?.abort(); }, []);
+
+  async function checkSummary(emergencyId: string) {
+    if (summaryBusy || AppState.currentState !== "active") return;
+    const controller = new AbortController(); summaryAbort.current = controller;
+    setSummaryBusy(emergencyId); setSummaryError(null);
+    try {
+      const value = await currentApi.current.emergencyReceiptSummary(communityId, rideId, emergencyId, controller.signal);
+      if (controller.signal.aborted) return;
+      setSummaries((current) => ({ ...current, [emergencyId]: { ...value, checkedAt: new Date().toISOString() } }));
+    } catch {
+      if (!controller.signal.aborted) { setSummaries((current) => { const next = { ...current }; delete next[emergencyId]; return next; }); setSummaryError(emergencyId); }
+    } finally { if (!controller.signal.aborted) { setSummaryBusy(null); summaryAbort.current = null; } }
+  }
 
   async function resolve(emergencyId: string) {
     if (resolving || (role !== "Leader" && role !== "Co-leader")) return;
@@ -64,12 +81,13 @@ export function ActiveRideEmergencyStatus({ api, communityId, rideId, role }: { 
         }
         throw new Error("Emergency page limit reached");
       } catch {
-        if (enabled && !signal.aborted) { setEmergencies([]); setStatus("error"); }
+        if (enabled && !signal.aborted) { setEmergencies([]); setSummaries({}); setStatus("error"); }
       } finally { loading = false; controller = null; }
     }
     const listener = AppState.addEventListener("change", (state) => {
       foreground = state === "active";
-      if (!foreground) { controller?.abort(); receiptAbort.current?.abort(); setEmergencies([]); setStatus("checking"); }
+      if (!foreground) { controller?.abort(); receiptAbort.current?.abort(); summaryAbort.current?.abort();
+        setEmergencies([]); setSummaries({}); setSummaryBusy(null); setSummaryError(null); setStatus("checking"); }
       else void load();
     });
     const timer = setInterval(() => { void load(); }, 10000);
@@ -104,6 +122,14 @@ export function ActiveRideEmergencyStatus({ api, communityId, rideId, role }: { 
         message={`Activated ${new Date(emergency.triggeredAt).toLocaleString()}. ${emergency.location
           ? `Last-known point: ${emergency.location.latitude}, ${emergency.location.longitude} · ±${emergency.location.accuracyM} m · captured ${new Date(emergency.location.capturedAt).toLocaleString()}. This is not a live position.`
           : "Location unavailable."} Check on the rider directly and contact local emergency services if needed.`} />
+      {emergency.viewerRelation === "trigger" ? <>
+        {summaries[emergency.id] ? <Text style={styles.note}>{summaries[emergency.id].foregroundAcknowledgedRecipients} of {summaries[emergency.id].intendedRecipients} intended rider apps acknowledged this SOS in the foreground as of {new Date(summaries[emergency.id].checkedAt).toLocaleString()}. This does not confirm human attention or push delivery.</Text> : null}
+        {summaryError === emergency.id ? <StateNotice kind="error" title="SOS app acknowledgements unavailable"
+          message="The latest app acknowledgement count could not be confirmed. Try again when connected." /> : null}
+        <Button label={summaries[emergency.id] ? "Refresh SOS app acknowledgements" : "Check SOS app acknowledgements"}
+          variant="text" disabled={!!summaryBusy} loading={summaryBusy === emergency.id}
+          onPress={() => void checkSummary(emergency.id)} />
+      </> : null}
       {role === "Leader" || role === "Co-leader" ? confirmId === emergency.id ? <>
         <StateNotice title="Resolve this SOS?" message="The active status will close for riders. Emergency history remains recorded." />
         {resolutionError ? <StateNotice kind="error" title="Resolution unconfirmed" message="Refresh emergency status before deciding whether to retry." /> : null}

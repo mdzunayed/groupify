@@ -58,6 +58,19 @@ export class RideEmergencyStatusController {
     return value;
   }
 
+  @Get(":emergencyId/receipts")
+  async receiptSummary(@Param("communityId") communityId: string, @Param("rideId") rideId: string,
+    @Param("emergencyId") emergencyId: string, @Req() request: IncomingMessage,
+    @Res({ passthrough: true }) response: ServerResponse) {
+    if (request.url?.includes("?") || Number(request.headers["content-length"] ?? 0) > 0 ||
+        request.headers["transfer-encoding"] !== undefined) {
+      throw new BadRequestException("Emergency receipt summary request is invalid");
+    }
+    const value = await this.emergencies.receiptSummary(request.headers.authorization, communityId, rideId, emergencyId);
+    response.setHeader("Cache-Control", "no-store");
+    return value;
+  }
+
   @Post(":emergencyId/resolve")
   @HttpCode(200)
   async resolve(@Param("communityId") communityId: string, @Param("rideId") rideId: string,

@@ -222,6 +222,31 @@ test('only intended foreground SOS recipients can acknowledge status and exact r
   await assert.rejects(admin.query(downSql), /Emergency foreground acknowledgement rollback requires no acknowledgements/);
 });
 
+test('only the current SOS triggerer can see aggregate foreground app acknowledgements', async () => {
+  const ledger = app.get(RideEmergencyLedgerService), active = await ride();
+  const emergency = await ledger.activate(member, community, active, randomUUID());
+  const scope = '/v1/communities/{communityId}/rides/{rideId}/emergencies/{emergencyId}/receipts';
+  const path = `/v1/communities/${community}/rides/${active}/emergencies/${emergency.id}/receipts`;
+  async function read(actor = member, requestPath = path) {
+    const response = await fetch((await app.getUrl()) + requestPath, { headers: { Authorization: actor } });
+    return { status: response.status, value: await assertDocumentedResponse(response, scope) };
+  }
+  assert.equal((await read('Bearer unknown')).status, 401);
+  assert.equal((await read(leader)).status, 404);
+  assert.equal((await read(member, path.replace(emergency.id, randomUUID()))).status, 404);
+  assert.equal((await read(member, path + '?recipient=leader')).status, 400);
+  assert.deepEqual(await read(), { status: 200, value: { emergencyId: emergency.id,
+    intendedRecipients: 2, foregroundAcknowledgedRecipients: 0 } });
+  await ledger.acknowledgeForeground(leader, community, active, [emergency.id]);
+  assert.deepEqual((await read()).value, { emergencyId: emergency.id,
+    intendedRecipients: 2, foregroundAcknowledgedRecipients: 1 });
+  await app.get(RideParticipationService).leave(member, community, active);
+  assert.equal((await read()).status, 403);
+  await app.get(RideParticipationService).join(member, community, active);
+  await app.get(RideLifecycleService).end(leader, community, active);
+  assert.equal((await read()).status, 409);
+});
+
 test('current managers resolve once and preserve history after ride completion', async () => {
   const ledger = app.get(RideEmergencyLedgerService), active = await ride();
   const emergency = await ledger.activate(member, community, active, randomUUID());

@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Groupify development HTTP API",
-    "version": "0.17.0",
+    "version": "0.18.0",
     "description": "Development API: MongoDB account authentication and PostgreSQL/PostGIS ride and location workflows. Fixed test OTP 222222 and local account authentication are enabled only with explicit development/test configuration."
   },
   "security": [],
@@ -1282,6 +1282,79 @@
         "responses": {
           "200": {
             "$ref": "#/components/responses/EmergencyForegroundAck"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/rides/{rideId}/emergencies/{emergencyId}/receipts": {
+      "get": {
+        "operationId": "getDevelopmentEmergencyForegroundReceiptSummary",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "Read aggregate foreground app acknowledgements for the caller’s SOS",
+        "description": "Requires the SOS triggerer to remain a current active participant in the active ride. Returns the send-time intended-recipient count and the number whose foreground app reported displaying SOS status. No recipient identifiers, human-read status, push delivery or alert guarantee are returned. Unknown or differently scoped emergencies return 404; no query or body is accepted.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "emergencyId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/EmergencyForegroundReceiptSummary"
           },
           "400": {
             "$ref": "#/components/responses/HttpError"
@@ -4088,6 +4161,29 @@
             "nullable": true
           }
         }
+      },
+      "EmergencyForegroundReceiptSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "emergencyId",
+          "intendedRecipients",
+          "foregroundAcknowledgedRecipients"
+        ],
+        "properties": {
+          "emergencyId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "intendedRecipients": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "foregroundAcknowledgedRecipients": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
       }
     },
     "headers": {
@@ -4893,6 +4989,33 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/CompletedEmergencyHistoryPage"
+            }
+          }
+        }
+      },
+      "EmergencyForegroundReceiptSummary": {
+        "description": "Aggregate foreground app acknowledgements for the caller’s SOS; no human-read or push-delivery claim.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/EmergencyForegroundReceiptSummary"
             }
           }
         }

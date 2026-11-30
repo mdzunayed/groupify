@@ -64,5 +64,6 @@ Records labeled **Proposed** are recommendations for evaluation, not selections 
 | [ADR-057](ADR-057-sos-activation-http.md) | In review | Development SOS activation receipt with delivery explicitly unconfirmed |
 | [ADR-058](ADR-058-android-sos-queue.md) | In review | Android encrypted persist-before-send SOS queue with foreground exact-key retry |
 | [ADR-059](ADR-059-completed-sos-history.md) | In review | Joined-rider access to paged completed-ride SOS history without location or delivery data |
+| [ADR-060](ADR-060-sos-foreground-receipt-summary.md) | In review | Triggerer-only aggregate foreground SOS app acknowledgement counts |
 
 The [system architecture](../system-architecture.md), [flows](../flows-and-security.md), [operations](../operations-and-testing.md), and [research/cost model](../research-cost-capacity.md) use these records as their decision register. The owner requested work through the roadmap on separate phase branches for review; that request does not itself approve the proposed decisions.
