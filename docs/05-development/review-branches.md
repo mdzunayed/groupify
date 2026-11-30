@@ -1,4 +1,4 @@
-# Development review stack — updated 2026-11-24
+# Development review stack — updated 2026-11-30
 
 The branches below remain **in review**, not phase acceptance. A fresh fetch found
 main at `2d2e910`, a merge of the earlier P4 migration-readiness branch. The
@@ -54,9 +54,11 @@ increments; review ancestry before selecting a merge order.
 | 43 | [p11-foreground-chat-sync](https://github.com/mdzunayed/groupify/tree/task/p11-foreground-chat-sync): bounded foreground oldest-first replay and rejection stop | Root lint/typecheck, 26 Node app checks, 84 rendered Router checks and Android JS export; native device proof pending |
 | 44 | [p5-mongodb-account-auth](https://github.com/mdzunayed/groupify/tree/task/p5-mongodb-account-auth): owner-directed MongoDB accounts, password login and fixed test OTP with PostGIS retained | 74 backend checks, 141 actual Mongo/PostGIS/Redis integration cases, production image checks in both store modes, 72 rendered Router checks and Android/web exports; physical device and production identity open |
 | 45 | [p5-mongodb-auth-rate-limits](https://github.com/mdzunayed/groupify/tree/task/p5-mongodb-auth-rate-limits): shared fixed-window Mongo authentication counters and safe 429 UI | 74 backend checks, 142 actual Mongo/PostGIS/Redis integration cases, 73 rendered Router checks, root lint/typecheck and both production image modes; native device proof pending |
+| 46 | [video-inspired-ride-ui](https://github.com/mdzunayed/groupify/tree/task/video-inspired-ride-ui): reference-based mobile hierarchy, motion and ride cards | Root lint/typecheck, 9 Node app checks, 73 Router checks, Android JS export and browser viewport previews; native device proof pending |
+| 47 | [p12-emergency-ledger-core](https://github.com/mdzunayed/groupify/tree/task/p12-emergency-ledger-core): internal durable SOS state and manager resolution | 74 backend checks, 145 disposable integration cases, both production image modes, 17 migrations; no public alert route |
 
 The latest local suite has 9 Node app checks, 73 rendered Router checks, 74
-backend checks and 142 actual MongoDB/PostGIS/Redis integration cases. The
+backend checks and 145 actual MongoDB/PostGIS/Redis integration cases. The
 production image passed both unconfigured and owned-store smoke checks, and
 Android and web exports passed on the parent auth branch. Native device evidence and delivered OTP are
 still open. Full per-task evidence and limits are in [implementation status](implementation-status.md)

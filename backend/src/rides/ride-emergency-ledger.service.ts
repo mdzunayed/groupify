@@ -1,0 +1,68 @@
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+
+import { CommunityAuthorizationService } from "../communities/community-authorization.service";
+import { ActiveRideAuthorizationService } from "./active-ride-authorization.service";
+
+type EmergencyRow = { id: string; ride_id: string; triggered_by: string; request_key: string;
+  triggered_at: Date; resolved_by: string | null; resolved_at: Date | null };
+export type RideEmergencyRecord = Readonly<{ id: string; rideId: string; triggeredBy: string; triggeredAt: string;
+  state: "active" | "resolved"; resolvedBy: string | null; resolvedAt: string | null }>;
+
+function identifier(value: unknown): string {
+  if (typeof value !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) {
+    throw new BadRequestException("Emergency identifier is invalid");
+  }
+  return value.toLowerCase();
+}
+function output(row: EmergencyRow): RideEmergencyRecord {
+  return Object.freeze({ id: row.id, rideId: row.ride_id, triggeredBy: row.triggered_by,
+    triggeredAt: row.triggered_at.toISOString(), state: row.resolved_at ? "resolved" : "active",
+    resolvedBy: row.resolved_by, resolvedAt: row.resolved_at?.toISOString() ?? null });
+}
+
+/** Internal durable state only. A public activation route must also deliver alerts before acknowledging SOS. */
+@Injectable()
+export class RideEmergencyLedgerService {
+  constructor(private readonly activeRides: ActiveRideAuthorizationService,
+    private readonly communities: CommunityAuthorizationService) {}
+
+  async activate(authorization: unknown, communityId: unknown, rideId: unknown, requestKey: unknown): Promise<RideEmergencyRecord> {
+    const selectedKey = identifier(requestKey);
+    return this.activeRides.withParticipant(authorization, communityId, rideId, async (client, context) => {
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+        [JSON.stringify(["sos", context.rideId, context.accountId, selectedKey])]);
+      const prior = (await client.query<EmergencyRow>(`
+        SELECT * FROM ride_emergencies WHERE ride_id = $1 AND triggered_by = $2 AND request_key = $3
+      `, [context.rideId, context.accountId, selectedKey])).rows[0];
+      if (prior) return output(prior);
+      const created = (await client.query<EmergencyRow>(`
+        INSERT INTO ride_emergencies (ride_id, triggered_by, request_key) VALUES ($1, $2, $3) RETURNING *
+      `, [context.rideId, context.accountId, selectedKey])).rows[0];
+      if (!created) throw new Error("Emergency insert has no receipt");
+      return output(created);
+    });
+  }
+
+  async resolve(authorization: unknown, communityId: unknown, rideId: unknown, emergencyId: unknown): Promise<RideEmergencyRecord> {
+    const selectedRide = identifier(rideId), selectedEmergency = identifier(emergencyId);
+    return this.communities.withMembership(authorization, communityId, async (client, context) => {
+      if (context.role !== "Leader" && context.role !== "Co-leader") {
+        throw new ForbiddenException("Emergency resolution requires current management role");
+      }
+      const prior = (await client.query<EmergencyRow>(`
+        SELECT emergency.* FROM ride_emergencies AS emergency
+        JOIN rides AS ride ON ride.id = emergency.ride_id
+        WHERE emergency.id = $1 AND emergency.ride_id = $2 AND ride.community_id = $3
+        FOR UPDATE OF emergency
+      `, [selectedEmergency, selectedRide, context.communityId])).rows[0];
+      if (!prior) throw new NotFoundException("Emergency is unavailable");
+      if (prior.resolved_at) return output(prior);
+      const resolved = (await client.query<EmergencyRow>(`
+        UPDATE ride_emergencies SET resolved_by = $1, resolved_at = clock_timestamp()
+        WHERE id = $2 RETURNING *
+      `, [context.accountId, selectedEmergency])).rows[0];
+      if (!resolved) throw new Error("Emergency resolution has no receipt");
+      return output(resolved);
+    });
+  }
+}

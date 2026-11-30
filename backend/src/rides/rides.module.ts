@@ -12,11 +12,12 @@ import { RideWorkflowsController } from "./ride-workflows.controller";
 import { RideEventsService } from "./ride-events.service";
 import { RideEventsController } from "./ride-events.controller";
 import { ActiveRideAuthorizationService } from "./active-ride-authorization.service";
+import { RideEmergencyLedgerService } from "./ride-emergency-ledger.service";
 
 @Module({
   imports: [CommunitiesModule],
   controllers: [RidesController, RideRoutesController, RideWorkflowsController, RideEventsController],
-  providers: [RideCreationService, RideLifecycleService, RideRouteService, RideQueryService, RideParticipationService, RideEventsService, ActiveRideAuthorizationService],
-  exports: [RideCreationService, RideLifecycleService, RideRouteService, RideQueryService, RideParticipationService, RideEventsService, ActiveRideAuthorizationService],
+  providers: [RideCreationService, RideLifecycleService, RideRouteService, RideQueryService, RideParticipationService, RideEventsService, ActiveRideAuthorizationService, RideEmergencyLedgerService],
+  exports: [RideCreationService, RideLifecycleService, RideRouteService, RideQueryService, RideParticipationService, RideEventsService, ActiveRideAuthorizationService, RideEmergencyLedgerService],
 })
 export class RidesModule {}

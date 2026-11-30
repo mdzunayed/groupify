@@ -31,6 +31,7 @@ Each bullet below is explicitly labeled as an **Approved decision** or **Open qu
 - **Approved decision:** Background and locked-screen PTT is required, subject to Android validation.
 - **Approved decision:** Active ride participants can use group text chat, which has delivery/read status, Leader announcements, and offline queuing and synchronization where required.
 - **Approved decision:** Active ride participants can manually activate SOS; it alerts active ride members with live or last-known location when available. Its status remains visible until resolved; a Leader or Co-leader can resolve the emergency. Emergency history is retained.
+- **Approved decision (2026-11-30):** An SOS alert still goes to active ride members when neither live nor last-known location is available, with location clearly marked unavailable. An offline activation remains pending and retries automatically when connectivity returns; pending or server-accepted state must not be shown as recipient delivery.
 - **Approved decision:** SOS, essential communication, and basic navigation remain free under the hybrid-freemium direction.
 - **Open question:** PTT behavior between Leaders and Co-leaders, queuing, media handoff and stale-session recovery; permissions for other announcements and any chat access outside active ride participants; and emergency-history retention duration remain undecided.
 
