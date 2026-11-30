@@ -1,13 +1,15 @@
 import { useState } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
+import { Image } from "expo-image";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { BrandMark } from "../components/BrandMark";
 import { Button } from "../components/Button";
+import { Entrance } from "../components/Entrance";
 import { TextField } from "../components/TextField";
 import { useAccountAuth } from "../lib/account-auth";
-import { colors, spacing, typography } from "../theme/tokens";
+import { colors, radius, spacing, typography } from "../theme/tokens";
 
 type Mode = "register" | "login";
 export default function Index() {
@@ -43,8 +45,15 @@ export default function Index() {
     <StatusBar style="dark" />
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content,
       { paddingTop: Math.max(insets.top, 24) + 24, paddingBottom: Math.max(insets.bottom, 24) }]}>
-      <BrandMark size={54} showName showTagline />
-      <Text accessibilityRole="header" style={styles.title}>{step === "otp" ? "Verify your account" : mode === "register" ? "Create your account" : "Welcome back"}</Text>
+      <Entrance><BrandMark size={40} showName /></Entrance>
+      {step === "credentials" ? <Entrance delay={90} style={styles.hero}>
+        <Image source={require("../../assets/images/ride-panorama.png")} contentFit="cover" accessible={false} style={styles.heroImage} />
+        <Text style={styles.heroCaption}>BETTER RIDES, TOGETHER</Text>
+      </Entrance> : null}
+      <Entrance delay={140}>
+        <Text style={styles.eyebrow}>{step === "otp" ? "ONE MORE STEP" : mode === "register" ? "JOIN THE RIDE" : "WELCOME BACK"}</Text>
+        <Text accessibilityRole="header" style={styles.title}>{step === "otp" ? "Verify your account" : mode === "register" ? "Create your account" : "Welcome back"}</Text>
+      </Entrance>
       {step === "credentials" ? <View style={styles.fields}>
         {mode === "register" ? <TextField label="Name" value={displayName} onChangeText={setDisplayName} autoComplete="name" editable={!busy} placeholder="Your name" /> : null}
         <TextField label="Username" value={username} onChangeText={setUsername} autoCapitalize="none" autoCorrect={false} editable={!busy} placeholder="At least 3 characters" />
@@ -69,9 +78,13 @@ export default function Index() {
 }
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  content: { flexGrow: 1, width: "100%", maxWidth: 430, alignSelf: "center", paddingHorizontal: spacing.xl, gap: spacing.xl },
-  title: { ...typography.heading1, color: colors.text, marginTop: spacing.xl },
-  fields: { gap: spacing.lg },
+  content: { flexGrow: 1, width: "100%", maxWidth: 430, alignSelf: "center", paddingHorizontal: spacing.xl, gap: spacing.lg },
+  hero: { height: 156, overflow: "hidden", borderRadius: radius.xxl, backgroundColor: colors.text },
+  heroImage: { width: "100%", height: "100%" },
+  heroCaption: { ...typography.caption, color: colors.onBrand, backgroundColor: colors.text, borderRadius: radius.pill, overflow: "hidden", position: "absolute", bottom: spacing.md, left: spacing.md, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, letterSpacing: 1 },
+  eyebrow: { ...typography.caption, color: colors.brand, letterSpacing: 1.3, marginBottom: spacing.sm },
+  title: { ...typography.display, fontSize: 35, lineHeight: 40, color: colors.text },
+  fields: { gap: spacing.lg, backgroundColor: colors.surface, borderRadius: radius.xxl, borderWidth: 1, borderColor: colors.border, padding: spacing.xl },
   subtitle: { ...typography.bodySmall, color: colors.textMuted },
   error: { ...typography.bodySmall, color: colors.dangerText },
   link: { minHeight: 48, alignItems: "center", justifyContent: "center" },

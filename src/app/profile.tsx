@@ -7,6 +7,8 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Button } from "../components/Button";
+import { BottomTabs } from "../components/BottomTabs";
+import { Entrance } from "../components/Entrance";
 import { StateNotice } from "../components/StateNotice";
 import { StateScreen } from "../components/StateScreen";
 import { TextField } from "../components/TextField";
@@ -107,11 +109,14 @@ function ProfileEditor({ getToken }: { getToken: () => Promise<string | null> })
   }
 
   return (
-    <ScrollView style={styles.screen} keyboardShouldPersistTaps="handled" contentContainerStyle={[
+    <View style={styles.screen}><ScrollView style={styles.scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={[
       styles.content, { paddingTop: insets.top + spacing.lg, paddingBottom: insets.bottom + spacing.xl },
     ]}>
       <StatusBar style="dark" />
-      <Text accessibilityRole="header" style={styles.title}>Rider details</Text>
+      <Entrance>
+        <Text style={styles.eyebrow}>YOUR SPACE</Text>
+        <Text accessibilityRole="header" style={styles.title}>Rider details</Text>
+      </Entrance>
       {!api ? <StateNotice title="Rider details unavailable" message="Rider details are not available in this build. Please try a configured development build." /> : <>
         <Text style={styles.body}>Edit your name, riding type and optional vehicle details.</Text>
         {notice ? <StateNotice {...notice} kind={notice.error ? "error" : "info"} /> : null}
@@ -133,18 +138,21 @@ function ProfileEditor({ getToken }: { getToken: () => Promise<string | null> })
           {reloadRequired ? <Button label="Reload saved details" loadingLabel="Reloading details…" loading={busy === "open"} onPress={() => { void request("open"); }} /> : null}
         </> : null}
       </>}
-      <Button label="Back to home" variant="text" onPress={() => router.replace("/home")} />
-    </ScrollView>
+      <Button label="Back to home" variant="text" style={styles.backButton} onPress={() => router.replace("/home")} />
+    </ScrollView><BottomTabs active="profile" bottomInset={insets.bottom} /></View>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  content: { paddingHorizontal: spacing.xl, gap: spacing.lg },
-  title: { ...typography.heading2, color: colors.text },
+  scroll: { flex: 1 },
+  content: { width: "100%", maxWidth: 520, alignSelf: "center", paddingHorizontal: spacing.xl, gap: spacing.lg },
+  eyebrow: { ...typography.caption, color: colors.brand, letterSpacing: 1.3 },
+  title: { ...typography.display, color: colors.text },
   body: { ...typography.body, color: colors.text },
   label: { ...typography.bodySmall, color: colors.text },
-  choices: { gap: spacing.sm },
+  choices: { gap: spacing.sm, backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: radius.xl, padding: spacing.lg },
   choice: { minHeight: 48, padding: spacing.md, borderWidth: 1, borderColor: colors.textMuted, borderRadius: radius.lg, backgroundColor: colors.surface },
   selected: { borderColor: colors.brand, borderWidth: 2 },
+  backButton: { alignSelf: "flex-start" },
 });

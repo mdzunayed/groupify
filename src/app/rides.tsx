@@ -9,6 +9,8 @@ import { AppState, Platform, Pressable, ScrollView, StyleSheet, Text, View } fro
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Button } from "../components/Button";
+import { BottomTabs } from "../components/BottomTabs";
+import { Entrance } from "../components/Entrance";
 import { ActiveRideLocations } from "../components/ActiveRideLocations";
 import { ActiveRideChat } from "../components/ActiveRideChat";
 import { ForegroundRideSharing } from "../components/ForegroundRideSharing";
@@ -18,7 +20,7 @@ import { StateScreen } from "../components/StateScreen";
 import { TextField } from "../components/TextField";
 import { ProfileApiError } from "../lib/profile-api";
 import { createRidesApi, RidesApiError, type Community, type CommunityRole, type Ride, type RideEvent, type RideIntent, type RidePoint, type RoutePlan } from "../lib/rides-api";
-import { colors, spacing, typography } from "../theme/tokens";
+import { colors, radius, spacing, typography } from "../theme/tokens";
 
 type PointDraft = { latitude: string; longitude: string };
 type RouteDraft = { destination: PointDraft | null; breakpoints: PointDraft[] };
@@ -303,40 +305,56 @@ function RideWorkspace({ identityKey, getToken }: { identityKey: string; getToke
     </View>;
   }
 
-  return <ScrollView style={styles.screen} keyboardShouldPersistTaps="handled" contentContainerStyle={[
+  return <View style={styles.screen}><ScrollView style={styles.scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={[
     styles.content, { paddingTop: insets.top + spacing.lg, paddingBottom: insets.bottom + spacing.xl },
   ]}>
     <StatusBar style="dark" />
-    <Text accessibilityRole="header" style={styles.title}>{selected ? "Ride details" : community ? community.name : "Rides"}</Text>
+    <Entrance style={styles.pageHeading}>
+      <Text style={styles.eyebrow}>{selected ? "YOUR JOURNEY" : community ? "COMMUNITY RIDES" : "MOVE TOGETHER"}</Text>
+      <Text accessibilityRole="header" style={styles.title}>{selected ? "Ride details" : community ? community.name : "Rides"}</Text>
+      <Text style={styles.intro}>{selected ? "Your route and ride activity in one place." : community ? "Choose a ride, or plan the next one together." : "Find your community and the rides you share."}</Text>
+    </Entrance>
     {!api ? <StateNotice title="Rides unavailable" message="Rides are not available in this build. Please use a configured development build." /> : <>
       {!opened && !blocked ? <Button label="Load rides" loading={busy === "open"} disabled={unavailable} onPress={open} /> : null}
       {opened && !community ? <>
         {communities.length === 0 ? <StateNotice title="No communities yet" message="Rides appear here when you belong to a community." /> : null}
-        {communities.map((item) => <Button key={item.id} label={item.name} variant="text" disabled={unavailable || !!communityCreation} onPress={() => openCommunity(item)} />)}
+        {communities.map((item, index) => <Entrance key={item.id} delay={Math.min(index, 5) * 60}><Pressable accessibilityRole="button" accessibilityLabel={item.name}
+          disabled={unavailable || !!communityCreation} onPress={() => openCommunity(item)}
+          style={({ pressed }) => [styles.selectionCard, pressed && styles.pressed]}>
+          <View style={styles.communitySymbol}><Text style={styles.communitySymbolText}>{item.name.slice(0, 1).toUpperCase()}</Text></View>
+          <View style={styles.selectionCopy}><Text style={styles.cardTitle}>{item.name}</Text><Text style={styles.cardMeta}>{item.role} · Community</Text></View>
+          <Text style={styles.chevron}>›</Text>
+        </Pressable></Entrance>)}
         {communityCursor ? <Button label="More communities" disabled={unavailable} onPress={() => {
           void run("communities", (client, signal) => client.communities(communityCursor, signal), (page) => {
             setCommunities((current) => [...new Map([...current, ...page.communities].map((item) => [item.id, item])).values()]); setCommunityCursor(page.nextCursor);
           });
         }} /> : null}
         <Button label="Refresh communities" variant="text" disabled={unavailable} onPress={open} />
-        <View style={styles.group}>
+        <View style={styles.panel}>
           <Text accessibilityRole="header" style={styles.subheading}>Create a community</Text>
+          <Text style={styles.muted}>Give your group a name to start planning rides.</Text>
           <TextField label="Community name" value={communityName} editable={!unavailable && !communityCreation} onChangeText={setCommunityName} />
           <Button label={communityCreation ? "Retry community creation" : "Create community"} disabled={unavailable} loading={busy === "community-create"} onPress={createCommunity} />
         </View>
       </> : null}
       {community && !selected ? <>
         {rides.length === 0 ? <StateNotice title="No rides yet" message="Your community has no rides to show." /> : null}
-        {rides.map((ride) => <View key={ride.id} style={styles.group}>
-          <Text style={styles.body}>{ride.state === "draft" ? "Draft" : ride.state === "active" ? "Active" : "Completed"}{ride.joined ? " · Joined" : ""}</Text>
-          <Button label={rideLabel(ride)} variant="text" disabled={unavailable} onPress={() => openRide(ride.id)} />
-        </View>)}
+        {rides.map((ride, index) => <Entrance key={ride.id} delay={Math.min(index, 5) * 60}><Pressable accessibilityRole="button" accessibilityLabel={rideLabel(ride)}
+          disabled={unavailable} onPress={() => openRide(ride.id)} style={({ pressed }) => [styles.rideCard, pressed && styles.pressed]}>
+          <View style={styles.rideCardTop}>
+            <Text style={[styles.statusPill, ride.state === "active" && styles.statusActive]}>{ride.state === "draft" ? "Draft" : ride.state === "active" ? "Active" : "Completed"}</Text>
+            {ride.joined ? <Text style={styles.joined}>● Joined</Text> : null}
+          </View>
+          <Text style={styles.cardTitle}>{ride.mode === "scheduled" ? "Scheduled ride" : "Immediate ride"}</Text>
+          <View style={styles.rideCardBottom}><Text style={styles.cardMeta}>{new Date(ride.scheduledFor ?? ride.createdAt).toLocaleString()}</Text><Text style={styles.chevron}>›</Text></View>
+        </Pressable></Entrance>)}
         {rideCursor ? <Button label="More rides" disabled={unavailable} onPress={() => openCommunity(community, true)} /> : null}
         <Button label="Refresh rides" variant="text" disabled={unavailable} onPress={() => openCommunity(community)} />
-        {canManage ? <View style={styles.group}>
+        {canManage ? <View style={styles.panel}>
           <Text accessibilityRole="header" style={styles.subheading}>Create a ride</Text>
           <View accessibilityRole="radiogroup" style={styles.row}>
-            {(["immediate", "scheduled"] as const).map((value) => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: mode === value, disabled: unavailable || !!creation }} disabled={unavailable || !!creation} onPress={() => setMode(value)} style={styles.choice}>
+            {(["immediate", "scheduled"] as const).map((value) => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: mode === value, disabled: unavailable || !!creation }} disabled={unavailable || !!creation} onPress={() => setMode(value)} style={[styles.choice, mode === value && styles.choiceSelected]}>
               <Text style={[styles.body, mode === value && styles.chosen]}>{value === "immediate" ? "Immediate" : "Scheduled"}</Text>
             </Pressable>)}
           </View>
@@ -352,10 +370,14 @@ function RideWorkspace({ identityKey, getToken }: { identityKey: string; getToke
         }} />
       </> : null}
       {selected && plan ? <>
-        <Text style={styles.body}>{rideLabel(selected)}</Text>
-        <Text style={styles.subheading}>{selected.state === "draft" ? "Draft" : selected.state === "active" ? "Active" : "Completed"}{selected.joined ? " · Joined" : ""}</Text>
-        <Text accessibilityRole="header" style={styles.subheading}>Route</Text>
-        <RideMap plan={plan} onPick={mapPick ? pickPoint : undefined} />
+        <Entrance style={styles.detailSummary}>
+          <Text style={styles.cardMeta}>{rideLabel(selected)}</Text>
+          <Text style={styles.subheading}>{selected.state === "draft" ? "Draft" : selected.state === "active" ? "Active" : "Completed"}{selected.joined ? " · Joined" : ""}</Text>
+        </Entrance>
+        <Entrance delay={90} style={styles.routePanel}>
+          <Text accessibilityRole="header" style={styles.subheading}>Route</Text>
+          <RideMap plan={plan} onPick={mapPick ? pickPoint : undefined} />
+        </Entrance>
         {editableRoute && Platform.OS === "android" && Constants.appOwnership !== "expo" ? <>
           <Text style={styles.body}>The map shows saved waypoints. Select a point on the map, then save the route to keep it.</Text>
           <Button label={mapPick === "destination" ? "Cancel map selection" : "Choose destination on map"} variant="text"
@@ -406,18 +428,42 @@ function RideWorkspace({ identityKey, getToken }: { identityKey: string; getToke
       {community && eventWarning ? <StateNotice title="Ride updates unavailable" message="Refresh rides to check for recent changes." /> : null}
     </>}
     {notice ? <StateNotice kind={notice.error ? "error" : "info"} title={notice.title} message={notice.message} /> : null}
-    {!community ? <Button label="Back to home" variant="text" disabled={!!busy} onPress={() => router.replace("/home")} /> : null}
-  </ScrollView>;
+    {!community ? <Button label="Back to home" variant="text" style={styles.backButton} disabled={!!busy} onPress={() => router.replace("/home")} /> : null}
+  </ScrollView>{!selected ? <BottomTabs active="rides" bottomInset={insets.bottom} /> : null}</View>;
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  content: { paddingHorizontal: spacing.xl, gap: spacing.lg },
-  title: { ...typography.heading2, color: colors.text },
+  scroll: { flex: 1 },
+  content: { width: "100%", maxWidth: 520, alignSelf: "center", paddingHorizontal: spacing.xl, gap: spacing.lg },
+  pageHeading: { gap: spacing.sm, marginBottom: spacing.sm },
+  eyebrow: { ...typography.caption, color: colors.brand, letterSpacing: 1.3 },
+  title: { ...typography.display, color: colors.text },
+  intro: { ...typography.bodySmall, color: colors.textMuted },
   subheading: { ...typography.heading3, color: colors.text },
   body: { ...typography.body, color: colors.text },
+  muted: { ...typography.bodySmall, color: colors.textMuted },
   group: { gap: spacing.md, paddingVertical: spacing.md },
+  panel: { gap: spacing.md, padding: spacing.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radius.xxl },
+  selectionCard: { flexDirection: "row", alignItems: "center", gap: spacing.md, minHeight: 86, padding: spacing.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radius.xl },
+  communitySymbol: { width: 48, height: 48, backgroundColor: colors.accentSoft, borderRadius: radius.lg, alignItems: "center", justifyContent: "center" },
+  communitySymbolText: { ...typography.heading2, color: colors.brand },
+  selectionCopy: { flex: 1, gap: spacing.xs },
+  cardTitle: { ...typography.body, color: colors.text, fontFamily: "Inter_700Bold" },
+  cardMeta: { ...typography.bodySmall, color: colors.textMuted },
+  chevron: { fontSize: 28, lineHeight: 30, color: colors.brand },
+  rideCard: { padding: spacing.lg, gap: spacing.md, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radius.xl },
+  rideCardTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  statusPill: { ...typography.caption, color: colors.textMuted, backgroundColor: colors.surfaceMuted, overflow: "hidden", borderRadius: radius.pill, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+  statusActive: { color: colors.successText, backgroundColor: colors.successBackground },
+  joined: { ...typography.caption, color: colors.successText },
+  rideCardBottom: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  detailSummary: { padding: spacing.lg, gap: spacing.sm, backgroundColor: colors.surface, borderRadius: radius.xl },
+  routePanel: { gap: spacing.md, padding: spacing.lg, backgroundColor: colors.surface, borderRadius: radius.xl },
   row: { flexDirection: "row", flexWrap: "wrap", gap: spacing.md },
-  choice: { minHeight: 48, padding: spacing.md, justifyContent: "center" },
+  choice: { minHeight: 48, paddingHorizontal: spacing.lg, paddingVertical: spacing.md, justifyContent: "center", borderRadius: radius.pill, backgroundColor: colors.surfaceMuted },
+  choiceSelected: { backgroundColor: colors.accentSoft },
   chosen: { color: colors.brand, fontFamily: "Inter_700Bold" },
+  pressed: { opacity: 0.75 },
+  backButton: { alignSelf: "flex-start" },
 });

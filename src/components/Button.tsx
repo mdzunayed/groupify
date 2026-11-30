@@ -35,9 +35,9 @@ export function Button({ label, loadingLabel, onPress, disabled = false, loading
 }
 
 const styles = StyleSheet.create({
-  button: { minHeight: 48, paddingVertical: spacing.md, paddingHorizontal: spacing.lg, borderRadius: radius.lg, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: spacing.sm },
+  button: { minHeight: 52, paddingVertical: spacing.md, paddingHorizontal: spacing.lg, borderRadius: radius.pill, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: spacing.sm },
   primaryButton: { backgroundColor: colors.brand },
-  textButton: { backgroundColor: colors.surface },
+  textButton: { backgroundColor: colors.accentSoft },
   label: { ...typography.body, fontFamily: "Inter_600SemiBold", textAlign: "center", flexShrink: 1 },
   disabled: { opacity: 0.6 },
   pressed: { transform: [{ scale: 0.98 }] },
