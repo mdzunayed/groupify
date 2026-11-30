@@ -61,8 +61,9 @@ increments; review ancestry before selecting a merge order.
 | 50 | [p13-participant-history](https://github.com/mdzunayed/groupify/tree/task/p13-participant-history): current-member history of completed rides the rider joined | 149 disposable integration cases, 19 migrations, both production image modes, 74 rendered Router checks and Android export; statistics and retention scheduling remain open |
 | 51 | [p13-ride-statistics](https://github.com/mdzunayed/groupify/tree/task/p13-ride-statistics): complete joined-ride count, duration total and latest completion | 149 disposable integration cases, 19 migrations, both production image modes, 74 rendered Router checks and Android export; retention scheduling remains open |
 | 52 | [p12-emergency-active-status](https://github.com/mdzunayed/groupify/tree/task/p12-emergency-active-status): active SOS status read for current ride participants and foreground view | 150 disposable integration cases, 19 migrations, both production image modes, 75 rendered Router checks and Android export; activation/alert transport still open |
+| 53 | [p12-sos-status-location](https://github.com/mdzunayed/groupify/tree/task/p12-sos-status-location): consented last-known SOS point or explicit location-unavailable marker | 150 disposable integration cases, 19 migrations, both production image modes, 76 rendered Router checks and Android export; activation/alert transport still open |
 
-The latest local suite has 9 Node app checks, 75 rendered Router checks, 74
+The latest local suite has 9 Node app checks, 76 rendered Router checks, 74
 backend checks and 150 actual MongoDB/PostGIS/Redis integration cases. The
 production image passed both owned-store and unconfigured smoke checks, and
 Android export passed on the history branch. Native device evidence and delivered OTP are

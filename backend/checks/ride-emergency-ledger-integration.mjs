@@ -110,7 +110,7 @@ test('active participants can read unresolved SOS status without location or del
   const page = await read();
   assert.deepEqual(page.emergencies.map((value) => value.id), [second.id, first.id]);
   assert.equal(page.nextCursor, null);
-  assert.ok(!JSON.stringify(page).includes('location'));
+  assert.ok(page.emergencies.every((value) => value.location === null));
   await ledger.resolve(coleader, community, active, second.id);
   assert.deepEqual((await read()).emergencies.map((value) => value.id), [first.id]);
   assert.deepEqual((await read(coleader, `?after=${second.id}`)).emergencies.map((value) => value.id), [first.id]);
@@ -167,8 +167,12 @@ test('activation snapshots only other currently eligible participants without cl
 
 test('emergency links a consented last-known sample and releases precise location on sample purge', async () => {
   const active = await ride(), ledger = app.get(RideEmergencyLedgerService);
+  const status = async () => assertDocumentedResponse(await fetch((await app.getUrl()) +
+    `/v1/communities/${community}/rides/${active}/emergencies/active`, { headers: { Authorization: leader } }),
+  '/v1/communities/{communityId}/rides/{rideId}/emergencies/active');
   const unavailable = await ledger.activate(member, community, active, randomUUID());
   assert.equal((await admin.query('SELECT location_sample_id FROM ride_emergencies WHERE id = $1', [unavailable.id])).rows[0].location_sample_id, null);
+  assert.equal((await status()).emergencies.find((value) => value.id === unavailable.id).location, null);
   await app.get(LocationConsentService).set(member, community, active, true);
   await new Promise((resolve) => setTimeout(resolve, 20));
   const sampleId = randomUUID();
@@ -177,9 +181,18 @@ test('emergency links a consented last-known sample and releases precise locatio
   const linked = await ledger.activate(member, community, active, randomUUID());
   assert.equal((await admin.query('SELECT location_sample_id FROM ride_emergencies WHERE id = $1', [linked.id])).rows[0].location_sample_id, sampleId);
   assert.equal((await admin.query('SELECT location_sample_id FROM ride_emergencies WHERE id = $1', [unavailable.id])).rows[0].location_sample_id, null);
+  const visible = (await status()).emergencies.find((value) => value.id === linked.id).location;
+  assert.equal(visible.latitude, 23.8); assert.equal(visible.longitude, 90.4); assert.equal(visible.accuracyM, 12);
+  assert.ok(Date.parse(visible.capturedAt) <= Date.parse(linked.triggeredAt));
+  await admin.query("UPDATE accounts SET state = 'deactivated' WHERE id = $1", [accounts[1]]);
+  assert.equal((await status()).emergencies.find((value) => value.id === linked.id).location, null);
+  await admin.query("UPDATE accounts SET state = 'active' WHERE id = $1", [accounts[1]]);
+  await app.get(LocationConsentService).set(member, community, active, false);
+  assert.equal((await status()).emergencies.find((value) => value.id === linked.id).location, null);
   let downSql = ''; locationMigration.down({ sql(value) { downSql = value; } });
   await assert.rejects(admin.query(downSql), /Emergency location rollback requires no linked samples/);
   await admin.query('DELETE FROM ride_location_samples WHERE sample_id = $1', [sampleId]);
   assert.equal((await admin.query('SELECT location_sample_id FROM ride_emergencies WHERE id = $1', [linked.id])).rows[0].location_sample_id, null);
+  assert.equal((await status()).emergencies.find((value) => value.id === linked.id).location, null);
   assert.equal((await admin.query('SELECT count(*)::int AS count FROM ride_emergencies WHERE id = $1', [linked.id])).rows[0].count, 1);
 });

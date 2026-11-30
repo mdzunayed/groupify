@@ -4,9 +4,12 @@ import { CommunityAuthorizationService } from "../communities/community-authoriz
 import { ActiveRideAuthorizationService } from "./active-ride-authorization.service";
 
 type EmergencyRow = { id: string; ride_id: string; triggered_by: string; request_key: string;
-  triggered_at: Date; resolved_by: string | null; resolved_at: Date | null };
+  triggered_at: Date; resolved_by: string | null; resolved_at: Date | null; location_sample_id: string | null };
+type LocationRow = { emergency_id: string; latitude: string; longitude: string; accuracy_m: string; captured_at: Date };
 export type RideEmergencyRecord = Readonly<{ id: string; rideId: string; triggeredBy: string; triggeredAt: string;
   state: "active" | "resolved"; resolvedBy: string | null; resolvedAt: string | null }>;
+export type ActiveEmergencyStatus = RideEmergencyRecord & Readonly<{ location: Readonly<{
+  latitude: number; longitude: number; accuracyM: number; capturedAt: string }> | null }>;
 
 function identifier(value: unknown): string {
   if (typeof value !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) {
@@ -81,7 +84,35 @@ export class RideEmergencyLedgerService {
         ORDER BY emergency.triggered_at DESC, emergency.id DESC LIMIT 51
         FOR SHARE OF emergency
       `, [context.rideId, cursor]);
-      const emergencies = Object.freeze(result.rows.slice(0, 50).map(output));
+      const rows = result.rows.slice(0, 50);
+      const linked = rows.filter((row) => row.location_sample_id !== null).map((row) => row.id);
+      const locations = linked.length ? (await client.query<LocationRow>(`
+        SELECT emergency.id AS emergency_id, sample.latitude, sample.longitude, sample.accuracy_m, sample.captured_at
+        FROM ride_emergencies AS emergency
+        JOIN ride_location_samples AS sample ON sample.sample_id = emergency.location_sample_id
+          AND sample.ride_id = emergency.ride_id AND sample.account_id = emergency.triggered_by
+        JOIN ride_location_consents AS consent ON consent.ride_id = sample.ride_id
+          AND consent.account_id = sample.account_id
+        JOIN ride_participants AS participant ON participant.ride_id = sample.ride_id
+          AND participant.account_id = sample.account_id
+        JOIN rides AS ride ON ride.id = emergency.ride_id
+        JOIN community_memberships AS membership ON membership.community_id = ride.community_id
+          AND membership.account_id = sample.account_id
+        JOIN accounts AS account ON account.id = sample.account_id AND account.state = 'active'
+        WHERE emergency.id = ANY($1::uuid[]) AND emergency.ride_id = $2 AND emergency.resolved_at IS NULL
+          AND consent.revoked_at IS NULL AND participant.left_at IS NULL
+          AND sample.captured_at >= GREATEST(consent.granted_at, participant.joined_at)
+          AND sample.captured_at <= emergency.triggered_at
+          AND sample.captured_at >= clock_timestamp() - interval '30 days'
+          AND sample.received_at >= clock_timestamp() - interval '30 days'
+        FOR SHARE OF emergency, sample, consent, participant, membership, account
+      `, [linked, context.rideId])).rows : [];
+      const byEmergency = new Map(locations.map((row) => [row.emergency_id, row]));
+      const emergencies: readonly ActiveEmergencyStatus[] = Object.freeze(rows.map((row) => {
+        const location = byEmergency.get(row.id);
+        return Object.freeze({ ...output(row), location: location ? Object.freeze({ latitude: Number(location.latitude),
+          longitude: Number(location.longitude), accuracyM: Number(location.accuracy_m), capturedAt: location.captured_at.toISOString() }) : null });
+      }));
       return Object.freeze({ rideId: context.rideId, emergencies,
         nextCursor: result.rows.length > 50 ? emergencies[49].id : null });
     });

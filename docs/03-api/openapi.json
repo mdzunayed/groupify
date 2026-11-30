@@ -1021,7 +1021,7 @@
           "Rides"
         ],
         "summary": "List active emergency status for current ride participants",
-        "description": "Requires an active account, current community membership and current participation in an active ride. Lists unresolved emergency status visible to all current participants, including riders who joined after activation. This read endpoint is not an alert delivery channel and does not return location or delivery evidence. Activation remains internal until delivery is implemented. A cursor may refer to a resolved emergency from the same ride.",
+        "description": "Requires an active account, current community membership and current participation in an active ride. Lists unresolved emergency status visible to all current participants, including riders who joined after activation. A currently eligible linked sample is shown as last-known with capture time; otherwise location is null. This read endpoint is not an alert delivery channel and has no delivery evidence. Activation remains internal until delivery is implemented. A cursor may refer to a resolved emergency from the same ride.",
         "security": [
           {
             "DevelopmentBearer": []
@@ -3465,7 +3465,8 @@
           "triggeredAt",
           "state",
           "resolvedBy",
-          "resolvedAt"
+          "resolvedAt",
+          "location"
         ],
         "properties": {
           "id": {
@@ -3503,6 +3504,38 @@
             "enum": [
               null
             ]
+          },
+          "location": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "latitude",
+              "longitude",
+              "accuracyM",
+              "capturedAt"
+            ],
+            "properties": {
+              "latitude": {
+                "type": "number",
+                "minimum": -90,
+                "maximum": 90
+              },
+              "longitude": {
+                "type": "number",
+                "minimum": -180,
+                "maximum": 180
+              },
+              "accuracyM": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 10000
+              },
+              "capturedAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "nullable": true
           }
         }
       },
@@ -4207,7 +4240,7 @@
         }
       },
       "ActiveEmergencyPage": {
-        "description": "Current active ride emergency status, without alert delivery or location evidence.",
+        "description": "Current active ride emergency status with an optional consented last-known point, without alert delivery evidence.",
         "headers": {
           "X-Request-Id": {
             "required": true,

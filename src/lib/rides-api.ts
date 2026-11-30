@@ -8,7 +8,7 @@ export type RidePoint = Readonly<{ latitude: number; longitude: number }>;
 export type RideHistoryEntry = Readonly<{ ride: Ride; durationSeconds: number; destination: RidePoint | null; breakpointCount: number }>;
 export type RideStatistics = Readonly<{ completedRides: number; totalDurationSeconds: number; latestRideAt: string | null }>;
 export type ActiveRideEmergency = Readonly<{ id: string; rideId: string; triggeredBy: string; triggeredAt: string;
-  state: "active"; resolvedBy: null; resolvedAt: null }>;
+  state: "active"; resolvedBy: null; resolvedAt: null; location: Readonly<RidePoint & { accuracyM: number; capturedAt: string }> | null }>;
 export type ActiveRideEmergencyPage = Readonly<{ rideId: string; emergencies: readonly ActiveRideEmergency[]; nextCursor: string | null }>;
 export type RoutePlan = Readonly<{ id: string; communityId: string; revision: number; destination: RidePoint | null; breakpoints: readonly RidePoint[] }>;
 export type RideIntent = { mode: "immediate" } | { mode: "scheduled"; scheduledFor: string };
@@ -87,10 +87,20 @@ function historyEntry(value: unknown, communityId: string): RideHistoryEntry {
     destination: value.destination === null ? null : point(value.destination) });
 }
 function activeEmergency(value: unknown, rideId: string): ActiveRideEmergency {
-  if (!exact(value, "id,resolvedAt,resolvedBy,rideId,state,triggeredAt,triggeredBy") || !uuid(value.id) ||
+  if (!exact(value, "id,location,resolvedAt,resolvedBy,rideId,state,triggeredAt,triggeredBy") || !uuid(value.id) ||
       value.rideId !== rideId || !uuid(value.triggeredBy) || !instant(value.triggeredAt) ||
       value.state !== "active" || value.resolvedBy !== null || value.resolvedAt !== null) fail("protocol");
-  return Object.freeze(value as unknown as ActiveRideEmergency);
+  let location: ActiveRideEmergency["location"] = null;
+  if (value.location !== null) {
+    if (!exact(value.location, "accuracyM,capturedAt,latitude,longitude") ||
+        typeof value.location.accuracyM !== "number" || !Number.isFinite(value.location.accuracyM) ||
+        value.location.accuracyM < 0 || value.location.accuracyM > 10000 || !instant(value.location.capturedAt) ||
+        Date.parse(value.location.capturedAt) > Date.parse(value.triggeredAt)) fail("protocol");
+    location = Object.freeze({ ...point({ latitude: value.location.latitude, longitude: value.location.longitude }),
+      accuracyM: value.location.accuracyM, capturedAt: value.location.capturedAt });
+  }
+  return Object.freeze({ id: value.id, rideId, triggeredBy: value.triggeredBy, triggeredAt: value.triggeredAt,
+    state: "active", resolvedBy: null, resolvedAt: null, location });
 }
 function route(value: unknown, communityId: string, id: string): RoutePlan {
   if (!exact(value, "breakpoints,communityId,destination,id,revision") || value.id !== id || value.communityId !== communityId ||

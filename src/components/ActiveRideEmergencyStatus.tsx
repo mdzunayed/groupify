@@ -58,7 +58,9 @@ export function ActiveRideEmergencyStatus({ api, communityId, rideId }: { api: C
   return <View style={styles.group}>
     <Text accessibilityRole="header" style={styles.heading}>Active SOS</Text>
     {emergencies.map((emergency) => <StateNotice key={emergency.id} kind="error" title="A rider activated SOS"
-      message={`Activated ${new Date(emergency.triggeredAt).toLocaleString()}. Location is not provided in this status view. Check on the rider directly and contact local emergency services if needed.`} />)}
+      message={`Activated ${new Date(emergency.triggeredAt).toLocaleString()}. ${emergency.location
+        ? `Last-known point: ${emergency.location.latitude}, ${emergency.location.longitude} · ±${emergency.location.accuracyM} m · captured ${new Date(emergency.location.capturedAt).toLocaleString()}. This is not a live position.`
+        : "Location unavailable."} Check on the rider directly and contact local emergency services if needed.`} />)}
     <Text style={styles.note}>This status refreshes while the app is open. Seeing it does not confirm that anyone received an alert.</Text>
   </View>;
 }

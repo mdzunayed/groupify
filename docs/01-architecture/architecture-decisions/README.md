@@ -58,5 +58,6 @@ Records labeled **Proposed** are recommendations for evaluation, not selections 
 | [ADR-051](ADR-051-participant-ride-history.md) | In review | Current-member completed history of explicitly joined rides, with saved route summary and duration |
 | [ADR-052](ADR-052-participant-ride-statistics.md) | In review | Exact count and stored wall-clock duration across the rider's joined completed rides |
 | [ADR-053](ADR-053-active-sos-status-read.md) | In review | Active SOS status visibility for current ride participants without an alert delivery claim |
+| [ADR-054](ADR-054-sos-status-last-known-point.md) | In review | Current-consent last-known point or explicit unavailable marker in active SOS status |
 
 The [system architecture](../system-architecture.md), [flows](../flows-and-security.md), [operations](../operations-and-testing.md), and [research/cost model](../research-cost-capacity.md) use these records as their decision register. The owner requested work through the roadmap on separate phase branches for review; that request does not itself approve the proposed decisions.

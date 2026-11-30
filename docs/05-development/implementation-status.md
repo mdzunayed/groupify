@@ -16,7 +16,7 @@ This is a snapshot of evidence in the repository and current development environ
 | P9 — GPS and live location | **In progress:** explicit consent, guarded sample ingestion, manual 30-day purge, Android foreground sharing, encrypted pending retries, adaptive foreground watcher hints and current rider location view are in review. Background service/GPS, durable offline sync, licensed basemap, device proof and deployed purge scheduling remain undone. |
 | P10 — Walkie-talkie / PTT | **In progress:** an internal single-speaker control slot, fencing and owner-approved Leader/Co-leader interruption of a Member are in review. Audio transport, media enforcement, peer priority, disconnect recovery, app controls and device evidence remain open. |
 | P11 — Group chat and notifications | **In progress:** current participants have development text, Leader announcement and explicit-recipient receipt APIs over an ordered ledger. The foreground rider view acknowledges client delivery, offers a deliberate read action and lets senders inspect aggregate counts. Android encrypted persist-before-send, multiple pending drafts and bounded foreground replay are in review; background sync, WebSocket/FCM, production identity and device evidence remain open. |
-| P12 — Emergency SOS | **In progress:** an internal active-participant emergency ledger, intended-recipient snapshot, optional consented sample reference and current Leader/Co-leader resolution boundary are in review. Current active participants can read unresolved status, and the foreground rider view checks it. Public activation, actual alert delivery, offline behavior, emergency history access and device evidence remain open. |
+| P12 — Emergency SOS | **In progress:** an internal active-participant emergency ledger, intended-recipient snapshot, optional consented sample reference and current Leader/Co-leader resolution boundary are in review. Current active participants can read unresolved status and an eligible last-known point or an explicit unavailable marker in the foreground rider view. Public activation, actual alert delivery, offline behavior, emergency history access and device evidence remain open. |
 | P13 — Ride completion and history | **In progress:** existing durable end-ride transition and completed records feed paginated history and exact all-page totals for current community members who explicitly joined each ride. Saved route summary and wall-clock duration use no detailed location samples. Scheduled/legal retention cleanup, device evidence and owner acceptance remain open. |
 | P14–P16 — Subscriptions through release | **Not started:** provider, product and release evidence remain dependencies. |
 
@@ -24,10 +24,14 @@ See [open decisions](../00-product/open-decisions.md), the [architecture decisio
 
 ## Latest task
 
-See the newest dated entry for `task/p12-emergency-active-status` and the
+See the newest dated entry for `task/p12-sos-status-location` and the
 [review branch index](review-branches.md). Entries below are
 historical commit snapshots; later recorded hosted results supersede their earlier
 pending CI statements. Implementations remain in review; acceptance belongs to the owner.
+
+## 2026-11-30 — Phase 12 last-known point in active status
+
+Branch `task/p12-sos-status-location` follows the active-status branch. [ADR-054](../01-architecture/architecture-decisions/ADR-054-sos-status-last-known-point.md) lets the active status read display the triggerer's linked sample only while consent, participation, community membership, account state and the 30-day sample window still qualify. The rider view labels it last-known, shows its capture time and accuracy, and says it is not live. Missing, revoked or purged data is shown as **Location unavailable** while SOS status remains. No new coordinate copy is stored in emergency history. This advances T095/T096 but does not implement on-device SOS capture, public activation, alert delivery, offline retry or device proof. Root lint, typecheck, 9 Node app checks, 76 rendered Router checks and Android export passed. Backend build, 74 unit checks, 150 disposable MongoDB/PostGIS/Redis integration cases, the 19-migration empty cycle and both production image smoke modes passed.
 
 ## 2026-11-30 — Phase 12 active emergency status read
 

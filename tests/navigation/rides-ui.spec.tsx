@@ -30,6 +30,7 @@ function model(role: CommunityRole = 'Leader', initialState: Ride['state'] | nul
   let rejectCreation = false;
   let rejectCommand = false;
   let activeEmergency = false;
+  let emergencyLocation: { latitude: number; longitude: number; accuracyM: number; capturedAt: string } | null = null;
   const eventHistory: { sequence: string; rideId: string; kind: 'created' | 'started' | 'ended'; occurredAt: string }[] = [];
   fetcher.mockImplementation(async (url, init) => {
     const address = new URL(String(url));
@@ -47,7 +48,7 @@ function model(role: CommunityRole = 'Leader', initialState: Ride['state'] | nul
     if (path === base && method === 'GET') return response(200, { role: currentRole, rides: exists ? [selected] : [], nextCursor: null });
     if (path === `${base}/${id}/emergencies/active` && method === 'GET') return response(200, { rideId: id,
       emergencies: activeEmergency ? [{ id: requestId, rideId: id, triggeredBy: communityId, triggeredAt: instant,
-        state: 'active', resolvedBy: null, resolvedAt: null }] : [], nextCursor: null });
+        state: 'active', resolvedBy: null, resolvedAt: null, location: emergencyLocation }] : [], nextCursor: null });
     if (path === `${base}/history/stats` && method === 'GET') return response(200, { completedRides: selected.state === 'completed' && everJoined ? 1 : 0,
       totalDurationSeconds: 0, latestRideAt: selected.state === 'completed' && everJoined ? selected.endedAt : null });
     if (path === `${base}/history` && method === 'GET') return response(200, { role: currentRole,
@@ -89,7 +90,7 @@ function model(role: CommunityRole = 'Leader', initialState: Ride['state'] | nul
     changeRoute: () => { savedRoute = { ...savedRoute, revision: savedRoute.revision + 1 }; },
     setRole: (value: CommunityRole) => { currentRole = value; },
     pushEvent: (kind: 'created' | 'started' | 'ended') => eventHistory.push({ sequence: String(eventHistory.length + 1), rideId: id, kind, occurredAt: instant }),
-    pushEmergency: () => { activeEmergency = true; },
+    pushEmergency: (location?: typeof emergencyLocation) => { activeEmergency = true; emergencyLocation = location ?? null; },
   };
 }
 const button = (name: string) => screen.getByRole('button', { name });
@@ -155,7 +156,20 @@ it('shows active SOS status to a joined rider without claiming alert delivery', 
     await user.press(button('Join ride'));
     expect(await screen.findByRole('header', { name: 'Active SOS' })).toBeVisible();
     expect(screen.getByText('A rider activated SOS')).toBeVisible();
+    expect(screen.getByText(/Location unavailable/)).toBeVisible();
     expect(screen.getByText(/Seeing it does not confirm that anyone received an alert/)).toBeVisible();
+  } finally { Object.defineProperty(AppState, 'currentState', { configurable: true, value: prior }); }
+});
+
+it('labels an SOS point as last-known with its capture time', async () => {
+  const prior = AppState.currentState;
+  Object.defineProperty(AppState, 'currentState', { configurable: true, value: 'active' });
+  try {
+    const fixture = model('Member', 'active');
+    fixture.pushEmergency({ latitude: 23.8, longitude: 90.4, accuracyM: 12, capturedAt: instant });
+    await load(); await openRide(); await user.press(button('Join ride'));
+    expect(await screen.findByText(/Last-known point: 23.8, 90.4/)).toBeVisible();
+    expect(screen.getByText(/This is not a live position/)).toBeVisible();
   } finally { Object.defineProperty(AppState, 'currentState', { configurable: true, value: prior }); }
 });
 
