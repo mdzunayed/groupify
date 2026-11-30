@@ -62,5 +62,6 @@ Records labeled **Proposed** are recommendations for evaluation, not selections 
 | [ADR-055](ADR-055-sos-resolution-http.md) | In review | Current Leader/Co-leader idempotent HTTP resolution and confirmed foreground control |
 | [ADR-056](ADR-056-sos-foreground-acknowledgement.md) | In review | Bounded recipient-only foreground app acknowledgement without a read or push-delivery claim |
 | [ADR-057](ADR-057-sos-activation-http.md) | In review | Development SOS activation receipt with delivery explicitly unconfirmed |
+| [ADR-058](ADR-058-android-sos-queue.md) | In review | Android encrypted persist-before-send SOS queue with foreground exact-key retry |
 
 The [system architecture](../system-architecture.md), [flows](../flows-and-security.md), [operations](../operations-and-testing.md), and [research/cost model](../research-cost-capacity.md) use these records as their decision register. The owner requested work through the roadmap on separate phase branches for review; that request does not itself approve the proposed decisions.

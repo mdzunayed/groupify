@@ -1,0 +1,9 @@
+# ADR-058 — Android foreground SOS queue and confirmation
+
+**Status:** In review. Physical-device, background delivery and recipient alert proof remain open.
+
+The joined rider view has a deliberate SOS confirmation. In an Android development build, it first writes one UUID request key and creation time to a dedicated SQLCipher database scoped to the signed-in identity, community and ride. A device-only SecureStore key encrypts the file. The queue refuses to open when SQLCipher is unavailable and has no plaintext fallback. The app sends only after the write succeeds, then removes the row after a validated server activation receipt. A network or temporary failure leaves the row for the same-key retry every ten seconds while the ride screen is open and foregrounded, and on foreground resume or screen reopening. An authorization, ride-state or invalid-request rejection pauses automatic retry and keeps the row for review.
+
+The screen distinguishes **pending — delivery unconfirmed** from **recorded by server — delivery unconfirmed**. A server receipt means the record and intended-recipient snapshot were committed. It does not prove another rider received an alert. The app advises direct contact with local emergency services for urgent help and explains that location may be unavailable. The Android queue stores no location or alert text. Other platforms and Expo Go show an unavailable notice because they cannot promise encrypted pending storage.
+
+This is foreground retry, including recovery after restarting the ride screen. It is not an Android background job, network wake, push notification, or guaranteed delivery after the ride screen closes. Pending rows for rides that can no longer be opened require a separate expiry or reconciliation policy. The actual SQLCipher build, lifecycle behavior and notification path need physical-device evidence before P12 acceptance.

@@ -13,6 +13,7 @@ import { BottomTabs } from "../components/BottomTabs";
 import { Entrance } from "../components/Entrance";
 import { ActiveRideLocations } from "../components/ActiveRideLocations";
 import { ActiveRideEmergencyStatus } from "../components/ActiveRideEmergencyStatus";
+import { ActiveRideSosControl } from "../components/ActiveRideSosControl";
 import { ActiveRideChat } from "../components/ActiveRideChat";
 import { ForegroundRideSharing } from "../components/ForegroundRideSharing";
 import { RideMap } from "../components/RideMap";
@@ -444,6 +445,8 @@ function RideWorkspace({ identityKey, getToken }: { identityKey: string; getToke
         {canManage && selected.state === "draft" ? <Button label="Start ride" disabled={unavailable || dirtyRoute || routeReload || commandReload} loading={busy === "command"} onPress={() => command("start")} /> : null}
         {selected.state === "active" ? <>
           <Button label={selected.joined ? "Leave ride" : "Join ride"} disabled={unavailable || commandReload} loading={busy === "command"} onPress={() => command(selected.joined ? "leave" : "join")} />
+          {selected.joined && busy !== "command" ? <ActiveRideSosControl key={`sos:${community?.id}:${selected.id}`}
+            api={api} identityKey={identityKey} communityId={community!.id} rideId={selected.id} /> : null}
           {selected.joined && busy !== "command" ? <ActiveRideEmergencyStatus key={`emergencies:${community?.id}:${selected.id}`}
             api={api} communityId={community!.id} rideId={selected.id} role={role} /> : null}
           {selected.joined && Platform.OS === "android" && Constants.appOwnership !== "expo" ?
