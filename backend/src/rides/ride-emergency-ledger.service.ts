@@ -20,7 +20,7 @@ function output(row: EmergencyRow): RideEmergencyRecord {
     resolvedBy: row.resolved_by, resolvedAt: row.resolved_at?.toISOString() ?? null });
 }
 
-/** Internal durable state only. A public activation route must also deliver alerts before acknowledging SOS. */
+/** Durable SOS state. Activation remains internal until an alert delivery path is ready. */
 @Injectable()
 export class RideEmergencyLedgerService {
   constructor(private readonly activeRides: ActiveRideAuthorizationService,
@@ -66,6 +66,24 @@ export class RideEmergencyLedgerService {
         SELECT $1, $2, eligible.account_id FROM eligible
       `, [created.id, context.rideId, context.communityId, context.accountId]);
       return output(created);
+    });
+  }
+
+  listActive(authorization: unknown, communityId: unknown, rideId: unknown, after?: unknown) {
+    const cursor = after === undefined ? null : identifier(after);
+    return this.activeRides.withParticipant(authorization, communityId, rideId, async (client, context) => {
+      const result = await client.query<EmergencyRow>(`
+        SELECT emergency.* FROM ride_emergencies AS emergency
+        WHERE emergency.ride_id = $1 AND emergency.resolved_at IS NULL
+          AND ($2::uuid IS NULL OR (emergency.triggered_at, emergency.id) < (
+            SELECT prior.triggered_at, prior.id FROM ride_emergencies AS prior
+            WHERE prior.ride_id = $1 AND prior.id = $2))
+        ORDER BY emergency.triggered_at DESC, emergency.id DESC LIMIT 51
+        FOR SHARE OF emergency
+      `, [context.rideId, cursor]);
+      const emergencies = Object.freeze(result.rows.slice(0, 50).map(output));
+      return Object.freeze({ rideId: context.rideId, emergencies,
+        nextCursor: result.rows.length > 50 ? emergencies[49].id : null });
     });
   }
 

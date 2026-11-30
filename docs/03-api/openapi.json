@@ -1014,6 +1014,80 @@
         }
       }
     },
+    "/v1/communities/{communityId}/rides/{rideId}/emergencies/active": {
+      "get": {
+        "operationId": "listDevelopmentActiveRideEmergencies",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "List active emergency status for current ride participants",
+        "description": "Requires an active account, current community membership and current participation in an active ride. Lists unresolved emergency status visible to all current participants, including riders who joined after activation. This read endpoint is not an alert delivery channel and does not return location or delivery evidence. Activation remains internal until delivery is implemented. A cursor may refer to a resolved emergency from the same ride.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Last ride ID from the previous page. Ride pages sort by creation instant and ID descending. Unknown or differently scoped cursors return an empty page."
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ActiveEmergencyPage"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
     "/v1/communities/{communityId}/rides/{rideId}/join": {
       "post": {
         "operationId": "joinDevelopmentRide",
@@ -3380,6 +3454,84 @@
             "nullable": true
           }
         }
+      },
+      "ActiveEmergencyStatus": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "rideId",
+          "triggeredBy",
+          "triggeredAt",
+          "state",
+          "resolvedBy",
+          "resolvedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rideId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "triggeredBy": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "triggeredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "active"
+            ]
+          },
+          "resolvedBy": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              null
+            ]
+          },
+          "resolvedAt": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              null
+            ]
+          }
+        }
+      },
+      "ActiveEmergencyPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rideId",
+          "emergencies",
+          "nextCursor"
+        ],
+        "properties": {
+          "rideId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "emergencies": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "$ref": "#/components/schemas/ActiveEmergencyStatus"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          }
+        }
       }
     },
     "headers": {
@@ -4050,6 +4202,33 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/RideStatistics"
+            }
+          }
+        }
+      },
+      "ActiveEmergencyPage": {
+        "description": "Current active ride emergency status, without alert delivery or location evidence.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ActiveEmergencyPage"
             }
           }
         }

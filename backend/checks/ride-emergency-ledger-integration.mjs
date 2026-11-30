@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { UnauthorizedException } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import pg from 'pg';
+import { assertDocumentedResponse } from './api-contract.mjs';
 
 const require = createRequire(import.meta.url);
 const { AppModule } = require('../dist/app.module.js');
@@ -91,6 +92,33 @@ test('only current active participants can create an idempotent durable emergenc
   await app.get(RideParticipationService).leave(member, community, active);
   await assert.rejects(ledger.activate(member, community, active, randomUUID()), (error) => error.status === 403);
   await assert.rejects(ledger.activate(member, community, active, key), (error) => error.status === 403);
+});
+
+test('active participants can read unresolved SOS status without location or delivery claims', async () => {
+  const ledger = app.get(RideEmergencyLedgerService), active = await ride();
+  await app.get(RideParticipationService).leave(coleader, community, active);
+  const first = await ledger.activate(member, community, active, randomUUID());
+  const second = await ledger.activate(leader, community, active, randomUUID());
+  await app.get(RideParticipationService).join(coleader, community, active);
+  const path = `/v1/communities/${community}/rides/${active}/emergencies/active`;
+  const scope = '/v1/communities/{communityId}/rides/{rideId}/emergencies/active';
+  const read = async (actor = coleader, suffix = '', expected = 200) => {
+    const response = await fetch((await app.getUrl()) + path + suffix, { headers: { Authorization: actor } });
+    assert.equal(response.status, expected);
+    return assertDocumentedResponse(response, scope);
+  };
+  const page = await read();
+  assert.deepEqual(page.emergencies.map((value) => value.id), [second.id, first.id]);
+  assert.equal(page.nextCursor, null);
+  assert.ok(!JSON.stringify(page).includes('location'));
+  await ledger.resolve(coleader, community, active, second.id);
+  assert.deepEqual((await read()).emergencies.map((value) => value.id), [first.id]);
+  assert.deepEqual((await read(coleader, `?after=${second.id}`)).emergencies.map((value) => value.id), [first.id]);
+  await read(coleader, '?after=invalid', 400);
+  await app.get(RideParticipationService).leave(coleader, community, active);
+  await read(coleader, '', 403);
+  await app.get(RideLifecycleService).end(leader, community, active);
+  await read(member, '', 409);
 });
 
 test('current managers resolve once and preserve history after ride completion', async () => {
