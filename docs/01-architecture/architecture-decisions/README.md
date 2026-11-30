@@ -50,5 +50,6 @@ Records labeled **Proposed** are recommendations for evaluation, not selections 
 | [ADR-044](ADR-044-encrypted-chat-queue-core.md) | In review | SQLCipher Android pending chat records bound to exact retry intent |
 | [ADR-045](ADR-045-durable-chat-retry.md) | In review | Persist-before-send Android chat draft and exact retry after restart |
 | [ADR-046](ADR-046-multiple-pending-chat-drafts.md) | In review | Bounded multiple Android drafts behind the oldest uncertain send |
+| [ADR-047](ADR-047-foreground-chat-replay.md) | In review | Bounded automatic oldest-first retry while chat is open and foregrounded |
 
 The [system architecture](../system-architecture.md), [flows](../flows-and-security.md), [operations](../operations-and-testing.md), and [research/cost model](../research-cost-capacity.md) use these records as their decision register. The owner requested work through the roadmap on separate phase branches for review; that request does not itself approve the proposed decisions.

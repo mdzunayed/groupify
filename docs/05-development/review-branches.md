@@ -51,8 +51,9 @@ increments; review ancestry before selecting a merge order.
 | 40 | [p11-encrypted-chat-queue-core](https://github.com/mdzunayed/groupify/tree/task/p11-encrypted-chat-queue-core): scoped SQLCipher pending chat records and exact-key persistence | Root lint/typecheck, 26 Node app checks and 80 rendered Router checks; native device proof pending |
 | 41 | [p11-durable-chat-retry](https://github.com/mdzunayed/groupify/tree/task/p11-durable-chat-retry): Android persist-before-send and restored exact-key retry | Root lint/typecheck, 26 Node app checks, 82 rendered Router checks and Android JS export; native device proof pending |
 | 42 | [p11-multiple-pending-chat](https://github.com/mdzunayed/groupify/tree/task/p11-multiple-pending-chat): bounded later drafts behind oldest uncertain send | Root lint/typecheck, 26 Node app checks, 83 rendered Router checks and Android JS export; native device proof pending |
+| 43 | [p11-foreground-chat-sync](https://github.com/mdzunayed/groupify/tree/task/p11-foreground-chat-sync): bounded foreground oldest-first replay and rejection stop | Root lint/typecheck, 26 Node app checks, 84 rendered Router checks and Android JS export; native device proof pending |
 
-The latest local suite has 26 Node app checks, 83 rendered Router checks, 90
+The latest local suite has 26 Node app checks, 84 rendered Router checks, 90
 backend checks and 140 actual PostGIS/Redis integration cases. It uses stubbed
 upstream identity and does not prove a live Clerk or native session. Full
 per-task evidence and limits are in [implementation status](implementation-status.md)

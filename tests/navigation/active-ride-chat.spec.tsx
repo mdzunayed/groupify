@@ -149,8 +149,6 @@ it('saves the exact intent before an Android send and restores it after a compon
     await render(<ActiveRideChat api={api} identityKey="rider-fixture" communityId={communityId} rideId={rideId} role="Member" />);
     await waitFor(() => expect(screen.getByRole('button', { name: 'Open ride chat' })).toBeEnabled());
     await user.press(screen.getByRole('button', { name: 'Open ride chat' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Retry unconfirmed message' })).toBeEnabled());
-    await user.press(screen.getByRole('button', { name: 'Retry unconfirmed message' }));
     await waitFor(() => expect(queue.remove).toHaveBeenCalledWith('00000000-0000-4000-8000-000000000009'));
     expect(queue.add).toHaveBeenCalledTimes(1);
     expect(sendMessage.mock.calls[0].slice(0, 4)).toEqual(sendMessage.mock.calls[1].slice(0, 4));
@@ -211,13 +209,38 @@ it('keeps later offline drafts behind the oldest encrypted request key', async (
     fireEvent.changeText(screen.getByLabelText('Ride message'), 'Unsent editor text');
     await user.press(screen.getByRole('button', { name: 'Retry unconfirmed message' }));
     await waitFor(() => expect(queue.remove).toHaveBeenCalledWith(firstKey));
-    expect(rows.map((item) => item.requestKey)).toEqual([secondKey]);
-    expect(screen.getByLabelText('Ride message').props.value).toBe('Unsent editor text');
-    await user.press(screen.getByRole('button', { name: 'Retry unconfirmed message' }));
     await waitFor(() => expect(queue.remove).toHaveBeenCalledWith(secondKey));
     expect(rows).toHaveLength(0);
+    expect(screen.getByLabelText('Ride message').props.value).toBe('Unsent editor text');
     expect(sendMessage.mock.calls.map((call) => call[2])).toEqual([firstKey, firstKey, secondKey]);
   } finally {
+    if (platform) Object.defineProperty(Platform, 'OS', platform);
+    if (ownership) Object.defineProperty(Constants, 'appOwnership', ownership);
+  }
+});
+
+it('stops automatic replay after a current-access rejection while retaining the encrypted draft', async () => {
+  const platform = Object.getOwnPropertyDescriptor(Platform, 'OS');
+  const ownership = Object.getOwnPropertyDescriptor(Constants, 'appOwnership');
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+  Object.defineProperty(Constants, 'appOwnership', { configurable: true, value: null });
+  const queued = { requestKey: '00000000-0000-4000-8000-000000000012', kind: 'text' as const,
+    text: 'Do not send without access', createdAt: '2026-11-24T10:00:00.000Z' };
+  const queue = { first: jest.fn(async () => queued), count: jest.fn(async () => 1), add: jest.fn(),
+    remove: jest.fn(), clear: jest.fn() } as unknown as ChatQueue;
+  jest.mocked(openChatQueue).mockResolvedValue(queue);
+  sendMessage.mockRejectedValue(new RidesApiError('forbidden'));
+  try {
+    await render(<ActiveRideChat api={api} identityKey="rider-fixture" communityId={communityId} rideId={rideId} role="Member" />);
+    await user.press(screen.getByRole('button', { name: 'Open ride chat' }));
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText(/Message was rejected/)).toBeVisible();
+    jest.useFakeTimers();
+    await act(async () => { await jest.advanceTimersByTimeAsync(30000); });
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(queue.remove).not.toHaveBeenCalled();
+  } finally {
+    jest.useRealTimers();
     if (platform) Object.defineProperty(Platform, 'OS', platform);
     if (ownership) Object.defineProperty(Constants, 'appOwnership', ownership);
   }

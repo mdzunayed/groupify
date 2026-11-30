@@ -98,7 +98,7 @@ export async function openChatQueue(identityKey: string, communityId: string, ri
       const row = await db.getFirstAsync<{ request_key: string; kind: PendingChatMessage["kind"]; body: string; created_at: string }>(`
         SELECT request_key, kind, body, created_at FROM pending_ride_chat
         WHERE identity_key = ? AND community_id = ? AND ride_id = ?
-        ORDER BY created_at, request_key LIMIT 1
+        ORDER BY created_at, rowid LIMIT 1
       `, scope);
       return row ? Object.freeze({ requestKey: row.request_key, kind: row.kind, text: row.body, createdAt: row.created_at }) : null;
     },

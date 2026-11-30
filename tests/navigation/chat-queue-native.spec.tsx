@@ -38,8 +38,7 @@ it('retains exact scoped retry data and refuses changed request keys or an unbou
     }
     if (sql.includes('SELECT count(*)')) return { count: rows.filter((row) => matches(row, params)).length };
     if (sql.includes('SELECT request_key, kind, body, created_at')) {
-      const first = rows.filter((row) => matches(row, params)).sort((a, b) =>
-        a.created.localeCompare(b.created) || a.key.localeCompare(b.key))[0];
+      const first = rows.filter((row) => matches(row, params)).sort((a, b) => a.created.localeCompare(b.created))[0];
       return first ? { request_key: first.key, kind: first.kind, body: first.body, created_at: first.created } : null;
     }
     throw new Error('Unexpected SQL');
@@ -68,6 +67,9 @@ it('retains exact scoped retry data and refuses changed request keys or an unbou
   expect(await queue.first()).toEqual(message);
   expect(await queue.remove(message.requestKey)).toBe(0);
   expect(await other.first()).toEqual({ ...message, kind: 'announcement' });
+  const laterKey = '00000000-0000-4000-8000-000000000000';
+  await other.add({ ...message, requestKey: laterKey });
+  expect(await other.first()).toEqual({ ...message, kind: 'announcement' });
   for (let index = 2; index <= 101; index++) {
     await queue.add({ ...message, requestKey: `00000000-0000-4000-8000-${index.toString(16).padStart(12, '0')}` });
   }
@@ -75,5 +77,5 @@ it('retains exact scoped retry data and refuses changed request keys or an unbou
   expect(await queue.count()).toBe(100);
   await queue.clear();
   expect(await queue.count()).toBe(0);
-  expect(await other.count()).toBe(1);
+  expect(await other.count()).toBe(2);
 });

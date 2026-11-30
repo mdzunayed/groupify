@@ -1,6 +1,6 @@
 import { randomUUID } from "expo-crypto";
 import Constants from "expo-constants";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, Platform, StyleSheet, Text, View } from "react-native";
 
 import { openChatQueue } from "../lib/chat-queue";
@@ -27,6 +27,9 @@ export function ActiveRideChat({ api, identityKey, communityId, rideId, role }: 
   const receiptRequests = useRef(new Set<AbortController>());
   const delivered = useRef(new Set<string>());
   const deliveryBusy = useRef(false);
+  const replayAllowed = useRef(true);
+  const replayFailures = useRef(0);
+  const replayAfter = useRef(0);
   const [opened, setOpened] = useState(false);
   const [phase, setPhase] = useState<Phase>("idle");
   const [messages, setMessages] = useState<readonly RideChatMessage[]>([]);
@@ -48,9 +51,9 @@ export function ActiveRideChat({ api, identityKey, communityId, rideId, role }: 
 
   function abortReceipts() { receiptRequests.current.forEach((request) => request.abort()); }
 
-  function clearView() {
+  const clearView = useCallback(() => {
     messagesRef.current = []; lastSequence.current = null; setMessages([]); setPhase("idle");
-  }
+  }, []);
 
   useEffect(() => {
     if (!opened || !durable) return;
@@ -60,6 +63,7 @@ export function ActiveRideChat({ api, identityKey, communityId, rideId, role }: 
       const count = await openedQueue.count();
       if (!enabled) return;
       queue.current = openedQueue;
+      replayAllowed.current = true; replayFailures.current = 0; replayAfter.current = 0;
       setPending(first ? { key: first.requestKey, text: first.text, kind: first.kind } : null);
       setQueuedCount(count);
       if (first) setNotice("An encrypted pending message was restored. Retry its exact content or discard it.");
@@ -114,7 +118,7 @@ export function ActiveRideChat({ api, identityKey, communityId, rideId, role }: 
     const timer = setInterval(() => { void load(); }, 15000);
     void load();
     return () => { enabled = false; abort?.abort(); clearInterval(timer); listener?.remove(); };
-  }, [opened, communityId, rideId, reload]);
+  }, [opened, communityId, rideId, reload, clearView]);
 
   useEffect(() => {
     if (!opened || phase !== "ready" || AppState.currentState !== "active" || deliveryBusy.current) return;
@@ -158,7 +162,7 @@ export function ActiveRideChat({ api, identityKey, communityId, rideId, role }: 
     } finally { receiptRequests.current.delete(control); if (mounted.current) setReceiptBusy(null); }
   }
 
-  async function send(kind: RideChatMessage["kind"], retry = false) {
+  const send = useCallback(async (kind: RideChatMessage["kind"], retry = false) => {
     if (!opened || !storageReady || sending.current || AppState.currentState !== "active" ||
         (retry ? !pending : phase !== "ready")) return;
     const attempt = retry && pending ? pending : { key: randomUUID(), text: draft, kind };
@@ -191,6 +195,7 @@ export function ActiveRideChat({ api, identityKey, communityId, rideId, role }: 
         next = await queue.current.first();
         if (mounted.current) setQueuedCount(count);
       }
+      replayAllowed.current = true; replayFailures.current = 0; replayAfter.current = 0;
       if (mounted.current) { setPending(next ? { key: next.requestKey, kind: next.kind, text: next.text } : null);
         if (!durable || !retry) setDraft(""); clearView(); setReload((value) => value + 1); }
     } catch (error) {
@@ -198,11 +203,20 @@ export function ActiveRideChat({ api, identityKey, communityId, rideId, role }: 
         if (!stored && durable) {
           setNotice("Encrypted message storage is unavailable. This message was not sent; your text remains in the editor.");
         } else if (accepted) {
+          replayAllowed.current = true;
+          replayFailures.current = Math.min(replayFailures.current + 1, 4);
+          replayAfter.current = Date.now() + Math.min(15000 * 2 ** (replayFailures.current - 1), 120000);
           setNotice("The server accepted this message, but encrypted local cleanup could not be confirmed. Retry its exact content to reconcile the receipt.");
         } else if (error instanceof RidesApiError && (error.kind === "network" || error.kind === "unavailable" || error.kind === "cancelled")) {
+          if (durable) {
+            replayAllowed.current = true;
+            replayFailures.current = Math.min(replayFailures.current + 1, 4);
+            replayAfter.current = Date.now() + Math.min(15000 * 2 ** (replayFailures.current - 1), 120000);
+          }
           setNotice(durable ? "Send is unconfirmed. The exact message is encrypted locally; retry it when connected."
             : "Send is unconfirmed. Retry the same message to get its server receipt, or discard the local draft and refresh.");
         } else {
+          if (durable) replayAllowed.current = false;
           if (!durable) setPending(null);
           setNotice(durable ? "Message was rejected. The encrypted draft remains until you retry or discard it. Refresh the ride before retrying."
             : "Message was not confirmed. Refresh the ride and review your text before trying again.");
@@ -210,7 +224,19 @@ export function ActiveRideChat({ api, identityKey, communityId, rideId, role }: 
         }
       }
     } finally { if (sendAbort.current === control) sendAbort.current = null; sending.current = false; if (mounted.current) setBusy(false); }
-  }
+  }, [opened, storageReady, phase, pending, draft, durable, communityId, rideId, clearView]);
+
+  useEffect(() => {
+    if (!opened || !durable || !storageReady || phase !== "ready" || !pending) return;
+    function replay() {
+      if (AppState.currentState === "active" && !sending.current && replayAllowed.current && Date.now() >= replayAfter.current) {
+        void send(pending!.kind, true);
+      }
+    }
+    const timer = setInterval(replay, 5000);
+    replay();
+    return () => clearInterval(timer);
+  }, [opened, durable, storageReady, phase, pending, send]);
 
   async function discardPending() {
     if (!pending || busy) return;
@@ -222,6 +248,7 @@ export function ActiveRideChat({ api, identityKey, communityId, rideId, role }: 
         next = await queue.current.first();
         if (mounted.current) setQueuedCount(count);
       }
+      replayAllowed.current = true; replayFailures.current = 0; replayAfter.current = 0;
       if (mounted.current) { setPending(next ? { key: next.requestKey, kind: next.kind, text: next.text } : null);
         setDraft(""); setNotice("The earlier request may already be on the server. Refresh messages to check."); }
     } catch { if (mounted.current) setNotice("Encrypted local draft could not be removed. Retry cleanup before sending another message."); }
