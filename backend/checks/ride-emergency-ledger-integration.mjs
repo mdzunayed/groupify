@@ -15,6 +15,7 @@ const { RideLifecycleService } = require('../dist/rides/ride-lifecycle.service.j
 const { RideParticipationService } = require('../dist/rides/ride-participation.service.js');
 const { RideEmergencyLedgerService } = require('../dist/rides/ride-emergency-ledger.service.js');
 const migration = require('../migrations/1795428000000_ride_emergency_ledger.cjs');
+const recipientMigration = require('../migrations/1795431600000_ride_emergency_recipients.cjs');
 const leader = 'Bearer sos-leader', member = 'Bearer sos-member', coleader = 'Bearer sos-coleader';
 const previous = { NODE_ENV: process.env.NODE_ENV, GROUPIFY_DEV_WS_ENABLED: process.env.GROUPIFY_DEV_WS_ENABLED };
 let app, admin, identities, accounts, community, rides;
@@ -49,6 +50,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   const communities = (await admin.query('SELECT id FROM communities WHERE created_by = ANY($1::uuid[])', [accounts])).rows.map((row) => row.id);
+  await admin.query('DELETE FROM ride_emergency_recipients WHERE ride_id = ANY($1::uuid[])', [rides]);
   await admin.query('DELETE FROM ride_emergencies WHERE ride_id = ANY($1::uuid[])', [rides]);
   await admin.query('DELETE FROM ride_creation_requests WHERE community_id = ANY($1::uuid[])', [communities]);
   await admin.query('DELETE FROM ride_participants WHERE ride_id = ANY($1::uuid[])', [rides]);
@@ -110,4 +112,22 @@ test('ledger constraints and guarded rollback protect recorded history', async (
   let downSql = ''; migration.down({ sql(value) { downSql = value; } });
   await assert.rejects(admin.query(downSql), /Emergency ledger rollback requires no emergency history/);
   assert.equal((await admin.query('SELECT count(*)::int AS count FROM ride_emergencies WHERE id = $1', [emergency.id])).rows[0].count, 1);
+  let recipientDownSql = ''; recipientMigration.down({ sql(value) { recipientDownSql = value; } });
+  await assert.rejects(admin.query(recipientDownSql), /Emergency recipient rollback requires no intended recipients/);
+});
+
+test('activation snapshots only other currently eligible participants without claiming delivery', async () => {
+  const ledger = app.get(RideEmergencyLedgerService), active = await ride(), firstKey = randomUUID();
+  const first = await ledger.activate(member, community, active, firstKey);
+  const recipients = (await admin.query('SELECT account_id FROM ride_emergency_recipients WHERE emergency_id = $1 ORDER BY account_id', [first.id])).rows.map((row) => row.account_id);
+  assert.deepEqual(recipients, [accounts[0], accounts[2]].sort());
+  assert.deepEqual(Object.keys(first).sort(), ['id', 'resolvedAt', 'resolvedBy', 'rideId', 'state', 'triggeredAt', 'triggeredBy']);
+  await app.get(RideParticipationService).leave(coleader, community, active);
+  assert.deepEqual(await ledger.activate(member, community, active, firstKey), first);
+  assert.equal((await admin.query('SELECT count(*)::int AS count FROM ride_emergency_recipients WHERE emergency_id = $1', [first.id])).rows[0].count, 2);
+  const next = await ledger.activate(member, community, active, randomUUID());
+  assert.deepEqual((await admin.query('SELECT account_id FROM ride_emergency_recipients WHERE emergency_id = $1', [next.id])).rows.map((row) => row.account_id), [accounts[0]]);
+  await admin.query("UPDATE accounts SET state = 'deactivated' WHERE id = $1", [accounts[0]]);
+  const noRecipients = await ledger.activate(member, community, active, randomUUID());
+  assert.equal((await admin.query('SELECT count(*)::int AS count FROM ride_emergency_recipients WHERE emergency_id = $1', [noRecipients.id])).rows[0].count, 0);
 });

@@ -39,6 +39,18 @@ export class RideEmergencyLedgerService {
         INSERT INTO ride_emergencies (ride_id, triggered_by, request_key) VALUES ($1, $2, $3) RETURNING *
       `, [context.rideId, context.accountId, selectedKey])).rows[0];
       if (!created) throw new Error("Emergency insert has no receipt");
+      await client.query(`
+        WITH eligible AS (
+          SELECT participant.account_id FROM ride_participants AS participant
+          JOIN community_memberships AS membership ON membership.community_id = $3
+            AND membership.account_id = participant.account_id
+          JOIN accounts AS account ON account.id = participant.account_id AND account.state = 'active'
+          WHERE participant.ride_id = $2 AND participant.left_at IS NULL AND participant.account_id <> $4
+          FOR SHARE OF participant, membership, account
+        )
+        INSERT INTO ride_emergency_recipients (emergency_id, ride_id, account_id)
+        SELECT $1, $2, eligible.account_id FROM eligible
+      `, [created.id, context.rideId, context.communityId, context.accountId]);
       return output(created);
     });
   }

@@ -56,9 +56,10 @@ increments; review ancestry before selecting a merge order.
 | 45 | [p5-mongodb-auth-rate-limits](https://github.com/mdzunayed/groupify/tree/task/p5-mongodb-auth-rate-limits): shared fixed-window Mongo authentication counters and safe 429 UI | 74 backend checks, 142 actual Mongo/PostGIS/Redis integration cases, 73 rendered Router checks, root lint/typecheck and both production image modes; native device proof pending |
 | 46 | [video-inspired-ride-ui](https://github.com/mdzunayed/groupify/tree/task/video-inspired-ride-ui): reference-based mobile hierarchy, motion and ride cards | Root lint/typecheck, 9 Node app checks, 73 Router checks, Android JS export and browser viewport previews; native device proof pending |
 | 47 | [p12-emergency-ledger-core](https://github.com/mdzunayed/groupify/tree/task/p12-emergency-ledger-core): internal durable SOS state and manager resolution | 74 backend checks, 145 disposable integration cases, both production image modes, 17 migrations; no public alert route |
+| 48 | [p12-emergency-recipients](https://github.com/mdzunayed/groupify/tree/task/p12-emergency-recipients): current eligible recipient intent snapshot at activation | 146 disposable integration cases, 18 migrations and both production image modes; no alert transport |
 
 The latest local suite has 9 Node app checks, 73 rendered Router checks, 74
-backend checks and 145 actual MongoDB/PostGIS/Redis integration cases. The
+backend checks and 146 actual MongoDB/PostGIS/Redis integration cases. The
 production image passed both unconfigured and owned-store smoke checks, and
 Android and web exports passed on the parent auth branch. Native device evidence and delivered OTP are
 still open. Full per-task evidence and limits are in [implementation status](implementation-status.md)
