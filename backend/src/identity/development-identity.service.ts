@@ -83,9 +83,14 @@ export class DevelopmentIdentityService implements OnApplicationShutdown {
       try {
         await client.connect();
         const db = client.db(selected.database);
+        // A TTL index on a field in an account document deletes the entire account
+        // when its OTP challenge expires. Remove the index created by older builds.
+        try { await db.collection<Account>("accounts").dropIndex("pending.expiresAt_1"); }
+        catch (error) {
+          if (!(typeof error === "object" && error !== null && "code" in error && error.code === 27)) throw error;
+        }
         await Promise.all([
           db.collection<Account>("accounts").createIndex({ username: 1 }, { unique: true }),
-          db.collection<Account>("accounts").createIndex({ "pending.expiresAt": 1 }, { expireAfterSeconds: 0 }),
           db.collection<Session>("sessions").createIndex({ tokenHash: 1 }, { unique: true }),
           db.collection<Session>("sessions").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
           db.collection<RateBucket>("auth_rate_buckets").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
@@ -134,7 +139,29 @@ export class DevelopmentIdentityService implements OnApplicationShutdown {
       pending: { challengeId: randomUUID(), purpose: "register", expiresAt: new Date(Date.now() + challengeLifetimeMs), attempts: 0 } };
     try { await db.collection<Account>("accounts").insertOne(account); }
     catch (error) { if (typeof error === "object" && error !== null && "code" in error && error.code === 11000) {
-      throw new ConflictException("Username is unavailable"); }
+      // A registration challenge can expire without discarding the account. The
+      // original password lets its owner restart it after the expiry window.
+      let existing: Account | null;
+      try { existing = await db.collection<Account>("accounts").findOne({ username: selectedUsername }); }
+      catch { throw new ServiceUnavailableException("Account database is unavailable"); }
+      if (!existing || existing.verified || !existing.active || !existing.pending ||
+          existing.pending.purpose !== "register" || existing.pending.expiresAt > new Date() ||
+          !(await matchesPassword(selectedPassword, existing.passwordHash))) {
+        throw new ConflictException("Username is unavailable");
+      }
+      const pending: Pending = { challengeId: randomUUID(), purpose: "register",
+        expiresAt: new Date(Date.now() + challengeLifetimeMs), attempts: 0 };
+      try {
+        const restarted = await db.collection<Account>("accounts").findOneAndUpdate({ _id: existing._id,
+          verified: false, active: true, "pending.purpose": "register", "pending.expiresAt": { $lte: new Date() } },
+        { $set: { pending, displayName: selectedName } }, { returnDocument: "after" });
+        if (!restarted) throw new ConflictException("Username is unavailable");
+      } catch (updateError) {
+        if (updateError instanceof ConflictException) throw updateError;
+        throw new ServiceUnavailableException("Account database is unavailable");
+      }
+      return { challengeId: pending.challengeId };
+    }
       if (error instanceof ServiceUnavailableException) throw error;
       throw new ServiceUnavailableException("Account database is unavailable"); }
     return { challengeId: account.pending!.challengeId };

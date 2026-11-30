@@ -18,6 +18,9 @@ before(async () => {
   assert.equal(process.env.GROUPIFY_DEV_AUTH_ENABLED, 'true');
   assert.equal(process.env.NODE_ENV, 'test');
   mongo = new MongoClient(process.env.MONGODB_URI); await mongo.connect();
+  // Simulate the old build's destructive TTL index before auth initializes.
+  await mongo.db(process.env.MONGODB_DATABASE).collection('accounts').createIndex(
+    { 'pending.expiresAt': 1 }, { expireAfterSeconds: 0 });
   app = await NestFactory.create(AppModule, { logger: false }); await app.listen(0, '127.0.0.1'); base = await app.getUrl();
 });
 after(async () => {
@@ -32,20 +35,32 @@ test('Mongo accounts, fixed OTP, account mapping and revocable sessions', async 
   const { challengeId } = await registration.json();
   assert.match(challengeId, /^[0-9a-f-]{36}$/);
   const stored = await mongo.db(process.env.MONGODB_DATABASE).collection('accounts').findOne({ username });
+  const accountIndexes = await mongo.db(process.env.MONGODB_DATABASE).collection('accounts').indexes();
+  assert.equal(accountIndexes.some((index) => index.name === 'pending.expiresAt_1'), false,
+    'an expired OTP must not delete the account document');
   assert.equal(stored.displayName, 'Test Rider');
   assert.equal(stored.verified, false);
   assert.notEqual(stored.passwordHash, password);
   assert.match(stored.passwordHash, /^scrypt-v1:/);
   assert.equal(JSON.stringify(stored).includes(password), false);
-  const incorrectOtp = await post('verify', { challengeId, code: '123456' });
+  await mongo.db(process.env.MONGODB_DATABASE).collection('accounts').updateOne(
+    { _id: stored._id }, { $set: { 'pending.expiresAt': new Date(0) } });
+  assert.equal((await post('register', { username, displayName: 'Test Rider', password: 'wrong-password' })).status, 409);
+  const restarted = await post('register', { username, displayName: 'Test Rider', password });
+  assert.equal(restarted.status, 200);
+  const renewedChallenge = (await restarted.json()).challengeId;
+  assert.notEqual(renewedChallenge, challengeId);
+  assert.equal((await mongo.db(process.env.MONGODB_DATABASE).collection('accounts').findOne({ username }))._id, stored._id);
+  assert.equal((await post('verify', { challengeId, code: '222222' })).status, 401);
+  const incorrectOtp = await post('verify', { challengeId: renewedChallenge, code: '123456' });
   assert.equal(incorrectOtp.status, 401, await incorrectOtp.text());
-  const verification = await post('verify', { challengeId, code: '222222' });
+  const verification = await post('verify', { challengeId: renewedChallenge, code: '222222' });
   assert.equal(verification.status, 200);
   const { accessToken, account } = await verification.json();
   assert.equal(account.accountId, stored._id);
   assert.equal(account.username, username);
   assert.match(accessToken, /^[A-Za-z0-9_-]{43}$/);
-  assert.equal((await post('verify', { challengeId, code: '222222' })).status, 401);
+  assert.equal((await post('verify', { challengeId: renewedChallenge, code: '222222' })).status, 401);
   const headers = { Authorization: `Bearer ${accessToken}` };
   const session = await fetch(`${base}/v1/auth/session`, { headers });
   assert.equal(session.status, 200);
