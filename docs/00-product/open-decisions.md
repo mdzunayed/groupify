@@ -7,7 +7,7 @@ Every question in the tables is an **Open question**. None is an approved produc
 | ID | Open question |
 | --- | --- |
 | OD-03 | Which hosting provider and hosting architecture are approved, and can they satisfy the infrastructure planning allowance? |
-| OD-04 | Which production OTP/SMS provider and delivery arrangement are approved? Clerk is approved for development; existing code and the [authentication guide](../authentication.md) do not establish production provider approval. |
+| OD-04 | Which production OTP/SMS provider and delivery arrangement are approved? MongoDB account login with fixed test OTP `222222` is approved for development/test only; the [authentication guide](../authentication.md) does not establish production delivery or phone ownership. |
 | OD-05 | Which map rendering, tile, routing, and geocoding providers are approved, including licensing, usage limits, and cost? |
 | OD-06 | Which native PTT audio transport is approved? |
 | OD-07 | What exact dependency versions will be approved for the selected implementation? |
@@ -46,7 +46,9 @@ Every question in the tables is an **Open question**. None is an approved produc
 
 **Approved decision — OD-02 resolved on 2026-11-11:** The owner selected TypeScript/NestJS as a modular monolith with PostgreSQL/PostGIS, Redis and WebSockets; see [ADR-002](../01-architecture/architecture-decisions/ADR-002-backend.md). Hosting, schema, capacity scenarios and implementation details remain open.
 
-**Approved development choice — OD-04 partially resolved on 2026-11-11:** Use the existing Clerk integration for development; production identity and SMS delivery remain unselected pending coverage and pricing evidence.
+**Superseded development choice — OD-04 partially resolved on 2026-11-11:** The earlier Clerk development integration was replaced by the owner's 2026-11-30 correction. It is no longer the app's sign-up or login system.
+
+**Approved development choice — OD-04 updated on 2026-11-30:** Use MongoDB `accounts` for name, username and password-hash registration/login, a fixed test OTP `222222`, and MongoDB sessions; retain PostgreSQL/PostGIS for app, ride and location data. The fixed OTP is disabled in production. Production identity, SMS delivery, recovery and migration of older accounts remain open.
 
 **Approved decisions — OD-22–OD-24 resolved on 2026-11-11:** The owner confirmed the supplied master plan's approximate 100–500-user planning population, background/screen-off GPS subject to Android constraints, and legally required exceptions to the 30-day detailed-location retention rule. Population is not a concurrency or membership limit. Numeric capacity scenarios, Android implementation, the retention trigger, applicable legal obligations, and enforcement remain open under OD-09, OD-10, OD-16, OD-17 and OD-25.
 

@@ -24,10 +24,14 @@ See [open decisions](../00-product/open-decisions.md), the [architecture decisio
 
 ## Latest task
 
-See the newest dated entry for `task/p12-completed-sos-history` and the
+See the newest dated entry for `task/p5-mongodb-identity-alignment` and the
 [review branch index](review-branches.md). Entries below are
 historical commit snapshots; later recorded hosted results supersede their earlier
 pending CI statements. Implementations remain in review; acceptance belongs to the owner.
+
+## 2026-11-30 — Phase 5 Mongo identity fixture and decision alignment
+
+Branch `task/p5-mongodb-identity-alignment` follows the completed SOS history branch. Backend authorization fixtures now use the actual `groupify` / `mongodb-local` namespace, and the process test isolates Mongo configuration instead of retired Clerk settings. Current product decisions and API documentation state the owner's 2026-11-30 MongoDB account correction; earlier provider proposals are marked as historical or superseded. No runtime authentication behavior changes. The backend unit suite passed 74 checks, and the full root lint/typecheck, 9 Node app checks and 85 rendered Router checks passed. The first disposable integration run found one fixture assertion that set the issuer to its new default; the case was corrected to switch provider namespace, and the full rerun passed 154 cases and the 20-migration empty cycle. Both production image smoke modes passed. Production OTP delivery, migration, recovery and physical-device proof remain open.
 
 ## 2026-11-30 — Phase 12 completed-ride SOS history
 

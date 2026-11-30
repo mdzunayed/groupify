@@ -1,5 +1,7 @@
 # Account, profile and lifecycle contract — review draft
 
+**2026-11-30 authentication correction:** the owner replaced the earlier Clerk development choice with MongoDB accounts, password login and fixed test OTP. The proposal below still needs recovery, deletion, media and shared-record policy review. Its older provider references describe the draft's historical context.
+
 **2026-11-14 implementation note:** the separate [account authorization foundation](account-authorization-foundation.md)
 now implements a narrower internal account/link schema and transaction boundary.
 The protected [development bootstrap](../03-api/development-account-bootstrap.md)
@@ -18,7 +20,7 @@ Approved: profiles support name, picture and rider type, with optional vehicle
 information; deletion deactivates immediately, permits 30-day recovery, then
 permanently deletes personal data subject to legally required retention. Detailed
 location history has its own 30-day retention rule. Roles remain Leader, Co-leader
-and Member. Clerk is approved for development only.
+and Member. MongoDB account login with fixed OTP is approved for development/test only.
 
 Proposed: server UUID account IDs, exact provider/issuer/subject identity links,
 self-service profile operations, transactional account-state checks, versioned

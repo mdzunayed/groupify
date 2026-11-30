@@ -44,7 +44,7 @@ after(async () => {
 beforeEach(async () => {
   clients = new Set();
   accountId = (await admin.query("INSERT INTO accounts DEFAULT VALUES RETURNING id")).rows[0].id;
-  identity = { provider: "clerk", issuer: "https://realtime-fixture.example.test", subject: `user_fixture_${accountId}`, sessionId: "sess_fixture" };
+  identity = { provider: "groupify", issuer: "mongodb-local", subject: `user_fixture_${accountId}`, sessionId: "sess_fixture" };
   await admin.query("INSERT INTO external_identities (account_id, provider, issuer, subject) VALUES ($1, $2, $3, $4)",
     [accountId, identity.provider, identity.issuer, identity.subject]);
 });

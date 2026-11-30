@@ -30,7 +30,7 @@ beforeEach(async () => {
   accounts = new Set();
   communities = new Set();
   accountId = await fixtureAccount();
-  const identity = { provider: "clerk", issuer: "https://community-fixture.example.test", subject: `user_fixture_${accountId}`, sessionId: "sess_fixture" };
+  const identity = { provider: "groupify", issuer: "mongodb-local", subject: `user_fixture_${accountId}`, sessionId: "sess_fixture" };
   await admin.query("INSERT INTO external_identities (account_id, provider, issuer, subject) VALUES ($1, $2, $3, $4)",
     [accountId, identity.provider, identity.issuer, identity.subject]);
   const authorization = new AccountAuthorizationService({ verifyBearer: async () => identity });

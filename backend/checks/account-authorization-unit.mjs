@@ -6,7 +6,7 @@ import { UnauthorizedException } from "@nestjs/common";
 const require = createRequire(import.meta.url);
 const { AccountAuthorizationService } = require("../dist/accounts/account-authorization.service.js");
 const { AccountProvisioningService } = require("../dist/accounts/account-provisioning.service.js");
-const identity = Object.freeze({ provider: "clerk", issuer: "https://identity.example.test", subject: "user_fixture", sessionId: "sess_fixture" });
+const identity = Object.freeze({ provider: "groupify", issuer: "mongodb-local", subject: "user_fixture", sessionId: "sess_fixture" });
 let previous;
 beforeEach(() => { previous = process.env.DATABASE_URL; });
 afterEach(() => {

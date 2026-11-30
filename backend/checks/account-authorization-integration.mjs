@@ -25,7 +25,7 @@ after(async () => { await admin?.end(); });
 beforeEach(async () => {
   const result = await admin.query("INSERT INTO accounts DEFAULT VALUES RETURNING id");
   accountId = result.rows[0].id;
-  identity = Object.freeze({ provider: "clerk", issuer: "https://identity.example.test", subject: `user_fixture_${accountId}`, sessionId: "sess_fixture" });
+  identity = Object.freeze({ provider: "groupify", issuer: "mongodb-local", subject: `user_fixture_${accountId}`, sessionId: "sess_fixture" });
   // The separate SDK suite verifies tokens/provider reads. Here only external
   // identity is stubbed; connections, SQL, constraints and locks are real.
   service = new AccountAuthorizationService({ verifyBearer: async () => identity });
@@ -95,7 +95,7 @@ test("a prior successful verification does not authorize a subsequently deactiva
 test("constraints prevent ambiguous identity links, orphan links, invalid states and accidental linked-account deletion", async () => {
   await link();
   await assert.rejects(link(), (error) => error.code === "23505");
-  await assert.rejects(admin.query("INSERT INTO external_identities (account_id, provider, issuer, subject) VALUES (gen_random_uuid(), 'clerk', 'fixture', 'fixture')"), (error) => error.code === "23503");
+  await assert.rejects(admin.query("INSERT INTO external_identities (account_id, provider, issuer, subject) VALUES (gen_random_uuid(), 'groupify', 'fixture', 'fixture')"), (error) => error.code === "23503");
   await assert.rejects(admin.query("UPDATE accounts SET state = 'unknown' WHERE id = $1", [accountId]), (error) => error.code === "23514");
   await assert.rejects(admin.query("DELETE FROM accounts WHERE id = $1", [accountId]), (error) => error.code === "23503");
 });
@@ -256,7 +256,7 @@ test("explicit provisioning never reactivates an inactive mapping or replaces it
 
 test("distinct exact provider namespaces never become a phone or subject-only merge", async () => {
   const first = await provision();
-  identity = { ...identity, issuer: "https://different-issuer.example.test" };
+  identity = { ...identity, provider: "other-provider" };
   const second = await provision();
   assert.notEqual(second.id, first.id);
   assert.equal(second.created, true);

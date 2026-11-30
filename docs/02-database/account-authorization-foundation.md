@@ -111,6 +111,6 @@ removed. This forces the conflict path instead of relying on request timing.
 
 Only the upstream external identity result is stubbed in the database suite;
 the separate identity suite checks the actual SDK with generated keys and mocked
-provider responses. No live Clerk/session or Android proof follows. The integration
+provider responses. No real MongoDB account session or Android proof follows from those fixture checks. The integration
 runner uses disposable generated test resources; do not point these checks at a
 shared or production database.

@@ -38,7 +38,7 @@ after(async () => {
   if (previous === undefined) delete process.env.GROUPIFY_DEV_WS_ENABLED; else process.env.GROUPIFY_DEV_WS_ENABLED = previous;
 });
 beforeEach(() => {
-  identity = { provider: "clerk", issuer: "https://bootstrap-fixture.example.test", subject: `user_fixture_${randomUUID()}`, sessionId: "sess_fixture" };
+  identity = { provider: "groupify", issuer: "mongodb-local", subject: `user_fixture_${randomUUID()}`, sessionId: "sess_fixture" };
   verified = 0;
 });
 afterEach(async () => {

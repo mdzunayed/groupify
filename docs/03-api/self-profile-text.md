@@ -11,7 +11,7 @@ unowned asset reference, upload or client URL fetch, and accepts no photo field.
 It never declares a profile complete or waives picture support. Media, recovery,
 erasure, identity reuse/legal obligations and production identity remain separate.
 The [app client](../05-development/profile-client.md) integrates this text-only
-flow in development; no live Clerk/native session is proved.
+flow in development; no physical-device MongoDB account session is proved.
 
 All methods use current development bearer/provider checks, exact account mapping
 and active-account SQL locks. Production/disabled/unconfigured verification fails

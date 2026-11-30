@@ -1,5 +1,7 @@
 # Identity and rider-profile proposal
 
+**Superseded authentication boundary, 2026-11-30:** the owner replaced the earlier Clerk development flow with MongoDB accounts and fixed test OTP `222222`. The provider-specific analysis below is historical; use the current [authentication guide](../authentication.md) and [backend contract](../authentication-backend.md) for implementation. Profile, recovery and retention proposals still require review.
+
 **Status: Proposed for review; not a schema or API contract.** The owner approved Clerk for development and the product requirements for phone OTP, rider profiles, immediate deactivation, 30-day recovery, and subsequent deletion subject to legal retention. The production identity/SMS provider, profile-storage details, and recovery and shared-record handling remain open. No migration or production account is created by this proposal.
 
 ## Proposed data boundaries

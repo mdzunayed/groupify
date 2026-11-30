@@ -4,7 +4,7 @@
 with `GROUPIFY_DEV_WS_ENABLED=true` and `NODE_ENV=development` or `test`. Production
 mode never installs this upgrade handler. HTTP health remains public;
 [development bootstrap](development-account-bootstrap.md) has separate protected
-routing. This diagnostic protocol is not chat/PTT/SOS/location delivery, live Clerk
+routing. This diagnostic protocol is not chat/PTT/SOS/location delivery, physical-device MongoDB account
 or device proof, production deployment or phase acceptance.
 
 ## Connection and authorization

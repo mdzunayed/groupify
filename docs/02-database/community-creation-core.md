@@ -58,5 +58,5 @@ the exact role vocabulary, forced membership failure rollback and populated
 downgrade refusal. Only upstream external identity is stubbed; account transactions
 and PostgreSQL constraints are real. Integration test files run serially because
 the disposable database's orphan/rollback assertions require exclusive fixture
-ownership. These are not live Clerk, Android, multi-ride, full authorization or
+ownership. These are not physical-device authentication, Android, multi-ride, full authorization or
 production/privacy-lifecycle acceptance tests.

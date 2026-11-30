@@ -45,7 +45,7 @@ beforeEach(async () => {
   actors = new Map(); accounts = []; communities = [];
   for (const header of [first, second, member]) {
     const id = (await admin.query("INSERT INTO accounts DEFAULT VALUES RETURNING id")).rows[0].id; accounts.push(id);
-    const identity = { provider: "clerk", issuer: "https://workflow-fixture.example.test", subject: `user_fixture_${id}`, sessionId: "sess_fixture" };
+    const identity = { provider: "groupify", issuer: "mongodb-local", subject: `user_fixture_${id}`, sessionId: "sess_fixture" };
     actors.set(header, identity);
     await admin.query("INSERT INTO external_identities (account_id, provider, issuer, subject) VALUES ($1, $2, $3, $4)", [id, identity.provider, identity.issuer, identity.subject]);
   }

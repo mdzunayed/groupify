@@ -43,5 +43,5 @@ Real PostgreSQL tests cover the full approved matrix, cross-community isolation,
 unrecognized/ride/location capability refusal, creator metadata without membership,
 inactive accounts, invalid/canonical UUIDs and observed row-lock contention during
 role revocation/removal. External identity alone is stubbed in this suite; no public
-operation, live Clerk or physical device is exercised. Full P6 acceptance and audit,
+operation, live MongoDB account or physical device is exercised. Full P6 acceptance and audit,
 R1–R4 lifecycle/media policy and the other open decisions remain separate.
