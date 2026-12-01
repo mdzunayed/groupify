@@ -76,6 +76,7 @@ increments; review ancestry before selecting a merge order.
 | 65 | [p5-bangladesh-retention-draft](https://github.com/mdzunayed/groupify/tree/task/p5-bangladesh-retention-draft): category-specific Bangladesh retention proposal | Product/legal review draft only; official legal sources inaccessible, no erasure behavior changed |
 | 66 | [p5-lifecycle-store](https://github.com/mdzunayed/groupify/tree/task/p5-lifecycle-store): internal 720-hour account recovery-cycle store | Focused disposable PostGIS transition/denial checks and backend build; no public lifecycle or erasure |
 | 67 | [p5-development-lifecycle-proof](https://github.com/mdzunayed/groupify/tree/task/p5-development-lifecycle-proof): purpose-bound Mongo password/OTP lifecycle proof | Backend 74 unit checks, focused disposable Mongo/PostGIS cycle and stale-session checks, root lint/typecheck; no public lifecycle or erasure |
+| 68 | [p5-lifecycle-coordinator](https://github.com/mdzunayed/groupify/tree/task/p5-lifecycle-coordinator): internal cross-store lifecycle sequence and injected-failure retry | Backend build and focused disposable Mongo/PostGIS retry checks; no public lifecycle or erasure |
 
 The last full backend suite on row 61 had 74 backend checks and 155 actual
 MongoDB/PostGIS/Redis integration cases. Row 62 passed its three-case Mongo

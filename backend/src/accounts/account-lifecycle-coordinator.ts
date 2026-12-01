@@ -1,0 +1,29 @@
+import { ConflictException } from "@nestjs/common";
+
+import type { DevelopmentIdentityService } from "../identity/development-identity.service";
+import { AccountLifecycleStore } from "./account-lifecycle-store";
+
+type ProofService = Pick<DevelopmentIdentityService,
+  "checkDeactivationChallenge" | "finishDeactivation" | "checkRecoveryChallenge" | "finishRecovery">;
+
+/** Internal sequence only. A public route also needs durable crash recovery,
+ * response-loss handling and an approved erasure policy. */
+export class AccountLifecycleCoordinator {
+  constructor(private readonly identity: ProofService, private readonly store = new AccountLifecycleStore()) {}
+
+  async confirmDeactivation(authorization: unknown, challengeId: unknown, code: unknown, sourceAddress = "internal") {
+    const proof = await this.identity.checkDeactivationChallenge(authorization, challengeId, code, sourceAddress);
+    const cycle = await this.store.beginDeactivation(proof);
+    await this.identity.finishDeactivation(proof, cycle);
+    return cycle;
+  }
+
+  async confirmRecovery(challengeId: unknown, code: unknown, sourceAddress = "internal") {
+    const proof = await this.identity.checkRecoveryChallenge(challengeId, code, sourceAddress);
+    if (!proof.cycleId) throw new ConflictException("Recovery is unavailable");
+    await this.store.beginRecovery(proof, proof.cycleId);
+    const account = await this.identity.finishRecovery(proof);
+    await this.store.finalizeRecovery(proof, proof.cycleId);
+    return account;
+  }
+}

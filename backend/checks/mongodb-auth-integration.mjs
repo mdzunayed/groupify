@@ -9,6 +9,7 @@ const require = createRequire(import.meta.url);
 const { AppModule } = require('../dist/app.module.js');
 const { DevelopmentIdentityService } = require('../dist/identity/development-identity.service.js');
 const { AccountLifecycleStore } = require('../dist/accounts/account-lifecycle-store.js');
+const { AccountLifecycleCoordinator } = require('../dist/accounts/account-lifecycle-coordinator.js');
 let app, base, mongo;
 const username = `rider_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
 const password = 'This-is-a-local-test-passphrase';
@@ -158,9 +159,22 @@ test('development password and OTP proof gates a recoverable cross-store account
       'a lifecycle challenge must never mint a login session');
     await assert.rejects(identity.checkDeactivationChallenge(headers.Authorization, start.challengeId, '000000', 'cycle-deactivation'), { status: 401 });
     const proof = await identity.checkDeactivationChallenge(headers.Authorization, start.challengeId, '222222', 'cycle-deactivation');
-    const cycle = await store.beginDeactivation(proof);
+    let failDeactivationOnce = true;
+    const deactivate = new AccountLifecycleCoordinator({
+      checkDeactivationChallenge: identity.checkDeactivationChallenge.bind(identity),
+      finishDeactivation: async (...args) => {
+        if (failDeactivationOnce) { failDeactivationOnce = false; throw new Error('synthetic Mongo outage'); }
+        return identity.finishDeactivation(...args);
+      },
+    }, store);
+    await assert.rejects(deactivate.confirmDeactivation(headers.Authorization, start.challengeId, '222222', 'cycle-deactivation'),
+      /synthetic Mongo outage/);
+    const partial = (await sql.query('SELECT state, deletion_cycle_id FROM accounts WHERE id = $1', [accountId])).rows[0];
+    assert.equal(partial.state, 'deactivated');
+    assert.equal((await db.collection('accounts').findOne({ _id: mongoId })).active, true);
+    const cycle = await deactivate.confirmDeactivation(headers.Authorization, start.challengeId, '222222', 'cycle-deactivation');
     assert.equal(cycle.accountId, accountId);
-    await identity.finishDeactivation(proof, cycle);
+    assert.equal(cycle.cycleId, partial.deletion_cycle_id);
     await identity.finishDeactivation(proof, cycle);
     assert.equal((await fetch(`${base}/v1/auth/session`, { headers })).status, 401);
     assert.equal((await fetch(`${base}/v1/me/communities`, { headers })).status, 401);
@@ -174,10 +188,19 @@ test('development password and OTP proof gates a recoverable cross-store account
     const renewedRecovery = await identity.startRecoveryChallenge({ username: selectedUsername, password }, 'cycle-recovery');
     const recoveryProof = await identity.checkRecoveryChallenge(renewedRecovery.challengeId, '222222', 'cycle-recovery');
     assert.equal(recoveryProof.cycleId, cycle.cycleId);
-    await store.beginRecovery(recoveryProof, cycle.cycleId);
+    let failRecoveryOnce = true;
+    const recover = new AccountLifecycleCoordinator({
+      checkRecoveryChallenge: identity.checkRecoveryChallenge.bind(identity),
+      finishRecovery: async (...args) => {
+        if (failRecoveryOnce) { failRecoveryOnce = false; throw new Error('synthetic Mongo outage'); }
+        return identity.finishRecovery(...args);
+      },
+    }, store);
+    await assert.rejects(recover.confirmRecovery(renewedRecovery.challengeId, '222222', 'cycle-recovery'),
+      /synthetic Mongo outage/);
+    assert.equal((await sql.query('SELECT state, deletion_cycle_id FROM accounts WHERE id = $1', [accountId])).rows[0].state, 'active');
     assert.equal((await fetch(`${base}/v1/auth/session`, { headers })).status, 401);
-    assert.equal((await identity.finishRecovery(recoveryProof)).accountId, mongoId);
-    await store.finalizeRecovery(recoveryProof, cycle.cycleId);
+    assert.equal((await recover.confirmRecovery(renewedRecovery.challengeId, '222222', 'cycle-recovery')).accountId, mongoId);
     assert.equal((await fetch(`${base}/v1/auth/session`, { headers })).status, 401,
       'old sessions must not revive after recovery');
     const login = await identity.login({ username: selectedUsername, password }, 'cycle-login');

@@ -24,10 +24,14 @@ See [open decisions](../00-product/open-decisions.md), the [architecture decisio
 
 ## Latest task
 
-See the newest dated entry for `task/p5-development-lifecycle-proof` and the
+See the newest dated entry for `task/p5-lifecycle-coordinator` and the
 [review branch index](review-branches.md). Entries below are
 historical commit snapshots; later recorded hosted results supersede their earlier
 pending CI statements. Implementations remain in review; acceptance belongs to the owner.
+
+## 2026-12-01 — Internal lifecycle coordinator and partial-failure retries
+
+Branch `task/p5-lifecycle-coordinator` follows the Mongo proof branch. The [internal coordinator](../02-database/account-lifecycle-coordinator.md) sequences purpose-bound proof, PostgreSQL transition and Mongo state/session changes. A disposable cross-store test injects a failure after the SQL deactivation commit and after the SQL recovery transition; both retries preserve the original cycle, and an old bearer remains invalid after recovery. Mongo deactivation now revokes sessions before the inactive-state update so no later step can fail after that state transition. Backend build and focused integration passed. A crash-safe repair mechanism, user-facing routes, erasure, physical-device proof and Phase 5 acceptance remain open.
 
 ## 2026-12-01 — Internal development lifecycle proof
 

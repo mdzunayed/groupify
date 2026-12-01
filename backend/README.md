@@ -10,7 +10,9 @@ An [internal recovery-cycle store](../docs/02-database/account-lifecycle-store.m
 now records a fixed PostgreSQL deadline and blocks account access after a
 deactivation transition. [Development-only Mongo proof methods](../docs/02-database/development-lifecycle-proof.md)
 now check password and purpose-bound OTP and handle inactive-account/session
-state; the two halves are not wired to a public API or crash-safe coordinator.
+state. An [internal coordinator](../docs/02-database/account-lifecycle-coordinator.md)
+sequences them and proves in-process retries, but there is no public API or
+durable crash recovery.
 Do not use them as a complete deletion flow.
 Explicit internal provisioning can atomically create an account/link or resolve
 the same existing active identity. Concurrent attempts converge without orphan

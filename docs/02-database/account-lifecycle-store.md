@@ -17,7 +17,8 @@ deadline. Finalization clears the cycle only for the matching active row.
 
 The store is **not registered in a NestJS module and has no public route**.
 The [internal Mongo proof methods](development-lifecycle-proof.md) now exist,
-but no coordinator invokes them with this store through an API. The store does
+and an [internal coordinator](account-lifecycle-coordinator.md) now invokes them
+in disposable fixtures, but no API exposes that sequence. The store does
 not itself verify a password or OTP, update MongoDB, revoke sessions, purge
 data, or start a deletion worker. In particular, calling `beginRecovery` while
 the Mongo account remains active would allow an old bearer token to regain

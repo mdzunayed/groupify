@@ -310,18 +310,23 @@ export class DevelopmentIdentityService implements OnApplicationShutdown {
     const dates = validCycle(cycle), db = await this.db();
     try {
       const accounts = db.collection<Account>("accounts");
-      const updated = await accounts.findOneAndUpdate({ _id: proof.subject, active: true,
+      if (await accounts.findOne({ _id: proof.subject, active: false, deletionCycleId: cycle.cycleId })) return;
+      const eligible = () => ({ _id: proof.subject, active: true,
         "pending.challengeId": proof.challengeId, "pending.purpose": "deactivate",
         "pending.sessionId": proof.sessionId, "pending.expiresAt": { $gt: new Date() },
-        "pending.attempts": { $lt: 5 } },
+        "pending.attempts": { $lt: 5 } });
+      if (!await accounts.findOne(eligible())) throw new UnauthorizedException("Account proof is invalid");
+      // Revoke before disabling the account so no operation after the state
+      // transition can fail and strand an inaccessible retry challenge.
+      await db.collection<Session>("sessions").updateMany({ accountId: proof.subject, revokedAt: { $exists: false } },
+        { $set: { revokedAt: new Date() } });
+      const updated = await accounts.findOneAndUpdate(eligible(),
       { $set: { active: false, deletionCycleId: cycle.cycleId,
         deletionRequestedAt: dates.requestedAt, recoveryUntil: dates.recoveryUntil },
         $unset: { pending: "" } }, { returnDocument: "after" });
       if (!updated && !await accounts.findOne({ _id: proof.subject, active: false, deletionCycleId: cycle.cycleId })) {
         throw new UnauthorizedException("Account proof is invalid");
       }
-      await db.collection<Session>("sessions").updateMany({ accountId: proof.subject, revokedAt: { $exists: false } },
-        { $set: { revokedAt: new Date() } });
     } catch (error) { if (error instanceof UnauthorizedException) throw error;
       throw new ServiceUnavailableException("Account database is unavailable"); }
   }

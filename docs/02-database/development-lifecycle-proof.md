@@ -31,10 +31,12 @@ The disposable integration fixture exercises the intended order:
 Mongo account IDs and PostgreSQL account IDs are different. The PostgreSQL
 identity mapping binds them; a coordinator must pass the verified Mongo
 identity to the SQL store and only then pass that store's cycle back to Mongo.
-The internal methods themselves are not a distributed transaction. Before a
-public route, add durable retry/reconciliation for a failure after either
-store commits, a recovery response lost after Mongo activation, challenge
-expiry during a cross-store step, and a process crash. Do not claim confirmed
+The [internal coordinator](account-lifecycle-coordinator.md) now sequences these
+methods and proves retry for an injected failure between stores. It is not a
+distributed transaction. Before a public route, add durable reconciliation for
+a process crash or failure after either
+store commits, a recovery response lost after Mongo activation, and challenge
+expiry during a cross-store step. Do not claim confirmed
 deletion: no media, shared-record, backup or legal-hold erasure runs here.
 
 See the [internal SQL cycle store](account-lifecycle-store.md), the
