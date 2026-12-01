@@ -1,0 +1,69 @@
+import { BadRequestException, Body, Controller, Get, HttpCode, Post, Req, Res, UnsupportedMediaTypeException } from "@nestjs/common";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { isIP } from "node:net";
+
+import { DevelopmentIdentityService } from "./development-identity.service";
+
+function input(request: IncomingMessage, body: unknown, fields: string): Record<string, unknown> {
+  if (request.headers["content-type"]?.split(";")[0].trim().toLowerCase() !== "application/json") {
+    throw new UnsupportedMediaTypeException("Authentication requires JSON");
+  }
+  if (request.url?.includes("?") || !body || typeof body !== "object" || Array.isArray(body) ||
+      Object.keys(body).sort().join(",") !== fields) throw new BadRequestException("Authentication request is invalid");
+  return body as Record<string, unknown>;
+}
+function noStore(response: ServerResponse) { response.setHeader("Cache-Control", "no-store"); }
+function sourceAddress(request: IncomingMessage): string {
+  const address = request.socket.remoteAddress;
+  if (!address || !isIP(address)) throw new BadRequestException("Request source is invalid");
+  return address;
+}
+
+@Controller("v1/auth")
+export class AuthController {
+  constructor(private readonly identity: DevelopmentIdentityService) {}
+
+  @Post("register")
+  @HttpCode(200)
+  async register(@Body() body: unknown, @Req() request: IncomingMessage,
+    @Res({ passthrough: true }) response: ServerResponse) {
+    const value = input(request, body, "displayName,password,username");
+    const result = await this.identity.register({ username: value.username, displayName: value.displayName, password: value.password }, sourceAddress(request));
+    noStore(response); return result;
+  }
+
+  @Post("login")
+  @HttpCode(200)
+  async login(@Body() body: unknown, @Req() request: IncomingMessage,
+    @Res({ passthrough: true }) response: ServerResponse) {
+    const value = input(request, body, "password,username");
+    const result = await this.identity.login({ username: value.username, password: value.password }, sourceAddress(request));
+    noStore(response); return result;
+  }
+
+  @Post("verify")
+  @HttpCode(200)
+  async verify(@Body() body: unknown, @Req() request: IncomingMessage,
+    @Res({ passthrough: true }) response: ServerResponse) {
+    const value = input(request, body, "challengeId,code");
+    const result = await this.identity.verifyOtp({ challengeId: value.challengeId, code: value.code }, sourceAddress(request));
+    noStore(response); return result;
+  }
+
+  @Get("session")
+  async session(@Req() request: IncomingMessage, @Res({ passthrough: true }) response: ServerResponse) {
+    if (request.url?.includes("?") || Number(request.headers["content-length"] ?? 0) > 0 ||
+        request.headers["transfer-encoding"] !== undefined) throw new BadRequestException("Session request is invalid");
+    const result = await this.identity.current(request.headers.authorization);
+    noStore(response); return result;
+  }
+
+  @Post("logout")
+  @HttpCode(204)
+  async logout(@Req() request: IncomingMessage, @Res({ passthrough: true }) response: ServerResponse) {
+    if (request.url?.includes("?") || Number(request.headers["content-length"] ?? 0) > 0 ||
+        request.headers["transfer-encoding"] !== undefined) throw new BadRequestException("Logout request is invalid");
+    await this.identity.logout(request.headers.authorization);
+    noStore(response);
+  }
+}

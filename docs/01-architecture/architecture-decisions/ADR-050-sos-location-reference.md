@@ -1,0 +1,7 @@
+# ADR-050 — Emergency location reference without a new precise-location copy
+
+**Status:** In review. This is a server-side association for a committed emergency, not a rider location display or an SOS alert.
+
+At activation, the internal service looks for the triggering rider's newest server-accepted sample from the same ride. A candidate requires current location consent, a capture after the current join and consent grant, a capture no later than activation, and capture/receipt within the existing 30-day detailed-location window. The selection holds share locks on the sample and consent through the emergency transaction. If no sample qualifies, the emergency records a null location reference; the owner confirmed that a later alert must still go out with location marked unavailable.
+
+The emergency stores only a foreign-key reference to the selected sample. It does not copy coordinates, accuracy or captured time. The foreign key nulls only the sample reference when the existing location purge deletes that sample, preserving emergency history. The migration refuses rollback while a live reference remains. A later alert renderer must read the sample under current authorization and show its actual capture time; it must not claim that an older point is live. On-device GPS capture at SOS time, exact freshness language, provider delivery and legal retention exceptions remain separate work.

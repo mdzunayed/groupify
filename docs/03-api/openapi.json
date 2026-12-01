@@ -1,0 +1,5033 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Groupify development HTTP API",
+    "version": "0.18.0",
+    "description": "Development API: MongoDB account authentication and PostgreSQL/PostGIS ride and location workflows. Fixed test OTP 222222 and local account authentication are enabled only with explicit development/test configuration."
+  },
+  "security": [],
+  "tags": [
+    {
+      "name": "Health",
+      "description": "Public liveness and dependency-readiness probes. No product data."
+    },
+    {
+      "name": "Auth",
+      "description": "MongoDB account authentication for development and test."
+    },
+    {
+      "name": "Accounts",
+      "description": "Development identity-derived account bootstrap; no profile/recovery grant."
+    },
+    {
+      "name": "Profiles",
+      "description": "Active-self-only development profile text. Required picture/media support remains unfinished; no other-user access or profile-complete assertion."
+    },
+    {
+      "name": "Communities",
+      "description": "Development creation by an active mapped rider with initial Leader, plus own-community discovery. Invitations and membership mutation remain unfinished."
+    },
+    {
+      "name": "Rides",
+      "description": "Community-scoped ride and lifecycle event workflows under current membership and roles."
+    },
+    {
+      "name": "Chat",
+      "description": "Scoped development active-ride text with committed server receipts only."
+    }
+  ],
+  "paths": {
+    "/health/live": {
+      "get": {
+        "operationId": "getLiveness",
+        "tags": [
+          "Health"
+        ],
+        "summary": "Check process liveness",
+        "description": "Serves without requiring database or Redis connectivity. Does not establish a live user session or product readiness.",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Healthy"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/health/ready": {
+      "get": {
+        "operationId": "getReadiness",
+        "tags": [
+          "Health"
+        ],
+        "summary": "Check dependency and migration readiness",
+        "description": "Requires migrated PostgreSQL with PostGIS and Redis. Also checks MongoDB when development/test account authentication is enabled.",
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Healthy"
+          },
+          "503": {
+            "$ref": "#/components/responses/ReadinessUnavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/accounts/bootstrap": {
+      "post": {
+        "operationId": "bootstrapDevelopmentAccount",
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Explicitly create or resolve the caller’s development account",
+        "description": "Requires current verified development provider identity. No body or an empty application/json object; unknown fields/query inputs are rejected. Existing inactive mapping returns 403 without reactivation or replacement. Repeated/concurrent calls converge to one exact identity mapping. Production/disabled/unconfigured verification fails closed. No account ID, subject, phone, role or profile comes from the caller. Success follows SQL commit; uncertain failures are not automatically retried.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmptyBootstrapRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/AccountBootstrapped"
+          },
+          "201": {
+            "$ref": "#/components/responses/AccountBootstrapped"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/me/profile": {
+      "get": {
+        "operationId": "getSelfProfileText",
+        "tags": [
+          "Profiles"
+        ],
+        "summary": "GET the active caller’s own profile text",
+        "description": "Current development bearer/provider/account checks. Identity is derived server-side; unknown/immutable/photo fields and query inputs are rejected. No other-user access, picture waiver, recovery or production availability is granted. Normalization bounds are reversible development choices in review. Errors do not prove non-commit; no automatic retry/idempotency-key cache.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ProfileText"
+          },
+          "304": {
+            "$ref": "#/components/responses/ProfileTextNotModified"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        },
+        "parameters": [
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "description": "Optional HTTP conditional read. Current authentication, active account and owned profile are evaluated before a matching condition can produce bodyless 304. No-store still prohibits caching; the app sends no conditional reads.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "post": {
+        "operationId": "createSelfProfileText",
+        "tags": [
+          "Profiles"
+        ],
+        "summary": "POST the active caller’s own profile text",
+        "description": "Current development bearer/provider/account checks. Identity is derived server-side; unknown/immutable/photo fields and query inputs are rejected. No other-user access, picture waiver, recovery or production availability is granted. Normalization bounds are reversible development choices in review. Errors do not prove non-commit; no automatic retry/idempotency-key cache.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "$ref": "#/components/responses/ProfileText"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateProfileText"
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updateSelfProfileText",
+        "tags": [
+          "Profiles"
+        ],
+        "summary": "PATCH the active caller’s own profile text",
+        "description": "Current development bearer/provider/account checks. Identity is derived server-side; unknown/immutable/photo fields and query inputs are rejected. No other-user access, picture waiver, recovery or production availability is granted. Normalization bounds are reversible development choices in review. Errors do not prove non-commit; no automatic retry/idempotency-key cache.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ProfileText"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "412": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "428": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchProfileText"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "description": "Exactly the strong ETag from the latest self profile. Missing =>428; stale =>412; wildcard/weak/list/overflow is invalid.",
+            "schema": {
+              "type": "string",
+              "pattern": "^\"profile-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-[1-9][0-9]{0,18}\"$"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/communities": {
+      "post": {
+        "operationId": "createDevelopmentCommunity",
+        "tags": [
+          "Communities"
+        ],
+        "summary": "Create a community as an active signed-in rider",
+        "description": "Current verified development session and active mapped account required. Any such rider may create a community and becomes its initial Leader. Optional Idempotency-Key scopes safe creation replay to the current account and exact normalized name. Replays return the original creation receipt. Read current membership before treating that receipt as current role authority. Unknown fields and query selectors are refused.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommunityCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "$ref": "#/components/responses/CommunityCreated"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Retain the same key and normalized name after an uncertain response."
+          }
+        ]
+      }
+    },
+    "/v1/communities/{communityId}/rides": {
+      "post": {
+        "operationId": "createDevelopmentRide",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "Create a community ride",
+        "description": "Current verified development session, active mapped account and current community Leader/Co-leader membership required. Disabled/misconfigured or production identity unavailable. No query/actor/role/participant selectors. No implicit bootstrap or active communication/location access. Strict immediate or canonical UTC-millisecond scheduled intent; future checked by database clock. Separate unkeyed POSTs create separate drafts. Optional Idempotency-Key enables safe retries of the same creation intention. The original draft creation receipt remains stable after lifecycle transitions.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Reuse the same UUID and exact intention after an uncertain response. Scope is current account and community. Replays return the original creation receipt after fresh management authorization. Reusing a key with another intention conflicts. Refresh ride detail for current lifecycle state."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "$ref": "#/components/responses/RideCreated"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      },
+      "get": {
+        "operationId": "listDevelopmentRides",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "List community rides",
+        "description": "List community rides. Requires current verified development session, active mapped account and current community membership. Roles reflect current community membership. Participation is explicit and does not enable tracking.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Last ride ID from the previous page. Ride pages sort by creation instant and ID descending. Unknown or differently scoped cursors return an empty page."
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RidePage"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/rides/{rideId}/start": {
+      "post": {
+        "operationId": "startDevelopmentRide",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "Start a community ride",
+        "description": "Current verified development session, active mapped account and current community Leader/Co-leader membership required. Disabled/misconfigured or production identity unavailable. No query/actor/role/participant selectors. No implicit bootstrap or active communication/location access. Empty body or JSON object only. Explicit manual action, including scheduled rides before planned time. Freshly authorized start on active/end on completed preserves metadata; end on draft/start on completed conflicts. No auto-enrollment, tracking or role assignment.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmptyRideCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RideActive"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/rides/{rideId}/end": {
+      "post": {
+        "operationId": "endDevelopmentRide",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "End a community ride",
+        "description": "Current verified development session, active mapped account and current community Leader/Co-leader membership required. Disabled/misconfigured or production identity unavailable. No query/actor/role/participant selectors. No implicit bootstrap or active communication/location access. Empty body or JSON object only. Explicit manual action, including scheduled rides before planned time. Freshly authorized start on active/end on completed preserves metadata; end on draft/start on completed conflicts. No auto-enrollment, tracking or role assignment.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmptyRideCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RideCompleted"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/rides/{rideId}/route": {
+      "get": {
+        "operationId": "getDevelopmentRideRoute",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "Read a community ride route",
+        "description": "Current verified development session, active account and current community membership required. Reads are available to community members. Replacement requires current Leader/Co-leader authority, draft state and matching expectedRevision. Replacement atomically saves a complete destination/breakpoint plan and increments revision. Reload after an uncertain write before reconciling. Query selectors are refused.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RideRoute"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      },
+      "put": {
+        "operationId": "replaceDevelopmentRideRoute",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "Replace a draft ride route",
+        "description": "Current verified development session, active account and current community membership required. Reads are available to community members. Replacement requires current Leader/Co-leader authority, draft state and matching expectedRevision. Replacement atomically saves a complete destination/breakpoint plan and increments revision. Reload after an uncertain write before reconciling. Query selectors are refused.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideRouteReplacement"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RideRoute"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/me/communities": {
+      "get": {
+        "operationId": "listMyDevelopmentCommunities",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "List current community memberships",
+        "description": "List current community memberships. Requires current verified development session, active mapped account and current community membership. Roles reflect current community membership. Participation is explicit and does not enable tracking.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Last community ID from the previous page. Membership pages sort by ID descending."
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/MyCommunities"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/rides/history/stats": {
+      "get": {
+        "operationId": "getDevelopmentParticipantRideStatistics",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "Get my completed ride statistics in this community",
+        "description": "Requires a current active account and community membership. Aggregates all completed rides the caller explicitly joined in this community, independent of history page size. Duration sums stored wall-clock start/end intervals, not moving time, distance, speed or GPS samples. No query selection is accepted.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RideStatistics"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/rides/history": {
+      "get": {
+        "operationId": "listDevelopmentParticipantRideHistory",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "List my completed rides in this community",
+        "description": "Requires a current active account and community membership. Includes only completed rides the caller explicitly joined. Ordered by completion time and ride ID descending. The route summary is the saved plan, not actual travel or detailed location history. Duration is elapsed wall clock seconds between stored start and end timestamps.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Last ride ID from the previous page. Ride pages sort by creation instant and ID descending. Unknown or differently scoped cursors return an empty page."
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RideHistoryPage"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/rides/{rideId}": {
+      "get": {
+        "operationId": "getDevelopmentRide",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "Read community ride metadata and own participation",
+        "description": "Read community ride metadata and own participation. Requires current verified development session, active mapped account and current community membership. Roles reflect current community membership. Participation is explicit and does not enable tracking.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RideDetail"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/rides/{rideId}/emergencies": {
+      "post": {
+        "operationId": "activateDevelopmentRideEmergency",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "Record an SOS activation for a current active ride participant",
+        "description": "Requires an active account, current community membership and current active ride participation. A UUID request key makes exact retries return the same committed emergency, including a later resolution state. This development endpoint records SOS and snapshots intended recipients. A foreground rider view may later show it; there is no background or push transport. The response always says delivery is unconfirmed and does not prove any rider was alerted. A new key creates a separate emergency.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmergencyActivationInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/EmergencyActivationReceipt"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/rides/{rideId}/emergencies/active": {
+      "get": {
+        "operationId": "listDevelopmentActiveRideEmergencies",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "List active emergency status for current ride participants",
+        "description": "Requires an active account, current community membership and current participation in an active ride. Lists unresolved emergency status visible to all current participants, including riders who joined after activation. A currently eligible linked sample is shown as last-known with capture time; otherwise location is null. This read endpoint is not an alert delivery channel and has no delivery evidence. Activation has a development HTTP route but background/push alert delivery is not implemented. A cursor may refer to a resolved emergency from the same ride.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Last ride ID from the previous page. Ride pages sort by creation instant and ID descending. Unknown or differently scoped cursors return an empty page."
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ActiveEmergencyPage"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/rides/{rideId}/emergencies/history": {
+      "get": {
+        "operationId": "listDevelopmentCompletedRideEmergencyHistory",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "List emergency history for a completed ride the caller joined",
+        "description": "Requires an active account, current community membership, a completed ride in that community and a historical participation row for the caller. Current managers who did not join have no implicit access. Pages records newest first by trigger time and ID, including unresolved records. Returns trigger/resolution actors and times only; no location, request key, recipient or delivery data. An unknown or differently scoped cursor gives an empty page.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Last emergency ID from the previous page. Pages sort by activation time and ID descending. Unknown or differently scoped cursors return an empty page."
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/CompletedEmergencyHistoryPage"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/rides/{rideId}/emergencies/receipts": {
+      "post": {
+        "operationId": "acknowledgeDevelopmentEmergencyForeground",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "Acknowledge SOS status displayed to an intended recipient app",
+        "description": "Requires a current active account, community membership and active ride participation. Only send-time intended recipient rows for the caller can be acknowledged. Repeated exact acknowledgements preserve the first server timestamp. The receipt records a foreground app report, not human attention, push delivery or an alert sent to every rider. The entire batch rolls back if any ID is not a current intended-recipient target.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmergencyForegroundAckInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/EmergencyForegroundAck"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/rides/{rideId}/emergencies/{emergencyId}/receipts": {
+      "get": {
+        "operationId": "getDevelopmentEmergencyForegroundReceiptSummary",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "Read aggregate foreground app acknowledgements for the caller’s SOS",
+        "description": "Requires the SOS triggerer to remain a current active participant in the active ride. Returns the send-time intended-recipient count and the number whose foreground app reported displaying SOS status. No recipient identifiers, human-read status, push delivery or alert guarantee are returned. Unknown or differently scoped emergencies return 404; no query or body is accepted.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "emergencyId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/EmergencyForegroundReceiptSummary"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/rides/{rideId}/emergencies/{emergencyId}/resolve": {
+      "post": {
+        "operationId": "resolveDevelopmentRideEmergency",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "Resolve an active or retained ride emergency",
+        "description": "Requires an active account and current Leader/Co-leader membership in the ride community. The ride may already have completed. A repeated resolution returns its first committed resolution receipt. Only an empty JSON object or no body is accepted. Resolution closes active status but preserves emergency history; this route does not prove alert delivery.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "emergencyId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "maxProperties": 0
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ResolvedEmergency"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/rides/{rideId}/join": {
+      "post": {
+        "operationId": "joinDevelopmentRide",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "Join an active ride",
+        "description": "Join an active ride. Requires current verified development session, active mapped account and current community membership. Roles reflect current community membership. Participation is explicit and does not enable tracking.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RideParticipation"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmptyRideCommand"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/rides/{rideId}/leave": {
+      "post": {
+        "operationId": "leaveDevelopmentRide",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "Leave an active ride",
+        "description": "Leave an active ride. Requires current verified development session, active mapped account and current community membership. Roles reflect current community membership. Participation is explicit and does not enable tracking.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RideParticipation"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmptyRideCommand"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/ride-events": {
+      "get": {
+        "operationId": "listDevelopmentRideLifecycleEvents",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "Subscribe to and read community ride lifecycle changes",
+        "description": "Current active account and community membership required. Call without after before the initial ride-list read to get a baseline cursor. Then poll with after to get created, started and ended events in committed community sequence order. This is foreground in-app reconciliation, not push delivery. No historical events are fabricated for rides predating the migration. Empty pages retain the supplied cursor. At most 50 events are returned; drain hasMore before delaying the next poll.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/RideEventCursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RideEvents"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/rides/{rideId}/location-consent": {
+      "get": {
+        "operationId": "getDevelopmentRideLocationConsent",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "Read own explicit location-sharing consent",
+        "description": "Requires a current development identity, active account and current community membership. Returns own consent record for this scoped ride. A missing record is false. No GPS or device permission is read. All rides may be queried; completed and departed consents are automatically revoked.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/LocationConsent"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      },
+      "put": {
+        "operationId": "setDevelopmentRideLocationConsent",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "Grant or revoke explicit location-sharing consent",
+        "description": "Exact JSON consented boolean. Grant requires active ride, current community membership and explicit current participation. Revoke is idempotent for any currently authorized community member, including after leaving or ride completion. Leaving, ride ending, membership removal and account deactivation also revoke in SQL. This records intent only; no OS permission request, GPS collection, upload, remote sharing or background service is enabled.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocationConsentChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/LocationConsent"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/rides/{rideId}/location-samples": {
+      "post": {
+        "operationId": "uploadDevelopmentRideLocationSample",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "Upload one consented active-ride location sample",
+        "description": "Requires development identity, active account, current community membership, active ride, current participation and a separate current location consent. The sample must be captured after the current grant and ride start, within the last 30 days and at most one minute ahead. A matching sample ID retry returns the original receipt; conflicting reuse fails. No other participant location is returned. Device collection, offline queue and live map are separate work.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocationSampleInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/LocationSampleReceipt"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/rides/{rideId}/locations": {
+      "get": {
+        "operationId": "listDevelopmentRideLastKnownLocations",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "List recent last-known positions for current active participants",
+        "description": "The caller must currently participate in the active ride. Only current active accounts with current community membership, current ride participation and an unrevoked consent qualify. Their latest sample must be from the current grant and join and no more than 15 minutes old. No position is returned after leave, end, membership removal, deactivation or consent revocation. Pages cover at most 50 eligible participants and may be empty while a non-null nextCursor remains. No display names or historical paths are exposed.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Page after this eligible participant account ID; pages contain up to 50 eligible participants, some of whom may have no recent point."
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RideLocationPage"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/rides/{rideId}/messages": {
+      "get": {
+        "operationId": "listDevelopmentRideChatMessages",
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Page active-ride text messages",
+        "description": "Current active-ride participation is required. Without a cursor, returns up to 50 committed messages from the beginning. With after, pages forward in increasing sequence order. With latest=1, returns the most recent 50 in increasing order. The receipt proves server storage, not device delivery or user reading.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]{0,18})$"
+            },
+            "description": "Return messages after this committed sequence."
+          },
+          {
+            "name": "latest",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Return the latest 50 messages in increasing sequence order. Cannot be combined with after."
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RideChatPage"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      },
+      "post": {
+        "operationId": "sendDevelopmentRideChatMessage",
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Store one active-ride text message",
+        "description": "Current active-ride participation is required. Exact UUID request-key retries return the original committed receipt; changed text conflicts. No notification, recipient delivery or user-read claim.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideChatSend"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RideChatSendReceipt"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/rides/{rideId}/messages/announcements": {
+      "post": {
+        "operationId": "sendDevelopmentRideAnnouncement",
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Store a Leader ride announcement",
+        "description": "Requires current active-ride participation and current community Leader role. Co-leaders and Members are denied. Exact UUID request-key retries return the original announcement receipt; no delivery or read assertion is made.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideChatSend"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RideChatSendReceipt"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/rides/{rideId}/messages/receipts": {
+      "post": {
+        "operationId": "acknowledgeDevelopmentRideChatMessages",
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Acknowledge targeted ride messages",
+        "description": "Current active-ride participation and a send-time recipient record for every message ID are required. A read acknowledgement also records delivery. Batches are atomic, retries preserve prior timestamps, and a message page fetch alone has no receipt effect.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideChatAcknowledgement"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RideChatAcknowledgement"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/rides/{rideId}/messages/{messageId}/receipts": {
+      "get": {
+        "operationId": "getDevelopmentRideChatReceiptSummary",
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Read own message recipient counts",
+        "description": "Only the current active-ride participant who sent the selected message may read its intended, delivered and read recipient counts. Counts are a send-time snapshot and explicit acknowledgements, not a device push guarantee.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "messageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RideChatReceiptSummary"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/auth/register": {
+      "post": {
+        "operationId": "registerLocalAccount",
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Register local account",
+        "description": "Explicitly enabled in development/test only. The OTP is fixed at 222222 and is not delivered. Shared MongoDB fixed-window limits can return 429 after repeated attempts from an observed socket address or a normalized login username.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthChallenge"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "429": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "username",
+                  "displayName",
+                  "password"
+                ],
+                "properties": {
+                  "username": {
+                    "type": "string"
+                  },
+                  "displayName": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/login": {
+      "post": {
+        "operationId": "loginLocalAccount",
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Login local account",
+        "description": "Explicitly enabled in development/test only. The OTP is fixed at 222222 and is not delivered. Shared MongoDB fixed-window limits can return 429 after repeated attempts from an observed socket address or a normalized login username.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthChallenge"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "429": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "username",
+                  "password"
+                ],
+                "properties": {
+                  "username": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/verify": {
+      "post": {
+        "operationId": "verifyLocalAccount",
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Verify local account",
+        "description": "Explicitly enabled in development/test only. The OTP is fixed at 222222 and is not delivered. Shared MongoDB fixed-window limits can return 429 after repeated attempts from an observed socket address or a normalized login username.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthSession"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "429": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "challengeId",
+                  "code"
+                ],
+                "properties": {
+                  "challengeId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "code": {
+                    "type": "string",
+                    "pattern": "^[0-9]{6}$"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/session": {
+      "get": {
+        "operationId": "sessionLocalAccount",
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Session local account",
+        "description": "Explicitly enabled in development/test only. The OTP is fixed at 222222 and is not delivered.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthAccount"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/auth/logout": {
+      "post": {
+        "operationId": "logoutLocalAccount",
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Logout local account",
+        "description": "Explicitly enabled in development/test only. The OTP is fixed at 222222 and is not delivered.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "RequestId": {
+        "type": "string",
+        "format": "uuid",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+      },
+      "Health": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok"
+            ]
+          }
+        }
+      },
+      "HttpError": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "statusCode",
+          "code",
+          "message",
+          "requestId"
+        ],
+        "properties": {
+          "statusCode": {
+            "type": "integer",
+            "minimum": 400,
+            "maximum": 599
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "BAD_REQUEST",
+              "UNAUTHENTICATED",
+              "FORBIDDEN",
+              "NOT_FOUND",
+              "METHOD_NOT_ALLOWED",
+              "REQUEST_TIMEOUT",
+              "CONFLICT",
+              "PAYLOAD_TOO_LARGE",
+              "UNSUPPORTED_MEDIA_TYPE",
+              "UNPROCESSABLE_ENTITY",
+              "TOO_MANY_REQUESTS",
+              "INTERNAL_ERROR",
+              "BAD_GATEWAY",
+              "SERVICE_UNAVAILABLE",
+              "GATEWAY_TIMEOUT",
+              "REQUEST_FAILED",
+              "PRECONDITION_FAILED",
+              "PRECONDITION_REQUIRED"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Safe public text; clients must branch on status and code rather than message wording."
+          },
+          "requestId": {
+            "$ref": "#/components/schemas/RequestId"
+          }
+        }
+      },
+      "ReadinessUnavailable": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/HttpError"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "statusCode": {
+                "type": "integer",
+                "enum": [
+                  503
+                ]
+              },
+              "code": {
+                "type": "string",
+                "enum": [
+                  "SERVICE_UNAVAILABLE"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "AccountBootstrap": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "accountId"
+        ],
+        "properties": {
+          "accountId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "EmptyBootstrapRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "CreateProfileText": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "displayName",
+          "riderType"
+        ],
+        "properties": {
+          "displayName": {
+            "type": "string",
+            "description": "NFC/trim normalized, 1–80 Unicode code points; normalized controls and isolated surrogates rejected."
+          },
+          "riderType": {
+            "type": "string",
+            "enum": [
+              "motorcycle",
+              "bicycle"
+            ]
+          },
+          "vehicleDescription": {
+            "type": "string",
+            "nullable": true,
+            "description": "Optional normalized plain text up to 160 code points; null/trimmed empty clears it. Omission preserves on PATCH."
+          }
+        }
+      },
+      "PatchProfileText": {
+        "type": "object",
+        "additionalProperties": false,
+        "minProperties": 1,
+        "properties": {
+          "displayName": {
+            "type": "string",
+            "description": "NFC/trim normalized, 1–80 Unicode code points; normalized controls and isolated surrogates rejected."
+          },
+          "riderType": {
+            "type": "string",
+            "enum": [
+              "motorcycle",
+              "bicycle"
+            ]
+          },
+          "vehicleDescription": {
+            "type": "string",
+            "nullable": true,
+            "description": "Optional normalized plain text up to 160 code points; null/trimmed empty clears it. Omission preserves on PATCH."
+          }
+        }
+      },
+      "ProfileText": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "profileId",
+          "displayName",
+          "riderType",
+          "vehicleDescription",
+          "version"
+        ],
+        "properties": {
+          "displayName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "riderType": {
+            "type": "string",
+            "enum": [
+              "motorcycle",
+              "bicycle"
+            ]
+          },
+          "vehicleDescription": {
+            "type": "string",
+            "nullable": true,
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "version": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,18}$",
+            "description": "Positive PostgreSQL bigint serialized as decimal text; use returned ETag without Number coercion."
+          },
+          "profileId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Server-generated profile identity; not accepted in writes and not an access token."
+          }
+        }
+      },
+      "CommunityCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "NFC/trim normalized, 1–100 Unicode code points; controls/isolated surrogates rejected. Reversible development bound in review, not a member/population cap."
+          }
+        }
+      },
+      "CommunityCreated": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "role"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "Leader"
+            ],
+            "description": "Initial creator role at commit; future actions must independently authorize the current membership."
+          }
+        }
+      },
+      "RideCreate": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "mode"
+            ],
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "immediate"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "mode",
+              "scheduledFor"
+            ],
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "scheduled"
+                ]
+              },
+              "scheduledFor": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+              }
+            }
+          }
+        ]
+      },
+      "EmptyRideCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "RideCreated": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "communityId",
+              "mode",
+              "scheduledFor",
+              "state"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "communityId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "immediate"
+                ]
+              },
+              "scheduledFor": {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "draft"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "communityId",
+              "mode",
+              "scheduledFor",
+              "state"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "communityId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "scheduled"
+                ]
+              },
+              "scheduledFor": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?!0000)[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "draft"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "RideActive": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "communityId",
+          "state",
+          "startedAt",
+          "endedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "communityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "active"
+            ]
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?!0000)[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+          },
+          "endedAt": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              null
+            ]
+          }
+        }
+      },
+      "RideCompleted": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "communityId",
+          "state",
+          "startedAt",
+          "endedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "communityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "completed"
+            ]
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?!0000)[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+          },
+          "endedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?!0000)[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+          }
+        }
+      },
+      "RidePoint": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "latitude",
+          "longitude"
+        ],
+        "properties": {
+          "latitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          }
+        }
+      },
+      "RideRouteReplacement": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "expectedRevision",
+          "destination",
+          "breakpoints"
+        ],
+        "properties": {
+          "expectedRevision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "destination": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "latitude",
+              "longitude"
+            ],
+            "properties": {
+              "latitude": {
+                "type": "number",
+                "minimum": -90,
+                "maximum": 90
+              },
+              "longitude": {
+                "type": "number",
+                "minimum": -180,
+                "maximum": 180
+              }
+            },
+            "nullable": true
+          },
+          "breakpoints": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RidePoint"
+            }
+          }
+        }
+      },
+      "RideRoute": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "communityId",
+          "revision",
+          "destination",
+          "breakpoints"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "communityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "destination": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "latitude",
+              "longitude"
+            ],
+            "properties": {
+              "latitude": {
+                "type": "number",
+                "minimum": -90,
+                "maximum": 90
+              },
+              "longitude": {
+                "type": "number",
+                "minimum": -180,
+                "maximum": 180
+              }
+            },
+            "nullable": true
+          },
+          "breakpoints": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RidePoint"
+            }
+          }
+        }
+      },
+      "CommunityMembership": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "role"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "Leader",
+              "Co-leader",
+              "Member"
+            ]
+          }
+        }
+      },
+      "MyCommunities": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "communities",
+          "nextCursor"
+        ],
+        "properties": {
+          "communities": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "$ref": "#/components/schemas/CommunityMembership"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          }
+        }
+      },
+      "RideSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "communityId",
+          "mode",
+          "scheduledFor",
+          "state",
+          "createdAt",
+          "startedAt",
+          "endedAt",
+          "joined"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "communityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "immediate",
+              "scheduled"
+            ]
+          },
+          "scheduledFor": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "active",
+              "completed"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "endedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "joined": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RidePage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "role",
+          "rides",
+          "nextCursor"
+        ],
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "Leader",
+              "Co-leader",
+              "Member"
+            ]
+          },
+          "rides": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "$ref": "#/components/schemas/RideSummary"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          }
+        }
+      },
+      "RideDetail": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "role",
+          "ride"
+        ],
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "Leader",
+              "Co-leader",
+              "Member"
+            ]
+          },
+          "ride": {
+            "$ref": "#/components/schemas/RideSummary"
+          }
+        }
+      },
+      "RideParticipation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "communityId",
+          "joined",
+          "role"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "communityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "joined": {
+            "type": "boolean"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "Leader",
+              "Co-leader",
+              "Member"
+            ]
+          }
+        }
+      },
+      "RideEventCursor": {
+        "type": "string",
+        "pattern": "^(0|[1-9][0-9]{0,18})$",
+        "description": "Decimal PostgreSQL signed bigint cursor. Server also validates the maximum 9223372036854775807."
+      },
+      "RideLifecycleEvent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sequence",
+          "rideId",
+          "kind",
+          "occurredAt"
+        ],
+        "properties": {
+          "sequence": {
+            "$ref": "#/components/schemas/RideEventCursor"
+          },
+          "rideId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "created",
+              "started",
+              "ended"
+            ]
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RideEventPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "events",
+          "nextCursor",
+          "hasMore"
+        ],
+        "properties": {
+          "events": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "$ref": "#/components/schemas/RideLifecycleEvent"
+            }
+          },
+          "nextCursor": {
+            "$ref": "#/components/schemas/RideEventCursor"
+          },
+          "hasMore": {
+            "type": "boolean"
+          }
+        }
+      },
+      "LocationConsentChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "consented"
+        ],
+        "properties": {
+          "consented": {
+            "type": "boolean"
+          }
+        }
+      },
+      "LocationConsent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rideId",
+          "communityId",
+          "consented"
+        ],
+        "properties": {
+          "rideId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "communityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "consented": {
+            "type": "boolean"
+          }
+        }
+      },
+      "LocationSampleInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sampleId",
+          "capturedAt",
+          "latitude",
+          "longitude",
+          "accuracyM"
+        ],
+        "properties": {
+          "sampleId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "capturedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "latitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          },
+          "accuracyM": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 10000
+          }
+        }
+      },
+      "LocationSampleReceipt": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sampleId",
+          "receivedAt"
+        ],
+        "properties": {
+          "sampleId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "receivedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RideLiveLocation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "accountId",
+          "latitude",
+          "longitude",
+          "accuracyM",
+          "capturedAt",
+          "receivedAt"
+        ],
+        "properties": {
+          "accountId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "latitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          },
+          "accuracyM": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "capturedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "receivedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RideLocationPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rideId",
+          "communityId",
+          "locations",
+          "nextCursor"
+        ],
+        "properties": {
+          "rideId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "communityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "locations": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "$ref": "#/components/schemas/RideLiveLocation"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          }
+        }
+      },
+      "RideChatSend": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "requestKey",
+          "text"
+        ],
+        "properties": {
+          "requestKey": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          }
+        }
+      },
+      "RideChatMessage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "sequence",
+          "senderAccountId",
+          "kind",
+          "viewerRelation",
+          "body",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sequence": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,18}$"
+          },
+          "senderAccountId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "text",
+              "announcement"
+            ]
+          },
+          "viewerRelation": {
+            "type": "string",
+            "enum": [
+              "sender",
+              "recipient",
+              "other"
+            ],
+            "description": "Current viewer is the sender, an intended send-time recipient, or another current participant who may view history."
+          }
+        }
+      },
+      "RideChatSendReceipt": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "message"
+        ],
+        "properties": {
+          "message": {
+            "$ref": "#/components/schemas/RideChatMessage"
+          }
+        }
+      },
+      "RideChatPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rideId",
+          "communityId",
+          "messages",
+          "nextCursor"
+        ],
+        "properties": {
+          "rideId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "communityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "messages": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "$ref": "#/components/schemas/RideChatMessage"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,18})$",
+            "nullable": true
+          }
+        }
+      },
+      "RideChatAcknowledgement": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "messageIds",
+          "status"
+        ],
+        "properties": {
+          "messageIds": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "delivered",
+              "read"
+            ]
+          }
+        }
+      },
+      "RideChatReceiptSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "messageId",
+          "intendedRecipients",
+          "deliveredRecipients",
+          "readRecipients"
+        ],
+        "properties": {
+          "messageId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "intendedRecipients": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "deliveredRecipients": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "readRecipients": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "AuthAccount": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "accountId",
+          "username",
+          "displayName"
+        ],
+        "properties": {
+          "accountId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "username": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          }
+        }
+      },
+      "AuthChallenge": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "challengeId"
+        ],
+        "properties": {
+          "challengeId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "AuthSession": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "accessToken",
+          "account"
+        ],
+        "properties": {
+          "accessToken": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          },
+          "account": {
+            "$ref": "#/components/schemas/AuthAccount"
+          }
+        }
+      },
+      "RideHistoryEntry": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ride",
+          "durationSeconds",
+          "destination",
+          "breakpointCount"
+        ],
+        "properties": {
+          "ride": {
+            "$ref": "#/components/schemas/RideSummary"
+          },
+          "durationSeconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "destination": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "latitude",
+              "longitude"
+            ],
+            "properties": {
+              "latitude": {
+                "type": "number",
+                "minimum": -90,
+                "maximum": 90
+              },
+              "longitude": {
+                "type": "number",
+                "minimum": -180,
+                "maximum": 180
+              }
+            },
+            "nullable": true
+          },
+          "breakpointCount": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "RideHistoryPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "role",
+          "rides",
+          "nextCursor"
+        ],
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "Leader",
+              "Co-leader",
+              "Member"
+            ]
+          },
+          "rides": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "$ref": "#/components/schemas/RideHistoryEntry"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          }
+        }
+      },
+      "RideStatistics": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "completedRides",
+          "totalDurationSeconds",
+          "latestRideAt"
+        ],
+        "properties": {
+          "completedRides": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "totalDurationSeconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "latestRideAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
+      "ActiveEmergencyStatus": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "rideId",
+          "triggeredBy",
+          "triggeredAt",
+          "state",
+          "resolvedBy",
+          "resolvedAt",
+          "location",
+          "viewerRelation"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rideId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "triggeredBy": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "triggeredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "active"
+            ]
+          },
+          "resolvedBy": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              null
+            ]
+          },
+          "resolvedAt": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              null
+            ]
+          },
+          "location": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "latitude",
+              "longitude",
+              "accuracyM",
+              "capturedAt"
+            ],
+            "properties": {
+              "latitude": {
+                "type": "number",
+                "minimum": -90,
+                "maximum": 90
+              },
+              "longitude": {
+                "type": "number",
+                "minimum": -180,
+                "maximum": 180
+              },
+              "accuracyM": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 10000
+              },
+              "capturedAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "nullable": true
+          },
+          "viewerRelation": {
+            "type": "string",
+            "enum": [
+              "trigger",
+              "recipient",
+              "other"
+            ]
+          }
+        }
+      },
+      "ActiveEmergencyPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rideId",
+          "emergencies",
+          "nextCursor"
+        ],
+        "properties": {
+          "rideId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "emergencies": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "$ref": "#/components/schemas/ActiveEmergencyStatus"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          }
+        }
+      },
+      "ResolvedEmergency": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "rideId",
+          "triggeredBy",
+          "triggeredAt",
+          "state",
+          "resolvedBy",
+          "resolvedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rideId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "triggeredBy": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "triggeredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "resolved"
+            ]
+          },
+          "resolvedBy": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "resolvedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "EmergencyForegroundAckInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "emergencyIds"
+        ],
+        "properties": {
+          "emergencyIds": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
+      "EmergencyForegroundAck": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "emergencyIds"
+        ],
+        "properties": {
+          "emergencyIds": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
+      "EmergencyActivationInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "requestKey"
+        ],
+        "properties": {
+          "requestKey": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ActiveEmergencyRecord": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "rideId",
+          "triggeredBy",
+          "triggeredAt",
+          "state",
+          "resolvedBy",
+          "resolvedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rideId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "triggeredBy": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "triggeredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "active"
+            ]
+          },
+          "resolvedBy": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              null
+            ]
+          },
+          "resolvedAt": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              null
+            ]
+          }
+        }
+      },
+      "EmergencyActivationReceipt": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "emergency",
+          "deliveryStatus"
+        ],
+        "properties": {
+          "emergency": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ActiveEmergencyRecord"
+              },
+              {
+                "$ref": "#/components/schemas/ResolvedEmergency"
+              }
+            ]
+          },
+          "deliveryStatus": {
+            "type": "string",
+            "enum": [
+              "unconfirmed"
+            ]
+          }
+        }
+      },
+      "CompletedEmergencyHistoryPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rideId",
+          "emergencies",
+          "nextCursor"
+        ],
+        "properties": {
+          "rideId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "emergencies": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/ActiveEmergencyRecord"
+                },
+                {
+                  "$ref": "#/components/schemas/ResolvedEmergency"
+                }
+              ]
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          }
+        }
+      },
+      "EmergencyForegroundReceiptSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "emergencyId",
+          "intendedRecipients",
+          "foregroundAcknowledgedRecipients"
+        ],
+        "properties": {
+          "emergencyId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "intendedRecipients": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "foregroundAcknowledgedRecipients": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "headers": {
+      "RequestId": {
+        "description": "Fresh server-generated UUID v4 for this attempt. Incoming X-Request-Id values are ignored; this is not an idempotency key.",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/RequestId"
+        }
+      },
+      "NoStore": {
+        "description": "Error responses must not be cached.",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "enum": [
+            "no-store"
+          ]
+        }
+      }
+    },
+    "responses": {
+      "Healthy": {
+        "description": "The process can serve requests (liveness), or every readiness condition passed.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Health"
+            }
+          }
+        }
+      },
+      "ReadinessUnavailable": {
+        "description": "PostgreSQL/PostGIS, Redis or applied migration-name checks did not pass. No connection details are exposed.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          },
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ReadinessUnavailable"
+            }
+          }
+        }
+      },
+      "HttpError": {
+        "description": "Shared safe HTTP error envelope. Status is 4xx/5xx; the body statusCode and requestId match the HTTP status and X-Request-Id header. No raw exception or request content is returned.",
+        "headers": {
+          "X-Request-Id": {
+            "$ref": "#/components/headers/RequestId"
+          },
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/HttpError"
+            }
+          }
+        }
+      },
+      "AccountBootstrapped": {
+        "description": "Committed identity-derived account ID. HTTP 201 newly created, 200 existing active mapping; no profile/role or ongoing-state assertion.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AccountBootstrap"
+            }
+          }
+        }
+      },
+      "ProfileText": {
+        "description": "Caller-owned profile text snapshot; no picture or complete-profile claim. Strong ETag binds immutable profile identity and decimal version; use it unchanged.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          },
+          "ETag": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\"profile-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-[1-9][0-9]{0,18}\"$"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ProfileText"
+            }
+          }
+        }
+      },
+      "ProfileTextNotModified": {
+        "description": "Current owned profile matches the conditional read after current authorization. Empty body, current ETag, server request ID and no-store; never a cached authorization grant.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          },
+          "ETag": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\"profile-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-[1-9][0-9]{0,18}\"$"
+            }
+          }
+        }
+      },
+      "CommunityCreated": {
+        "description": "Committed new community with its initial Leader membership. No creator/account identity, cookie, complete-profile or ongoing authorization claim.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/CommunityCreated"
+            }
+          }
+        }
+      },
+      "RideCreated": {
+        "description": "Committed ride metadata only; no actor/profile data, role, participation or tracking grant. Current authorization required for every command.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RideCreated"
+            }
+          }
+        }
+      },
+      "RideActive": {
+        "description": "Committed ride metadata only; no actor/profile data, role, participation or tracking grant. Current authorization required for every command.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RideActive"
+            }
+          }
+        }
+      },
+      "RideCompleted": {
+        "description": "Committed ride metadata only; no actor/profile data, role, participation or tracking grant. Current authorization required for every command.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RideCompleted"
+            }
+          }
+        }
+      },
+      "RideRoute": {
+        "description": "Current committed route plan visible to current community members.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RideRoute"
+            }
+          }
+        }
+      },
+      "MyCommunities": {
+        "description": "Committed current-member ride workflow result.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/MyCommunities"
+            }
+          }
+        }
+      },
+      "RidePage": {
+        "description": "Committed current-member ride workflow result.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RidePage"
+            }
+          }
+        }
+      },
+      "RideDetail": {
+        "description": "Committed current-member ride workflow result.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RideDetail"
+            }
+          }
+        }
+      },
+      "RideParticipation": {
+        "description": "Committed current-member ride workflow result.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RideParticipation"
+            }
+          }
+        }
+      },
+      "RideEvents": {
+        "description": "Committed community lifecycle changes or a baseline cursor.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RideEventPage"
+            }
+          }
+        }
+      },
+      "LocationConsent": {
+        "description": "Own committed location-sharing consent, distinct from device permission or GPS upload.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/LocationConsent"
+            }
+          }
+        }
+      },
+      "LocationSampleReceipt": {
+        "description": "Committed sample receipt; no coordinate or participant information is returned.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/LocationSampleReceipt"
+            }
+          }
+        }
+      },
+      "RideLocationPage": {
+        "description": "Recent scoped positions only, with no-store and server request ID.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RideLocationPage"
+            }
+          }
+        }
+      },
+      "RideChatSendReceipt": {
+        "description": "Committed server text receipt; no delivery or read claim.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RideChatSendReceipt"
+            }
+          }
+        }
+      },
+      "RideChatPage": {
+        "description": "Ordered active-ride text page; no-store.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RideChatPage"
+            }
+          }
+        }
+      },
+      "RideChatAcknowledgement": {
+        "description": "Explicit recipient acknowledgement; status is not inferred from message reads.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RideChatAcknowledgement"
+            }
+          }
+        }
+      },
+      "RideChatReceiptSummary": {
+        "description": "Sender-only aggregate recipient state.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RideChatReceiptSummary"
+            }
+          }
+        }
+      },
+      "RideHistoryPage": {
+        "description": "Completed rides explicitly joined by the current community member.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RideHistoryPage"
+            }
+          }
+        }
+      },
+      "RideStatistics": {
+        "description": "Aggregate counts and stored wall-clock duration for completed rides joined by the current community member.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RideStatistics"
+            }
+          }
+        }
+      },
+      "ActiveEmergencyPage": {
+        "description": "Current active ride emergency status with an optional consented last-known point, without alert delivery evidence.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ActiveEmergencyPage"
+            }
+          }
+        }
+      },
+      "ResolvedEmergency": {
+        "description": "First committed resolution receipt for a scoped ride emergency.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ResolvedEmergency"
+            }
+          }
+        }
+      },
+      "EmergencyForegroundAck": {
+        "description": "Committed foreground app acknowledgement for the caller’s intended SOS records.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/EmergencyForegroundAck"
+            }
+          }
+        }
+      },
+      "EmergencyActivationReceipt": {
+        "description": "Committed SOS record, with delivery explicitly unconfirmed.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/EmergencyActivationReceipt"
+            }
+          }
+        }
+      },
+      "CompletedEmergencyHistoryPage": {
+        "description": "Completed-ride emergency history for a current member who joined that ride; no location or delivery evidence.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/CompletedEmergencyHistoryPage"
+            }
+          }
+        }
+      },
+      "EmergencyForegroundReceiptSummary": {
+        "description": "Aggregate foreground app acknowledgements for the caller’s SOS; no human-read or push-delivery claim.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/EmergencyForegroundReceiptSummary"
+            }
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "DevelopmentBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "Opaque",
+        "description": "Random opaque MongoDB session token; development/test only."
+      }
+    }
+  }
+}

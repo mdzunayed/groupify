@@ -1,0 +1,95 @@
+import { BadRequestException, Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
+
+import { CommunityAuthorizationService } from "../communities/community-authorization.service";
+
+type RideRow = { id: string; community_id: string; mode: "immediate" | "scheduled"; scheduled_for: Date | null;
+  state: "draft" | "active" | "completed"; created_at: Date; started_at: Date | null; ended_at: Date | null; joined: boolean };
+type HistoryRow = RideRow & { destination: { latitude: number; longitude: number } | null; breakpoint_count: number };
+export type RideSummary = Readonly<{ id: string; communityId: string; mode: RideRow["mode"]; scheduledFor: string | null;
+  state: RideRow["state"]; createdAt: string; startedAt: string | null; endedAt: string | null; joined: boolean }>;
+export type RideHistoryEntry = Readonly<{ ride: RideSummary; durationSeconds: number; destination: HistoryRow["destination"]; breakpointCount: number }>;
+type StatisticsRow = { completed_rides: string; total_duration_seconds: string; latest_ended_at: Date | null };
+const columns = `r.id, r.community_id, r.mode, r.scheduled_for, r.state, r.created_at, r.started_at, r.ended_at,
+  (r.state = 'active' AND EXISTS (SELECT 1 FROM ride_participants p WHERE p.ride_id = r.id AND p.account_id = $2 AND p.left_at IS NULL)) AS joined`;
+
+function uuid(value: unknown): asserts value is string {
+  if (typeof value !== "string" || value.length !== 36 || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) {
+    throw new BadRequestException("Ride selection is invalid");
+  }
+}
+function summary(row: RideRow): RideSummary {
+  return Object.freeze({ id: row.id, communityId: row.community_id, mode: row.mode, scheduledFor: row.scheduled_for?.toISOString() ?? null,
+    state: row.state, createdAt: row.created_at.toISOString(), startedAt: row.started_at?.toISOString() ?? null,
+    endedAt: row.ended_at?.toISOString() ?? null, joined: row.joined });
+}
+
+@Injectable()
+export class RideQueryService {
+  constructor(private readonly communities: CommunityAuthorizationService) {}
+
+  list(authorization: unknown, communityId: unknown, after?: unknown) {
+    return this.communities.withMembership(authorization, communityId, async (client, context) => {
+      if (after !== undefined) uuid(after);
+      const result = await client.query<RideRow>(`
+        SELECT ${columns} FROM rides r WHERE r.community_id = $1 AND
+        ($3::uuid IS NULL OR (r.created_at, r.id) < (SELECT created_at, id FROM rides WHERE community_id = $1 AND id = $3))
+        ORDER BY r.created_at DESC, r.id DESC LIMIT 51
+      `, [context.communityId, context.accountId, after ?? null]);
+      const rides = Object.freeze(result.rows.slice(0, 50).map(summary));
+      return Object.freeze({ role: context.role, rides, nextCursor: result.rows.length > 50 ? rides[49].id : null });
+    });
+  }
+
+  get(authorization: unknown, communityId: unknown, rideId: unknown) {
+    return this.communities.withMembership(authorization, communityId, async (client, context) => {
+      uuid(rideId);
+      const result = await client.query<RideRow>(`SELECT ${columns} FROM rides r WHERE r.community_id = $1 AND r.id = $3`,
+        [context.communityId, context.accountId, rideId]);
+      if (!result.rows[0]) throw new NotFoundException("Ride is unavailable");
+      return Object.freeze({ role: context.role, ride: summary(result.rows[0]) });
+    });
+  }
+
+  history(authorization: unknown, communityId: unknown, after?: unknown) {
+    return this.communities.withMembership(authorization, communityId, async (client, context) => {
+      if (after !== undefined) uuid(after);
+      const result = await client.query<HistoryRow>(`
+        SELECT ${columns}, r.route_plan->'destination' AS destination,
+          jsonb_array_length(r.route_plan->'breakpoints')::int AS breakpoint_count
+        FROM rides r
+        JOIN ride_participants p ON p.ride_id = r.id AND p.account_id = $2
+        WHERE r.community_id = $1 AND r.state = 'completed'
+          AND ($3::uuid IS NULL OR (r.ended_at, r.id) < (
+            SELECT cursor.ended_at, cursor.id FROM rides cursor
+            JOIN ride_participants cp ON cp.ride_id = cursor.id AND cp.account_id = $2
+            WHERE cursor.community_id = $1 AND cursor.state = 'completed' AND cursor.id = $3))
+        ORDER BY r.ended_at DESC, r.id DESC LIMIT 51
+      `, [context.communityId, context.accountId, after ?? null]);
+      const rides: readonly RideHistoryEntry[] = Object.freeze(result.rows.slice(0, 50).map((row) => Object.freeze({
+        ride: summary(row), durationSeconds: Math.max(0, Math.floor((row.ended_at!.getTime() - row.started_at!.getTime()) / 1000)),
+        destination: row.destination, breakpointCount: row.breakpoint_count,
+      })));
+      return Object.freeze({ role: context.role, rides, nextCursor: result.rows.length > 50 ? rides[49].ride.id : null });
+    });
+  }
+
+  statistics(authorization: unknown, communityId: unknown) {
+    return this.communities.withMembership(authorization, communityId, async (client, context) => {
+      const result = await client.query<StatisticsRow>(`
+        SELECT COUNT(*)::text AS completed_rides,
+          COALESCE(SUM(GREATEST(0, FLOOR(EXTRACT(EPOCH FROM
+            (date_trunc('milliseconds', r.ended_at) - date_trunc('milliseconds', r.started_at)))))), 0)::text AS total_duration_seconds,
+          MAX(r.ended_at) AS latest_ended_at
+        FROM rides r JOIN ride_participants p ON p.ride_id = r.id AND p.account_id = $2
+        WHERE r.community_id = $1 AND r.state = 'completed'
+      `, [context.communityId, context.accountId]);
+      const row = result.rows[0];
+      const count = BigInt(row.completed_rides), duration = BigInt(row.total_duration_seconds);
+      if (count > BigInt(Number.MAX_SAFE_INTEGER) || duration > BigInt(Number.MAX_SAFE_INTEGER)) {
+        throw new ServiceUnavailableException("Ride statistics are unavailable");
+      }
+      return Object.freeze({ completedRides: Number(count), totalDurationSeconds: Number(duration),
+        latestRideAt: row.latest_ended_at?.toISOString() ?? null });
+    });
+  }
+}

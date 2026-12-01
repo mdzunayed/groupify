@@ -1,0 +1,162 @@
+import assert from 'node:assert/strict';
+import { before, after, test } from 'node:test';
+import { createHash, randomUUID } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { NestFactory } from '@nestjs/core';
+import { MongoClient } from 'mongodb';
+const require = createRequire(import.meta.url);
+const { AppModule } = require('../dist/app.module.js');
+const { DevelopmentIdentityService } = require('../dist/identity/development-identity.service.js');
+let app, base, mongo;
+const username = `rider_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
+const password = 'This-is-a-local-test-passphrase';
+async function post(path, body, token) {
+  return fetch(`${base}/v1/auth/${path}`, { method: 'POST', headers: { Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+}
+before(async () => {
+  assert.equal(process.env.GROUPIFY_TEST_DISPOSABLE_DATABASE, 'true');
+  assert.equal(process.env.GROUPIFY_DEV_AUTH_ENABLED, 'true');
+  assert.equal(process.env.NODE_ENV, 'test');
+  mongo = new MongoClient(process.env.MONGODB_URI); await mongo.connect();
+  // Simulate the old build's destructive TTL index before auth initializes.
+  await mongo.db(process.env.MONGODB_DATABASE).collection('accounts').createIndex(
+    { 'pending.expiresAt': 1 }, { expireAfterSeconds: 0 });
+  app = await NestFactory.create(AppModule, { logger: false }); await app.listen(0, '127.0.0.1'); base = await app.getUrl();
+});
+after(async () => {
+  if (app) await app.close();
+  if (mongo) { const db = mongo.db(process.env.MONGODB_DATABASE); const account = await db.collection('accounts').findOne({ username });
+    if (account) { await db.collection('sessions').deleteMany({ accountId: account._id }); await db.collection('accounts').deleteOne({ _id: account._id }); }
+    await mongo.close(); }
+});
+test('Mongo accounts, fixed OTP, account mapping and revocable sessions', async () => {
+  const registration = await post('register', { username, displayName: 'Test Rider', password });
+  assert.equal(registration.status, 200);
+  const { challengeId } = await registration.json();
+  assert.match(challengeId, /^[0-9a-f-]{36}$/);
+  const stored = await mongo.db(process.env.MONGODB_DATABASE).collection('accounts').findOne({ username });
+  const accountIndexes = await mongo.db(process.env.MONGODB_DATABASE).collection('accounts').indexes();
+  assert.equal(accountIndexes.some((index) => index.name === 'pending.expiresAt_1'), false,
+    'an expired OTP must not delete the account document');
+  assert.equal(stored.displayName, 'Test Rider');
+  assert.equal(stored.verified, false);
+  assert.notEqual(stored.passwordHash, password);
+  assert.match(stored.passwordHash, /^scrypt-v1:/);
+  assert.equal(JSON.stringify(stored).includes(password), false);
+  await mongo.db(process.env.MONGODB_DATABASE).collection('accounts').updateOne(
+    { _id: stored._id }, { $set: { 'pending.expiresAt': new Date(0) } });
+  assert.equal((await post('register', { username, displayName: 'Test Rider', password: 'wrong-password' })).status, 409);
+  const restarted = await post('register', { username, displayName: 'Test Rider', password });
+  assert.equal(restarted.status, 200);
+  const renewedChallenge = (await restarted.json()).challengeId;
+  assert.notEqual(renewedChallenge, challengeId);
+  assert.equal((await mongo.db(process.env.MONGODB_DATABASE).collection('accounts').findOne({ username }))._id, stored._id);
+  assert.equal((await post('verify', { challengeId, code: '222222' })).status, 401);
+  const incorrectOtp = await post('verify', { challengeId: renewedChallenge, code: '123456' });
+  assert.equal(incorrectOtp.status, 401, await incorrectOtp.text());
+  const verification = await post('verify', { challengeId: renewedChallenge, code: '222222' });
+  assert.equal(verification.status, 200);
+  const { accessToken, account } = await verification.json();
+  assert.equal(account.accountId, stored._id);
+  assert.equal(account.username, username);
+  assert.match(accessToken, /^[A-Za-z0-9_-]{43}$/);
+  assert.equal((await post('verify', { challengeId: renewedChallenge, code: '222222' })).status, 401);
+  const headers = { Authorization: `Bearer ${accessToken}` };
+  const session = await fetch(`${base}/v1/auth/session`, { headers });
+  assert.equal(session.status, 200);
+  assert.deepEqual(await session.json(), account);
+  const identity = await app.get(DevelopmentIdentityService).verifyBearer(headers.Authorization);
+  assert.deepEqual(identity, { provider: 'groupify', issuer: 'mongodb-local', subject: stored._id, sessionId: identity.sessionId });
+  const bootstrap = await fetch(`${base}/v1/accounts/bootstrap`, { method: 'POST', headers });
+  assert.equal(bootstrap.status, 201);
+  assert.match((await bootstrap.json()).accountId, /^[0-9a-f-]{36}$/);
+  assert.equal((await post('logout', null, accessToken)).status, 204);
+  assert.equal((await fetch(`${base}/v1/auth/session`, { headers })).status, 401);
+  assert.equal((await post('login', { username, password: 'wrong-password' })).status, 401);
+  const login = await post('login', { username, password });
+  assert.equal(login.status, 200);
+  const next = await post('verify', { challengeId: (await login.json()).challengeId, code: '222222' });
+  assert.equal(next.status, 200);
+  const newToken = (await next.json()).accessToken;
+  assert.notEqual(newToken, accessToken);
+  assert.equal((await fetch(`${base}/v1/auth/session`, { headers: { Authorization: `Bearer ${newToken}` } })).status, 200);
+});
+
+test('registration initializes a brand-new Mongo database', async () => {
+  const originalDatabase = process.env.MONGODB_DATABASE;
+  const freshDatabase = `groupify_fresh_${randomUUID().replaceAll('-', '')}`;
+  const service = new DevelopmentIdentityService();
+  try {
+    process.env.MONGODB_DATABASE = freshDatabase;
+    assert.equal((await mongo.db(freshDatabase).listCollections({ name: 'accounts' }).toArray()).length, 0);
+    const { challengeId } = await service.register({ username: 'newrider', displayName: 'New Rider', password });
+    const verified = await service.verifyOtp({ challengeId, code: '222222' });
+    assert.equal(verified.account.username, 'newrider');
+    assert.equal((await mongo.db(freshDatabase).collection('accounts').indexes()).some(
+      (index) => index.name === 'pending.expiresAt_1'), false);
+  } finally {
+    await service.onApplicationShutdown();
+    process.env.MONGODB_DATABASE = originalDatabase;
+    await mongo.db(freshDatabase).dropDatabase();
+  }
+});
+
+test('OTP guesses lock a challenge and an inactive Mongo account loses product access', async () => {
+  const selectedUsername = `guard_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
+  const db = mongo.db(process.env.MONGODB_DATABASE);
+  const identity = app.get(DevelopmentIdentityService);
+  let account;
+  try {
+    const { challengeId } = await identity.register({ username: selectedUsername, displayName: 'Guard Rider', password }, 'guard-registration');
+    account = await db.collection('accounts').findOne({ username: selectedUsername });
+    for (let attempt = 0; attempt < 5; attempt++) {
+      await assert.rejects(identity.verifyOtp({ challengeId, code: '000000' }, 'guard-verification'), { status: 401 });
+    }
+    await assert.rejects(identity.verifyOtp({ challengeId, code: '222222' }, 'guard-verification'), { status: 401 });
+    assert.equal((await db.collection('accounts').findOne({ _id: account._id })).verified, false);
+    assert.equal(await db.collection('sessions').countDocuments({ accountId: account._id }), 0);
+
+    await db.collection('accounts').updateOne({ _id: account._id }, { $set: { 'pending.expiresAt': new Date(0) } });
+    const renewed = await identity.register({ username: selectedUsername, displayName: 'Guard Rider', password }, 'guard-registration');
+    const { accessToken } = await identity.verifyOtp({ challengeId: renewed.challengeId, code: '222222' }, 'guard-verification');
+    const headers = { Authorization: `Bearer ${accessToken}` };
+    assert.equal((await fetch(`${base}/v1/auth/session`, { headers })).status, 200);
+    await db.collection('accounts').updateOne({ _id: account._id }, { $set: { active: false } });
+    assert.equal((await fetch(`${base}/v1/auth/session`, { headers })).status, 401);
+    assert.equal((await fetch(`${base}/v1/me/communities`, { headers })).status, 401);
+  } finally {
+    if (account) {
+      await db.collection('sessions').deleteMany({ accountId: account._id });
+      await db.collection('accounts').deleteOne({ _id: account._id });
+    }
+    await db.collection('auth_rate_buckets').deleteMany({ _id: { $in: ['guard-registration', 'guard-verification'].map(
+      (source) => createHash('sha256').update(`source:${source}`).digest('hex')) } });
+  }
+});
+
+test('shared Mongo counters bound password attempts and source traffic without storing raw identifiers', async () => {
+  const unknown = `unknown_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
+  for (let attempt = 0; attempt < 10; attempt++) {
+    assert.equal((await post('login', { username: unknown, password: 'incorrect-password' })).status, 401);
+  }
+  const limitedUsername = await post('login', { username: unknown, password: 'incorrect-password' });
+  assert.equal(limitedUsername.status, 429);
+  assert.equal((await limitedUsername.json()).code, 'TOO_MANY_REQUESTS');
+  let sourceLimited = false;
+  for (let attempt = 0; attempt < 30; attempt++) {
+    const response = await post('verify', { challengeId: randomUUID(), code: '000000' });
+    if (response.status === 429) { sourceLimited = true; assert.equal((await response.json()).code, 'TOO_MANY_REQUESTS'); break; }
+    assert.equal(response.status, 401);
+  }
+  assert.equal(sourceLimited, true);
+  const buckets = await mongo.db(process.env.MONGODB_DATABASE).collection('auth_rate_buckets').find().toArray();
+  assert.equal(buckets.length, 3);
+  assert.equal(JSON.stringify(buckets).includes(unknown), false);
+  assert.ok(buckets.every((bucket) => /^[0-9a-f]{64}$/.test(bucket._id) && bucket.expiresAt instanceof Date));
+  const sourceBucket = buckets.find((bucket) => bucket.count > 30);
+  const usernameBucket = buckets.find((bucket) => bucket.count === 11);
+  assert.ok(sourceBucket && usernameBucket);
+  await mongo.db(process.env.MONGODB_DATABASE).collection('auth_rate_buckets').updateMany(
+    { _id: { $in: [sourceBucket._id, usernameBucket._id] } }, { $set: { expiresAt: new Date(0) } });
+  assert.equal((await post('login', { username: unknown, password: 'incorrect-password' })).status, 401);
+});

@@ -1,5 +1,7 @@
 # ADR-004: Phone OTP and identity
 
+**Historical development decision:** The owner replaced this Clerk implementation direction with MongoDB accounts and fixed test OTP on 2026-11-30; see [ADR-045](ADR-045-mongodb-development-accounts.md).
+
 **Status: Partially approved on 2026-11-11.** The owner approved the existing Clerk integration for development. The production identity provider, SMS route and delivery arrangement remain unselected.
 
 **Options considered:** Existing Clerk integration; Firebase Authentication phone verification; Twilio Verify with a suitable identity/session layer; a Bangladesh-capable SMS gateway combined with a separately designed verification and session service.

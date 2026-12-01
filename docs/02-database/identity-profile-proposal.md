@@ -1,5 +1,7 @@
 # Identity and rider-profile proposal
 
+**Superseded authentication boundary, 2026-11-30:** the owner replaced the earlier Clerk development flow with MongoDB accounts and fixed test OTP `222222`. The provider-specific analysis below is historical; use the current [authentication guide](../authentication.md) and [backend contract](../authentication-backend.md) for implementation. Profile, recovery and retention proposals still require review.
+
 **Status: Proposed for review; not a schema or API contract.** The owner approved Clerk for development and the product requirements for phone OTP, rider profiles, immediate deactivation, 30-day recovery, and subsequent deletion subject to legal retention. The production identity/SMS provider, profile-storage details, and recovery and shared-record handling remain open. No migration or production account is created by this proposal.
 
 ## Proposed data boundaries
@@ -30,3 +32,30 @@ The published `@clerk/backend` 3.27.0 type documentation recommends `authenticat
 - Test real development sign-up, sign-in, session reload, and sign-out with the configured Clerk development application. Mocked tests do not establish SMS delivery, Bangladesh coverage, or production pricing.
 
 The existing [Clerk authentication guide](../authentication.md), [open decisions](../00-product/open-decisions.md), and [retention decision record](../01-architecture/architecture-decisions/ADR-015-security-retention.md) contain the current constraints. Approve a concrete schema, recovery policy, media-storage approach, and production provider before relying on the dependent implementation.
+
+
+## Development verification foundation (2026-11-13)
+
+A [bounded development verifier](../authentication-backend.md) now exists without
+account tables, product endpoints or authorization grants. It uses the pinned
+`@clerk/backend` 3.28.0 request-authentication SDK with explicit issuer/audience/
+authorized-party policy and a pinned public key. That SDK also requires a backend
+secret even with the key, as recorded in ADR-018. Local generated-token tests are
+not live-provider or account-status evidence. The account/profile/schema/recovery
+and revocation requirements above remain open and are not fulfilled by this adapter.
+
+On 2026-11-14, [ADR-020](../01-architecture/architecture-decisions/ADR-020-development-session-status.md)
+extends the adapter with a bounded read of current provider-session status after
+local validation. Mocked reads prove that a provider-reported revocation rejects
+the same still-valid JWT. Actual live revocation/native claims, Groupify account
+mapping/status, profiles and recovery remain unverified/unimplemented; no product
+access follows from this extension.
+
+
+## Concrete review draft (2026-11-13)
+
+The [account/profile/lifecycle contract](account-profile-contract.md) develops this
+proposal into candidate columns/constraints, self-service APIs, version/idempotency
+rules, deletion-cycle races and owner review items R1–R4. Its separate draft OpenAPI
+is not the implemented health contract. No permission, schema, recovery proof or
+retention exception is accepted by publishing the draft; no migration/API was added.

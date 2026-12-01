@@ -1,33 +1,28 @@
-import { ClerkProvider, useAuth, useSession } from "@clerk/expo";
-import { tokenCache } from "@clerk/expo/token-cache";
+import { useFonts } from "expo-font";
+import { Inter_300Light } from "@expo-google-fonts/inter/300Light";
+import { Inter_400Regular } from "@expo-google-fonts/inter/400Regular";
+import { Inter_500Medium } from "@expo-google-fonts/inter/500Medium";
+import { Inter_600SemiBold } from "@expo-google-fonts/inter/600SemiBold";
+import { Inter_700Bold } from "@expo-google-fonts/inter/700Bold";
+import { Inter_800ExtraBold } from "@expo-google-fonts/inter/800ExtraBold";
+import { AccountAuthProvider, useAccountAuth } from "../lib/account-auth";
 import { Stack } from "expo-router";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
-import { SignOutButton } from "../components/SignOutButton";
+import { StateScreen } from "../components/StateScreen";
+import { Button } from "../components/Button";
 
-const publishableKey = process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY ?? "";
-
-if (!publishableKey) {
-  throw new Error("Set EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY in .env, then restart Expo.");
-}
 
 function AuthNavigator() {
-  const { isLoaded, isSignedIn } = useAuth();
-  const { session } = useSession();
+  const { isLoaded, isSignedIn, sessionUnavailable, retrySession } = useAccountAuth();
 
   if (!isLoaded) {
-    return <View style={styles.centered}><ActivityIndicator accessibilityLabel="Loading your session" color="#2563FF" /></View>;
+    return <StateScreen kind="loading" title="Loading your session" message="Checking your sign-in status…" />;
   }
-
-  if (session?.status === "pending" || session?.currentTask) {
-    return (
-      <View style={styles.centered}>
-        <Text style={styles.title}>One more step is needed</Text>
-        <Text style={styles.message}>Your account requires additional setup. Please contact Groupify support to continue.</Text>
-        <SignOutButton />
-      </View>
-    );
+  if (sessionUnavailable) {
+    return <StateScreen kind="error" title="Unable to check your session" message="Connect to the sign-in service and try again.">
+      <Button label="Retry session check" onPress={() => void retrySession()} />
+    </StateScreen>;
   }
 
   return (
@@ -37,23 +32,29 @@ function AuthNavigator() {
       </Stack.Protected>
       <Stack.Protected guard={!!isSignedIn}>
         <Stack.Screen name="home" />
+        <Stack.Screen name="profile" />
+        <Stack.Screen name="rides" />
       </Stack.Protected>
     </Stack>
   );
 }
 
-export default function RootLayout() {
-  return (
-    <SafeAreaProvider>
-      <ClerkProvider publishableKey={publishableKey} tokenCache={tokenCache}>
-        <AuthNavigator />
-      </ClerkProvider>
-    </SafeAreaProvider>
-  );
+function Startup() {
+  const [fontsLoaded, fontError] = useFonts({
+    Inter_300Light, Inter_400Regular, Inter_500Medium,
+    Inter_600SemiBold, Inter_700Bold, Inter_800ExtraBold,
+  });
+
+  if (fontError) {
+    return <StateScreen kind="error" fontsReady={false} title="Unable to load Groupify" message="App fonts could not be loaded. Please restart Groupify." />;
+  }
+  if (!fontsLoaded) {
+    return <StateScreen kind="loading" fontsReady={false} title="Loading Groupify" message="Preparing the app…" />;
+  }
+
+  return <AccountAuthProvider><AuthNavigator /></AccountAuthProvider>;
 }
 
-const styles = StyleSheet.create({
-  centered: { flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: "#F7FAFC", padding: 24 },
-  title: { fontSize: 22, fontWeight: "700", color: "#111923" },
-  message: { marginTop: 12, maxWidth: 350, textAlign: "center", color: "#677383", lineHeight: 22 },
-});
+export default function RootLayout() {
+  return <SafeAreaProvider><Startup /></SafeAreaProvider>;
+}

@@ -3,22 +3,25 @@
   "version": "1.0.0",
   "main": "expo-router/entry",
   "dependencies": {
-    "@clerk/expo": "^4.15.1",
-    "@expo/ui": "~58.0.27",
-    "expo": "~58.0.23",
+    "@expo-google-fonts/inter": "^0.4.2",
+    "@expo/ui": "~58.0.28",
+    "@maplibre/maplibre-react-native": "11.5.1",
+    "expo": "~58.0.25",
     "expo-constants": "~58.0.15",
+    "expo-crypto": "~58.0.8",
     "expo-device": "~58.0.5",
     "expo-font": "~58.0.11",
     "expo-glass-effect": "~58.0.5",
     "expo-image": "~58.0.18",
-    "expo-linking": "~58.0.16",
-    "expo-router": "~58.0.30",
-    "expo-secure-store": "~58.0.2",
-    "expo-splash-screen": "~58.0.13",
-    "expo-status-bar": "~58.0.4",
-    "expo-symbols": "~58.0.4",
+    "expo-linking": "~58.0.17",
+    "expo-location": "~58.0.22",
+    "expo-router": "~58.0.31",
+    "expo-secure-store": "~58.0.3",
+    "expo-splash-screen": "~58.0.14",
+    "expo-sqlite": "~58.0.17",
+    "expo-status-bar": "~58.0.5",
+    "expo-symbols": "~58.0.5",
     "expo-system-ui": "~58.0.7",
-    "expo-web-browser": "~58.0.7",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.1",
@@ -30,9 +33,13 @@
     "react-native-worklets": "0.13.0"
   },
   "devDependencies": {
+    "@testing-library/react-native": "^14.1.0",
+    "@types/jest": "30.0.0",
     "@types/react": "~19.3.0",
     "eslint": "^9.0.0",
     "eslint-config-expo": "~58.0.4",
+    "jest": "~30.5.2",
+    "jest-expo": "~58.0.14",
     "typescript": "~6.0.3"
   },
   "scripts": {
@@ -43,9 +50,14 @@
     "web": "expo start --web",
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
-    "test:auth": "node --test tests/phone-auth.test.mjs",
-    "test": "node --test",
-    "check": "npm run lint && npm run typecheck && npm test"
+    "test": "npm run test:unit && npm run test:navigation",
+    "check": "npm run lint && npm run typecheck && npm test",
+    "test:unit": "node --test tests/*.test.mjs",
+    "test:navigation": "jest --runInBand"
   },
-  "private": true
+  "private": true,
+  "overrides": {
+    "glob@>=9.0.0 <=14.0.1": "14.0.4",
+    "minimatch@>=7.0.0 <11.0.1": "11.0.5"
+  }
 }

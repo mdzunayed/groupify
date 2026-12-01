@@ -1,58 +1,19 @@
-# Clerk authentication
+# Local account authentication
 
-Groupify uses `@clerk/expo` with the existing custom phone/OTP screens. Get Started opens sign-up; Log in opens sign-in. There are no prefilled phone numbers, test OTPs, or local authentication bypasses.
+Groupify now has its own username/password sign-up and login backed by a separate MongoDB database. The app asks for a name, username, and password at registration, then verifies the account with the fixed **test OTP `222222`**. Existing users enter username and password, then the same test OTP. A challenge expires after five minutes and allows at most five wrong attempts. The backend also limits authentication traffic per observed network address and password attempts per username; the app displays a fixed wait message for HTTP 429. Successful verification creates a random, revocable seven-day bearer session. The backend stores a salted scrypt password hash and a SHA-256 session-token hash, not the password or bearer token.
 
-## Configuration
+This is a **development/test flow**. Set `GROUPIFY_DEV_AUTH_ENABLED=true` and `NODE_ENV=development` (or `test`) on the backend. Authentication fails closed in production. The fixed OTP is not sent by SMS or email. Replace it with a delivered, per-challenge code and add operational abuse controls before production use.
 
-The selected Clerk application is `app_3LvhoAC44iCweTxKAX052qniNm3`. Use its existing development publishable key in `.env`:
+## Local setup
 
-```dotenv
-EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY=your_publishable_key
-```
+1. Start PostgreSQL/PostGIS, Redis, and MongoDB with `cd backend && POSTGRES_PASSWORD=<local-password> docker compose up -d --wait`.
+2. Configure the backend from [backend/.env.example](../backend/.env.example): `DATABASE_URL`, `REDIS_URL`, `MONGODB_URI=mongodb://127.0.0.1:27017`, `MONGODB_DATABASE=groupify_auth`, `GROUPIFY_DEV_AUTH_ENABLED=true`, and `NODE_ENV=development`. Keep the Mongo URI on the server.
+3. Apply the PostgreSQL migrations with `cd backend && npm run migrate:up`, then start the backend with `npm start` after `npm run build`.
+4. Set `EXPO_PUBLIC_GROUPIFY_API_URL` in the app environment to the API origin. Expo web development on the same PC may use `http://127.0.0.1:3000`; only loopback HTTP is allowed there. Android/iOS and production require a trusted HTTPS origin. Configure exact development browser origins on the backend with `GROUPIFY_DEV_WEB_ORIGINS`.
+5. Start Expo, create an account, and enter `222222`. Sign out, log in with the same username/password, and enter `222222` again.
 
-Only the publishable key belongs in the Expo client. No Clerk secret key is needed. Environment files are ignored by Git. Restart Expo after changing environment variables.
+For PowerShell commands matching the default Expo web port, see [Windows local web sign-up](05-development/windows-local-web.md). Keep the fixed-OTP backend on loopback; a public tunnel would expose this test login to others. Native devices need a private trusted HTTPS development endpoint.
 
-In that application's [Clerk Dashboard](https://dashboard.clerk.com/):
+MongoDB owns authentication account documents and sessions. PostgreSQL/PostGIS continues to own mapped app accounts, community membership, rides, routes, chat, and locations. The first protected product operation bootstraps the Mongo identity into the existing PostgreSQL account mapping. Previously created Clerk identities do not automatically map to the new login; use a new local account in this development flow. No Clerk key is needed.
 
-1. Enable phone sign-up, phone verification at sign-up, and phone sign-in using SMS codes.
-2. Make phone the only required sign-up field for this flow. Required email, password, username, names, or legal acceptance need corresponding additional screens before enabling them.
-3. Enable Native API under Native applications for Android/iOS.
-4. Check allowed SMS countries for the numbers you plan to use.
-
-These account settings are not changed by installing the SDK. The app displays provider errors when a method or SMS destination is disabled. The editable calling-code field accepts country codes such as `+1` or `+880`; pasting a complete international number in the phone field also works. Enter national numbers without a trunk prefix (for example `1712345678` with `+880`).
-
-The Clerk CLI is not signed in or linked on this machine, so `clerk doctor` cannot validate Dashboard settings. That is separate from the client integration, which loads using the existing publishable key. Its generic missing-secret-key warning does not require adding a secret to this mobile app. To manage the selected application through the CLI later, sign in from your own terminal and link it:
-
-```bash
-npx --yes clerk@latest auth login
-npx --yes clerk@latest link --app app_3LvhoAC44iCweTxKAX052qniNm3
-```
-
-## Behavior
-
-- Clerk sends and verifies SMS codes for both new and existing accounts.
-- Resend repeats the Clerk request and starts a 30-second cooldown after a successful send.
-- Verification finalizes a session only when Clerk reports `complete`.
-- `Stack.Protected` guards `/home` and sends signed-in users away from the auth screen. Session loading is resolved before rendering either route.
-- SecureStore persists native sessions; Clerk manages its normal browser session storage on web.
-- Sign out clears Clerk's session before protected navigation returns to authentication.
-- Additional MFA/device-trust requirements and pending session tasks do not grant access. They currently show an explanation; dedicated task/MFA screens are outside this phone-only flow.
-- The web sign-up form includes Clerk's CAPTCHA container when required by the instance's bot protection settings.
-
-Protected screens only guard client navigation. Future backend endpoints must independently validate Clerk session tokens before returning private data.
-
-## Run and verify
-
-```bash
-npm run web
-# Or start an Android emulator, then:
-npm run android
-
-npm run typecheck
-npm run lint
-npm run test:auth
-```
-
-The auth tests use mocked Clerk resources and never send SMS or create users. To verify a real session, sign up with your own number, enter the received code, reload the app, sign out, and try opening `/home` while signed out. A wrong code must leave you on the verification screen. Existing custom development builds should be rebuilt after installing SecureStore; native project files remain generated by Expo.
-
-References: [Expo quickstart](https://clerk.com/docs/expo/getting-started/quickstart), [phone OTP custom flow](https://clerk.com/docs/guides/development/custom-flows/authentication/email-sms-otp), [Expo protected routes](https://docs.expo.dev/router/advanced/protected/).
+Native tokens use Expo SecureStore; browser tokens use tab session storage. The app checks the stored token with `/v1/auth/session` before opening protected routes and revokes it through `/v1/auth/logout` on sign out. If the session service is temporarily unreachable, protected routes stay closed and the stored token is retained for an explicit retry. A confirmed 401 clears it. See [backend authentication](authentication-backend.md) and the [OpenAPI contract](03-api/openapi.json).

@@ -7,7 +7,7 @@ Every question in the tables is an **Open question**. None is an approved produc
 | ID | Open question |
 | --- | --- |
 | OD-03 | Which hosting provider and hosting architecture are approved, and can they satisfy the infrastructure planning allowance? |
-| OD-04 | Which production OTP/SMS provider and delivery arrangement are approved? Clerk is approved for development; existing code and the [authentication guide](../authentication.md) do not establish production provider approval. |
+| OD-04 | Which production OTP/SMS provider and delivery arrangement are approved? MongoDB account login with fixed test OTP `222222` is approved for development/test only; the [authentication guide](../authentication.md) does not establish production delivery or phone ownership. |
 | OD-05 | Which map rendering, tile, routing, and geocoding providers are approved, including licensing, usage limits, and cost? |
 | OD-06 | Which native PTT audio transport is approved? |
 | OD-07 | What exact dependency versions will be approved for the selected implementation? |
@@ -21,26 +21,34 @@ Every question in the tables is an **Open question**. None is an approved produc
 | OD-10 | What thresholds and conditions control adaptive GPS updates? |
 | OD-11 | What are subscription prices and feature limits, and what is the final free/premium feature matrix? SOS, essential communication, and basic navigation remain free. |
 | OD-12 | How are offline synchronization conflicts detected and resolved, including delayed location data? |
-| OD-13 | How does PTT priority work, including interruption or queuing, and how are stale or disconnected speaking sessions recovered without an automatic speaking-duration timeout? |
-| OD-14 | How are community and ride membership, leadership assignment, role changes, succession, and invitations handled? Are community and ride leadership separate? How do the approved Leader/Co-leader ride-management permissions apply to the exact ride lifecycle? |
+| OD-13 | How do Leader/Co-leader peers interact, is there a waiting queue, and how are stale or disconnected speaking sessions recovered without an automatic speaking-duration timeout? The owner approved interrupting a Member. |
+| OD-14 | How are community and ride membership, other leadership assignments, role changes, succession, and invitations handled? Community Leader/Co-leader start/end authority was confirmed2026-11-14; other role boundaries remain open. |
 | OD-15 | Which roles can make announcements beyond the approved Leader capability or resolve emergencies beyond the approved Leader and Co-leader capabilities? What are the access boundaries for historical locations? Active ride participants may use chat, trigger SOS, and view opted-in live locations. |
 | OD-16 | What event starts the 30-day detailed-location retention period? How are local copies, last-known location, already recorded data, and delayed synchronization handled, including after a member leaves or a ride ends, while preserving the approved active-ride sharing boundary? |
 | OD-17 | How does account recovery work, what data must be retained for legal reasons, and how do deletion and recovery affect shared community, ride, and emergency records? |
-| OD-18 | What happens when a manual SOS has neither a live nor a last-known location, what is the retention duration of emergency history, and what does “Cancel SOS” in the design reference mean relative to emergency resolution? |
+| OD-18 | **Partially resolved 2026-11-30:** send SOS with location marked unavailable when neither live nor last-known location exists. Emergency-history retention duration and what “Cancel SOS” means relative to resolution remain open. Offline SOS is queued for automatic retry with delivery unconfirmed; exact retry windows and expiry remain open. |
 | OD-19 | Which remaining design details are approved, including the reference's “Admin” label, dark mode, and any interpretation of “Nearby riders” that would breach the active-ride location boundary? The reference's PTT “Release to stop” conflicts with the approved tap-again interaction. The owner selected the helmet-and-road logo and Inter typography. |
 | OD-20 | What are the approved profile details, OTP interaction parameters, and country-code defaults? Existing screen behavior does not by itself approve them. |
-| OD-21 | What are the precise ride lifecycle, route/breakpoint, and basic-navigation behaviors beyond the capabilities already approved? |
+| OD-21 | What are the remaining ride lifecycle, route/breakpoint, and basic-navigation behaviors beyond approved community Leader/Co-leader start/end authority? |
 | OD-25 | What Expo-native boundary will retain Room, Coroutines, Flow and the Kotlin direction, and what Material 3 implementation and Android device range will be approved? |
 | OD-26 | What observability, backup/restore, release, support and incident responsibilities and evidence are required for the eventual deployment? No owners or targets are assigned. |
-| OD-27 | Is the prepared GitHub Actions workflow and its branch-protection use approved for the observed GitHub repository? A hosted run has not yet verified it. |
+| OD-27 | Is the prepared GitHub Actions workflow and its branch-protection use approved for the observed GitHub repository? Hosted run [43541591598](https://github.com/mdzunayed/groupify/actions/runs/43541591598) passed at `7aaf588`; this evidence does not approve branch-protection settings or accept a phase. |
 
 ## Resolved decisions
+
+**Approved PTT Member interruption — OD-13 partially resolved on 2026-11-24.** Asked whether a Leader or Co-leader should interrupt a speaking Member or wait, the owner answered “Interrupt the Member”. Peer priority, queue behavior, actual media handoff, stale-session liveness and device proof remain open. The internal control-slot implementation is recorded in [ADR-038](../01-architecture/architecture-decisions/ADR-038-member-speaker-preemption.md); it is not a deployed audio feature.
+
+**Approved community eligibility — resolved on 2026-11-23.** The owner approved creation by any active, signed-in rider, who becomes the community's initial Leader. This replaces the earlier eligibility restriction and removes the need for a separate community-creation preview flag. Current identity/account checks still apply.
+
+**Approved ride participation — OD-14/OD-21 partially resolved on 2026-11-23.** The owner selected community membership and roles. Every current community member may view its rides and explicitly join or leave an active ride. Ride roles inherit current community roles. Start/end remain community Leader/Co-leader operations. Tracking continues to require a separate opt-in. Invitation mechanisms, leadership succession, cancellation and reopening remain open.
 
 **Approved decision — OD-01 resolved:** The product owner selected Expo/React Native and authorized changing Kotlin/Compose as the primary application direction. Retained native directions and their integration remain subject to further decisions; see [ADR-001](../01-architecture/architecture-decisions/ADR-001-client-stack.md).
 
 **Approved decision — OD-02 resolved on 2026-11-11:** The owner selected TypeScript/NestJS as a modular monolith with PostgreSQL/PostGIS, Redis and WebSockets; see [ADR-002](../01-architecture/architecture-decisions/ADR-002-backend.md). Hosting, schema, capacity scenarios and implementation details remain open.
 
-**Approved development choice — OD-04 partially resolved on 2026-11-11:** Use the existing Clerk integration for development; production identity and SMS delivery remain unselected pending coverage and pricing evidence.
+**Superseded development choice — OD-04 partially resolved on 2026-11-11:** The earlier Clerk development integration was replaced by the owner's 2026-11-30 correction. It is no longer the app's sign-up or login system.
+
+**Approved development choice — OD-04 updated on 2026-11-30:** Use MongoDB `accounts` for name, username and password-hash registration/login, a fixed test OTP `222222`, and MongoDB sessions; retain PostgreSQL/PostGIS for app, ride and location data. The fixed OTP is disabled in production. Production identity, SMS delivery, recovery and migration of older accounts remain open.
 
 **Approved decisions — OD-22–OD-24 resolved on 2026-11-11:** The owner confirmed the supplied master plan's approximate 100–500-user planning population, background/screen-off GPS subject to Android constraints, and legally required exceptions to the 30-day detailed-location retention rule. Population is not a concurrency or membership limit. Numeric capacity scenarios, Android implementation, the retention trigger, applicable legal obligations, and enforcement remain open under OD-09, OD-10, OD-16, OD-17 and OD-25.
 
@@ -48,6 +56,18 @@ Every question in the tables is an **Open question**. None is an approved produc
 
 **Approved visual direction — OD-19 partially resolved on 2026-11-11:** The owner selected the helmet-and-road logo and Inter typography from the design-system reference. This does not change the approved PTT interaction, role vocabulary, or active-ride location boundary.
 
+**Approved ride authority — OD-14/OD-21 partially resolved on2026-11-14:** Asked whether community or separately assigned ride leadership should control start/end, the owner answered “Community Leader/Co-leaders manage start and end”. Participation, tracking consent, other role assignments, cancellation/reopening, notifications and remaining route/lifecycle details are not resolved by that answer. See [ADR-026](../01-architecture/architecture-decisions/ADR-026-community-ride-lifecycle.md) for the narrow internal implementation direction in review.
+
+The implemented workflow for these 2026-11-23 decisions is recorded in [ADR-028](../01-architecture/architecture-decisions/ADR-028-community-ride-workflows.md).
+
 ## Dependency on decisions
 
 **Risk:** Unselected providers and architecture, unresolved permissions, retained-native integration, and unvalidated Android PTT can block later implementation or acceptance. No application, infrastructure, schema, or provider changes are authorized by resolving questions in this document alone.
+
+
+## Account/profile decision package for review
+
+OD-17 and OD-20 now have a [concrete contract draft](../02-database/account-profile-contract.md)
+with recommendations R1–R4. OD-18 shared emergency records and OD-16 independent
+location retention remain relevant dependencies. The draft does not resolve these
+questions, approve new permissions or alter the binding product baseline.

@@ -21,5 +21,49 @@ Records labeled **Proposed** are recommendations for evaluation, not selections 
 | [ADR-015](ADR-015-security-retention.md) | Proposed | Security, retention and deletion enforcement |
 | [ADR-016](ADR-016-operations-testing.md) | Proposed | Operations, environments, testing and release |
 | [ADR-017](ADR-017-ci.md) | Proposed | GitHub-hosted repository CI checks |
+| [ADR-018](ADR-018-development-identity-verification.md) | In review | Development external-identity verification, without product authorization |
+| [ADR-019](ADR-019-account-profile-lifecycle-contract.md) | Proposed | Account/profile ownership and lifecycle review contract |
+| [ADR-020](ADR-020-development-session-status.md) | In review | Current development provider-session status without product authorization |
+| [ADR-021](ADR-021-account-authorization-transaction.md) | In review | Internal account mapping/status and protected SQL transaction |
+| [ADR-022](ADR-022-community-creation-transaction.md) | In review | Atomic internal community creation and initial Leader membership |
+| [ADR-023](ADR-023-development-websocket-boundary.md) | In review | Opt-in pre-upgrade/account-checked development WebSocket probe |
+| [ADR-024](ADR-024-self-profile-text.md) | In review | Active-self development profile text and identity-bound write preconditions |
+| [ADR-025](ADR-025-internal-ride-draft-creation.md) | In review | Internal immediate/scheduled drafts under current community ride-management authority |
+| [ADR-026](ADR-026-community-ride-lifecycle.md) | In review | Owner-confirmed community start/end authority and internal serialized transitions |
+| [ADR-027](ADR-027-ride-route-representation.md) | In review | Internal draft destination and ordered breakpoints with revision checks |
+| [ADR-028](ADR-028-community-ride-workflows.md) | In review | Owner-approved community ride workflows, inherited roles and durable lifecycle events |
+| [ADR-029](ADR-029-map-renderer-foundation.md) | In review | MapLibre Android waypoint renderer without a selected tile or routing provider |
+| [ADR-030](ADR-030-ride-location-consent-boundary.md) | In review | Separate ride location consent and transactional revocation boundary |
+| [ADR-031](ADR-031-development-location-sample-ingestion.md) | In review | Scoped development location samples and bounded 30-day purge command |
+| [ADR-032](ADR-032-foreground-ride-location-sharing.md) | In review | Explicit Android foreground permission, collection and upload state |
+| [ADR-033](ADR-033-ride-scoped-last-known-locations.md) | In review | Current participant read of recent consented rider points |
+| [ADR-034](ADR-034-encrypted-foreground-location-queue.md) | In review | Encrypted Android pending samples and bounded foreground retry |
+| [ADR-035](ADR-035-adaptive-foreground-location-policy.md) | In review | Bounded moving and stationary foreground GPS hints |
+| [ADR-036](ADR-036-internal-ride-speaker-slot.md) | In review | Internal ride speaker slot, fencing and transactional release |
+| [ADR-037](ADR-037-internal-ride-text-ledger.md) | In review | Internal ordered active-ride text and idempotent send receipts |
+| [ADR-038](ADR-038-member-speaker-preemption.md) | In review | Owner-approved Member interruption in the internal PTT control slot |
+| [ADR-039](ADR-039-development-ride-chat-flow.md) | In review | Scoped development ride text HTTP and foreground chat view |
+| [ADR-040](ADR-040-leader-ride-announcements.md) | In review | Current Leader announcement records in the shared ride ledger |
+| [ADR-041](ADR-041-internal-chat-recipient-receipts.md) | In review | Explicit per-recipient delivery and read state in the internal ride ledger |
+| [ADR-042](ADR-042-development-chat-receipt-api.md) | In review | Scoped development acknowledgement and sender aggregate HTTP routes |
+| [ADR-043](ADR-043-rider-chat-receipt-flow.md) | In review | Foreground client delivery acknowledgement and explicit read action |
+| [ADR-044](ADR-044-encrypted-chat-queue-core.md) | In review | SQLCipher Android pending chat records bound to exact retry intent |
+| [ADR-045](ADR-045-mongodb-development-accounts.md) | Owner-directed, in review | MongoDB development accounts, fixed test OTP and retained PostGIS app data |
+| [ADR-045](ADR-045-durable-chat-retry.md) | In review | Persist-before-send Android chat draft and exact retry after restart |
+| [ADR-046](ADR-046-multiple-pending-chat-drafts.md) | In review | Bounded multiple Android drafts behind the oldest uncertain send |
+| [ADR-047](ADR-047-foreground-chat-replay.md) | In review | Bounded automatic oldest-first retry while chat is open and foregrounded |
+| [ADR-048](ADR-048-internal-sos-ledger.md) | In review | Internal idempotent emergency history and current-manager resolution boundary |
+| [ADR-049](ADR-049-sos-recipient-intent.md) | In review | Atomic intended-recipient snapshot without a delivery claim |
+| [ADR-050](ADR-050-sos-location-reference.md) | In review | Optional SOS reference to a consented sample that clears on detailed-location purge |
+| [ADR-051](ADR-051-participant-ride-history.md) | In review | Current-member completed history of explicitly joined rides, with saved route summary and duration |
+| [ADR-052](ADR-052-participant-ride-statistics.md) | In review | Exact count and stored wall-clock duration across the rider's joined completed rides |
+| [ADR-053](ADR-053-active-sos-status-read.md) | In review | Active SOS status visibility for current ride participants without an alert delivery claim |
+| [ADR-054](ADR-054-sos-status-last-known-point.md) | In review | Current-consent last-known point or explicit unavailable marker in active SOS status |
+| [ADR-055](ADR-055-sos-resolution-http.md) | In review | Current Leader/Co-leader idempotent HTTP resolution and confirmed foreground control |
+| [ADR-056](ADR-056-sos-foreground-acknowledgement.md) | In review | Bounded recipient-only foreground app acknowledgement without a read or push-delivery claim |
+| [ADR-057](ADR-057-sos-activation-http.md) | In review | Development SOS activation receipt with delivery explicitly unconfirmed |
+| [ADR-058](ADR-058-android-sos-queue.md) | In review | Android encrypted persist-before-send SOS queue with foreground exact-key retry |
+| [ADR-059](ADR-059-completed-sos-history.md) | In review | Joined-rider access to paged completed-ride SOS history without location or delivery data |
+| [ADR-060](ADR-060-sos-foreground-receipt-summary.md) | In review | Triggerer-only aggregate foreground SOS app acknowledgement counts |
 
 The [system architecture](../system-architecture.md), [flows](../flows-and-security.md), [operations](../operations-and-testing.md), and [research/cost model](../research-cost-capacity.md) use these records as their decision register. The owner requested work through the roadmap on separate phase branches for review; that request does not itself approve the proposed decisions.

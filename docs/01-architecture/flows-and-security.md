@@ -12,6 +12,12 @@ All mechanisms here are **Proposed** unless described as an approved product con
 
 **Approved:** A permanent community can have multiple rides, immediate or scheduled, with routes and breakpoints; completed rides have history. Leaders and Co-leaders manage rides and invitations. **Proposed:** keep community membership, ride participation and tracking consent distinct, and authorize each active-ride action against current server state. Scheduled, active and completed are concepts needed to discuss approved capabilities, not a final state machine or transition contract. Exact transition rules, separate ride leadership, membership eligibility, cancellation, offline transitions and role succession remain open.
 
+The owner confirmed2026-11-14 that community Leaders/Co-leaders manage start/end.
+The [internal lifecycle increment](../02-database/ride-lifecycle-core.md) implements
+explicit serialized transitions under that authority without participation,
+tracking consent or active-ride communication/location grants. Other role,
+invitation, offline and lifecycle details in the preceding proposal remain open.
+
 ## Active location and later synchronization
 
 ```mermaid
@@ -44,7 +50,7 @@ Android while-in-use microphone permissions, foreground-service start restrictio
 
 **Approved:** Active ride participants can use group text chat, which has delivery/read status, Leader announcements, and offline queuing and synchronization where required. **Proposed:** persist an authorized message before acknowledging server success; model local queued, server accepted, delivered and read as distinct outcomes where supported. Additional audiences, receipt semantics and detailed offline behavior remain open. WebSocket delivery and FCM push are separate; FCM send acceptance does not prove a device received, displayed, or read a message. [ADR-014](architecture-decisions/ADR-014-realtime-notifications.md)
 
-**Approved:** Active ride participants can manually trigger SOS; it alerts active ride members, attaches live or last-known location when available, remains visible until resolved, can be resolved by Leader or Co-leader, and retains emergency history. **Proposed:** recheck ride/account/role context on the server, record emergency state durably, and attempt live notification and push without claiming delivery until evidence supports it. Distinguish a local activation attempt from server acceptance and recipient receipt. No-location behavior, offline delivery, other resolution permissions and emergency-history retention remain open; do not promise offline delivery or external emergency contacts.
+**Approved:** Active ride participants can manually trigger SOS; it alerts active ride members, attaches live or last-known location when available, remains visible until resolved, can be resolved by Leader or Co-leader, and retains emergency history. If location is unavailable, send the alert with that state clearly marked. Offline activation stays pending and retries automatically on reconnection without implying delivery. **Proposed:** recheck ride/account/role context on the server, record emergency state durably, and attempt live notification and push without claiming delivery until evidence supports it. Distinguish a local activation attempt from server acceptance and recipient receipt. Exact retry windows, other resolution permissions and emergency-history retention remain open; do not promise recipient delivery or external emergency contacts.
 
 ## Retention, deletion, and privacy
 

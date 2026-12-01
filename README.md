@@ -1,8 +1,8 @@
-# Welcome to your Expo app 👋
+# Groupify
 
-Groupify's existing custom phone/OTP flow uses Clerk. Its use in the current code does not establish the final OTP/SMS provider; that decision remains open. See [Authentication setup](docs/authentication.md) for the current development setup.
+Groupify is a mobile-first app for motorcycle and bicycle communities to plan rides, share routes, and coordinate during an active ride. This repository contains the Expo app and a NestJS backend. The project is under active development; [implementation status](docs/05-development/implementation-status.md) records the current scope and evidence.
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Development sign-up and login use MongoDB accounts with a fixed test OTP `222222`. PostgreSQL/PostGIS owns community, ride, route, and location data. [Authentication setup](docs/authentication.md) explains the local services and API configuration.
 
 ## Get started
 
@@ -14,22 +14,24 @@ This is an [Expo](https://expo.dev) project created with [`create-expo-app`](htt
    npm ci
    ```
 
-2. Start the app
+2. Configure and start the local backend
+
+   Follow [authentication setup](docs/authentication.md) for MongoDB, PostgreSQL/PostGIS, Redis, migrations, and the API origin.
+
+   On a Windows PC, use the [local web sign-up guide](docs/05-development/windows-local-web.md) to start all services and set the Expo API address.
+
+3. Start the app
 
    ```bash
-   npx expo start
+   EXPO_NO_TELEMETRY=1 npm run start
    ```
 
-In the output, you'll find options to open the app in a
+Expo Router screens live in `src/app`. The authenticated Home screen shows current communities; Rides and Profile load their data when opened. Native location, map, and encrypted queue features require an Android development build and device verification.
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+The app uses a MongoDB-backed development account login with username, password, and test OTP `222222`. Configure `EXPO_PUBLIC_GROUPIFY_API_URL` and the server-side MongoDB settings. Expo web development on the same PC may call a loopback HTTP API; Android/iOS and production still require HTTPS. See [authentication setup](docs/authentication.md). The fixed OTP is enabled only in development/test.
+The rider-details screen uses the same configured API address. It loads the saved text profile when opened and starts a new profile with the account name. See [the profile client guide](docs/05-development/profile-client.md) for scope and validation limits.
 
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-The current app requires `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` at runtime. Copy the blank [.env.example](.env.example) to `.env` and supply a development publishable key from the configured provider. Variables prefixed `EXPO_PUBLIC_` are included in the client bundle; do not put secrets in them. The example contains no key.
+The signed-in Rides screen supports the development community and ride workflows described in [the ride contract](docs/03-api/development-rides.md). The [Phase 8 map preview](docs/05-development/map-route-foundation.md) displays saved waypoints on an Android development build. It uses a bundled coordinate background by default. A licensed public HTTPS map style can be configured through `EXPO_PUBLIC_GROUPIFY_MAP_STYLE_URL` after provider review; no provider key or tile source is bundled.
 
 ## Verify the project
 
@@ -37,18 +39,17 @@ The current app requires `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` at runtime. Copy th
 npm run check
 ```
 
-This runs lint, TypeScript checking, and the existing automated tests. The authentication tests use mocks and do not send SMS or prove that a remote service is configured. See the [development foundation](docs/05-development/foundation.md) for environment, build, and secrets boundaries.
+This runs lint, TypeScript checking, and the existing automated tests. The navigation tests mock authentication; the backend integration suite exercises a disposable MongoDB instance and PostgreSQL account mapping. See the [development foundation](docs/05-development/foundation.md) for environment, build, and secrets boundaries.
 
 For an Android JavaScript and asset bundle, run `npm run bundle:android`. This does not produce an installable APK or validate native device behavior.
 
-A NestJS backend foundation with local PostGIS and Redis setup is documented in [backend/README.md](backend/README.md). Product APIs and authentication are not implemented there yet.
+A NestJS backend foundation with PostGIS/Redis, opt-in development identity/account authorization, account bootstrap, self-profile text APIs and internal community boundaries is documented in [backend/README.md](backend/README.md). Production identity, complete profiles, public community/ride workflows and deployment remain unfinished.
 
-A GitHub Actions workflow is prepared for the repository's GitHub origin; its first hosted run and owner review are still pending.
+The GitHub Actions workflow verifies locked installs, app/backend checks, actual PostGIS/Redis integration and Android JavaScript export. Recent results and review branches are recorded in [implementation status](docs/05-development/implementation-status.md); passing CI does not mean a phase is accepted or a physical device has been validated.
 
 ### Other setup steps
 
 - To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- The existing phone-auth tests use Node's test runner; `npm run test:auth` runs only that suite.
 - Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
 
 ## Learn more

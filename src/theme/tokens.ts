@@ -1,12 +1,14 @@
-/** Groupify's approved light-theme design tokens. */
+/** Groupify's light theme: calm surfaces with the existing blue brand accent. */
 export const colors = {
   brand: "#2563FF",
   onBrand: "#FFFFFF",
-  text: "#0F172A",
-  textMuted: "#475569",
-  background: "#F1F5F9",
+  text: "#18212F",
+  textMuted: "#526071",
+  background: "#F7F6F2",
   surface: "#FFFFFF",
-  border: "#CBD5E1",
+  surfaceMuted: "#EEF1F4",
+  accentSoft: "#E8EEFF",
+  border: "#DCE1E7",
   successText: "#166534",
   successBackground: "#DCFCE7",
   warningText: "#92400E",
@@ -33,14 +35,16 @@ export const radius = {
   lg: 12,
   xl: 16,
   xxl: 24,
+  pill: 999,
 } as const;
 
 export const typography = {
-  family: "Inter",
-  heading1: { fontSize: 32, lineHeight: 40, fontWeight: "700" },
-  heading2: { fontSize: 24, lineHeight: 32, fontWeight: "600" },
-  heading3: { fontSize: 20, lineHeight: 28, fontWeight: "600" },
-  body: { fontSize: 16, lineHeight: 24, fontWeight: "400" },
-  bodySmall: { fontSize: 14, lineHeight: 20, fontWeight: "400" },
-  caption: { fontSize: 12, lineHeight: 16, fontWeight: "500" },
+  family: "Inter_400Regular",
+  display: { fontSize: 40, lineHeight: 44, fontFamily: "serif", fontWeight: "700" as const },
+  heading1: { fontSize: 32, lineHeight: 40, fontFamily: "Inter_700Bold" },
+  heading2: { fontSize: 24, lineHeight: 32, fontFamily: "Inter_600SemiBold" },
+  heading3: { fontSize: 20, lineHeight: 28, fontFamily: "Inter_600SemiBold" },
+  body: { fontSize: 16, lineHeight: 24, fontFamily: "Inter_400Regular" },
+  bodySmall: { fontSize: 14, lineHeight: 20, fontFamily: "Inter_400Regular" },
+  caption: { fontSize: 12, lineHeight: 16, fontFamily: "Inter_500Medium" },
 } as const;

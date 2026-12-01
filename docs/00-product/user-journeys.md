@@ -15,7 +15,7 @@ These journeys illustrate **Approved decisions** from the [product requirements]
 2. A community's rides can be immediate or scheduled and can represent routes and breakpoints. **Approved decision — PR-06, PR-07.**
 3. The role vocabulary is Leader, Co-leader, and Member; the community creator becomes Leader. Leaders manage roles and membership, and Leaders and Co-leaders manage rides and invitations. **Approved decision — PR-05.**
 
-**Open question:** Who may create communities beyond the creator rule, detailed role assignment and ride transitions, invitation methods, and whether community and ride leadership are separate are not settled.
+**Approved 2026-11-23:** Any active signed-in rider may create a community, and ride roles inherit current community roles. Leaders and Co-leaders manage ride start/end; every current member may explicitly join/leave an active ride. **Open question:** Invitation methods, community role assignment/succession, cancellation/reopening and detailed transition policy remain to be settled.
 
 ## Join an active ride and share location
 
