@@ -24,10 +24,14 @@ See [open decisions](../00-product/open-decisions.md), the [architecture decisio
 
 ## Latest task
 
-See the newest dated entry for `task/p5-bangladesh-retention-draft` and the
+See the newest dated entry for `task/p5-lifecycle-store` and the
 [review branch index](review-branches.md). Entries below are
 historical commit snapshots; later recorded hosted results supersede their earlier
 pending CI statements. Implementations remain in review; acceptance belongs to the owner.
+
+## 2026-12-01 — Internal account recovery-cycle store
+
+Branch `task/p5-lifecycle-store` follows the Bangladesh retention draft. A PostgreSQL migration and internal, unregistered store record one 720-hour recovery cycle under the same account/identity row locks used by protected work. A retry preserves the original deadline, recovery checks the database clock strictly before it, and a matching finalization clears the cycle. A focused disposable PostGIS check covers the transition, immediate product-access denial, deadline constraint and expired recovery. No public endpoint, Mongo password/OTP proof, session revocation, erasure worker or Phase 5 acceptance is claimed; [the store contract](../02-database/account-lifecycle-store.md) records the unsafe cross-store cases that orchestration must close.
 
 ## 2026-12-01 — Bangladesh category retention proposal
 

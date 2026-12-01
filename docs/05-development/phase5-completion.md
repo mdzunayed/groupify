@@ -12,7 +12,7 @@ development flow usable on one PC.
 | T041 Registration/login | MongoDB username/password, OTP verification and browser flow | Production identity/migration plan and native validation |
 | T042 Sessions | Hashed, expiring bearer sessions, explicit logout and active-account checks | Lifecycle-wide revocation and recovery checks, native persistence and device evidence |
 | T043 Rider profile | Own text profile and browser editor | Picture storage/access/erasure, complete profile policy and native validation |
-| T044 Deactivation/recovery | No public lifecycle flow | Fresh proof, immediate access cutoff, fixed 30-day cycle, strict recovery deadline and concurrent retry tests |
+| T044 Deactivation/recovery | Internal PostgreSQL cycle store; no public lifecycle flow | Fresh proof, Mongo session revocation, cross-store retry orchestration, UI and concurrent boundary tests |
 | T045 Deletion/retention | No erasure worker | Approved category rules, cross-store erasure, shared-record treatment, legal holds and backup/restore proof |
 | T046 Auth security | Rate limits, safe errors and existing integration checks | Full lifecycle abuse/race checks, production OTP and device security evidence |
 

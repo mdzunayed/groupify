@@ -1,0 +1,81 @@
+import { BadRequestException, ConflictException, ForbiddenException } from "@nestjs/common";
+import type { Client } from "pg";
+
+import type { VerifiedExternalIdentity } from "../identity/development-identity.service";
+import { accountTransaction } from "./account-store";
+
+export type DeletionCycle = Readonly<{ accountId: string; cycleId: string; requestedAt: string; recoveryUntil: string }>;
+type Row = { id: string; state: string; deletion_cycle_id: string | null;
+  deletion_requested_at: Date | null; recovery_until: Date | null };
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function locked(client: Client, identity: VerifiedExternalIdentity): Promise<Row> {
+  const result = await client.query<Row>(`
+    SELECT a.id, a.state, a.deletion_cycle_id, a.deletion_requested_at, a.recovery_until
+    FROM accounts a JOIN external_identities i ON i.account_id = a.id
+    WHERE i.provider = $1 AND i.issuer = $2 AND i.subject = $3
+    FOR UPDATE OF a, i
+  `, [identity.provider, identity.issuer, identity.subject]);
+  const row = result.rows[0];
+  if (!row) throw new ForbiddenException("Account access is not allowed");
+  return row;
+}
+function cycle(row: Row): DeletionCycle {
+  if (!row.deletion_cycle_id || !row.deletion_requested_at || !row.recovery_until) {
+    throw new ConflictException("Account lifecycle is unavailable");
+  }
+  return Object.freeze({ accountId: row.id, cycleId: row.deletion_cycle_id,
+    requestedAt: row.deletion_requested_at.toISOString(), recoveryUntil: row.recovery_until.toISOString() });
+}
+
+/** Internal SQL half of a future proof-gated Mongo/PostgreSQL lifecycle.
+ * Do not expose these transitions before Mongo proof, session revocation and
+ * cross-store retry orchestration exist. No erasure happens here.
+ */
+export class AccountLifecycleStore {
+  async beginDeactivation(identity: VerifiedExternalIdentity): Promise<DeletionCycle> {
+    return accountTransaction(async (client) => {
+      const row = await locked(client, identity);
+      if (row.state === "deactivated") return cycle(row);
+      if (row.state !== "active") throw new ConflictException("Account lifecycle is unavailable");
+      const updated = await client.query<Row>(`
+        WITH accepted_at AS (SELECT clock_timestamp() AS value)
+        UPDATE accounts SET state = 'deactivated', deletion_cycle_id = gen_random_uuid(),
+          deletion_requested_at = accepted_at.value,
+          recovery_until = accepted_at.value + interval '720 hours'
+        FROM accepted_at WHERE id = $1
+        RETURNING id, state, deletion_cycle_id, deletion_requested_at, recovery_until
+      `, [row.id]);
+      return cycle(updated.rows[0]);
+    });
+  }
+
+  async beginRecovery(identity: VerifiedExternalIdentity, cycleId: string): Promise<DeletionCycle> {
+    if (!uuid.test(cycleId)) throw new BadRequestException("Recovery cycle is invalid");
+    return accountTransaction(async (client) => {
+      const row = await locked(client, identity);
+      if (row.deletion_cycle_id !== cycleId || !row.recovery_until ||
+          !["deactivated", "active"].includes(row.state)) throw new ConflictException("Recovery is unavailable");
+      const now = (await client.query<{ now: Date }>("SELECT clock_timestamp() AS now")).rows[0].now;
+      if (now >= row.recovery_until) throw new ConflictException("Recovery is unavailable");
+      if (row.state === "active") return cycle(row); // Mongo completion can be safely retried.
+      const updated = await client.query<Row>(`
+        UPDATE accounts SET state = 'active' WHERE id = $1
+        RETURNING id, state, deletion_cycle_id, deletion_requested_at, recovery_until
+      `, [row.id]);
+      return cycle(updated.rows[0]);
+    });
+  }
+
+  async finalizeRecovery(identity: VerifiedExternalIdentity, cycleId: string): Promise<void> {
+    if (!uuid.test(cycleId)) throw new BadRequestException("Recovery cycle is invalid");
+    await accountTransaction(async (client) => {
+      const row = await locked(client, identity);
+      if (row.state !== "active" || row.deletion_cycle_id !== cycleId) {
+        throw new ConflictException("Recovery is unavailable");
+      }
+      await client.query(`UPDATE accounts SET deletion_cycle_id = NULL,
+        deletion_requested_at = NULL, recovery_until = NULL WHERE id = $1`, [row.id]);
+    });
+  }
+}

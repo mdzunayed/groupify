@@ -74,6 +74,7 @@ increments; review ancestry before selecting a merge order.
 | 63 | [p5-windows-local-login](https://github.com/mdzunayed/groupify/tree/task/p5-windows-local-login): explicit local web API setup and loopback HTTP development path | Disposable browser sign-up/OTP/login/Profile/Rides, root check and Android export; native device proof pending |
 | 64 | [p5-security-gaps](https://github.com/mdzunayed/groupify/tree/task/p5-security-gaps): Phase 5 gap reconciliation and OTP/inactive-account regression | Focused four-case disposable MongoDB/PostGIS/Redis authentication integration, backend build, root lint/typecheck; deactivation/recovery/erasure still open |
 | 65 | [p5-bangladesh-retention-draft](https://github.com/mdzunayed/groupify/tree/task/p5-bangladesh-retention-draft): category-specific Bangladesh retention proposal | Product/legal review draft only; official legal sources inaccessible, no erasure behavior changed |
+| 66 | [p5-lifecycle-store](https://github.com/mdzunayed/groupify/tree/task/p5-lifecycle-store): internal 720-hour account recovery-cycle store | Focused disposable PostGIS transition/denial checks and backend build; no public lifecycle or erasure |
 
 The last full backend suite on row 61 had 74 backend checks and 155 actual
 MongoDB/PostGIS/Redis integration cases. Row 62 passed its three-case Mongo
