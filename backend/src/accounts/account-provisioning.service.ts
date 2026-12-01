@@ -15,7 +15,11 @@ export class AccountProvisioningService {
   // requests never invoke this method; there is no public bootstrap controller.
   async provision(authorization: unknown): Promise<ProvisionedAccount> {
     const identity = await this.identity.verifyBearer(authorization);
-    const result = await accountTransaction(async (client) => {
+    // A recovered Mongo account can have a PostgreSQL row still in the
+    // blocked `recovering` state after a crash. Repair it before the regular
+    // active-account check; a new Mongo account has no mapping and is a no-op.
+    await this.lifecycle.reconcileRecoveredAfterLogin(identity);
+    return accountTransaction(async (client) => {
       let account = await findLockedAccount(client, identity);
       if (!account) {
         const inserted = await client.query<{ id: string }>("INSERT INTO accounts DEFAULT VALUES RETURNING id");
@@ -36,9 +40,5 @@ export class AccountProvisioningService {
       if (account.state !== "active") throw new ForbiddenException("Account access is not allowed");
       return Object.freeze({ id: account.id, created: false });
     });
-    // Authentication is checked before the transaction. If Mongo recovered but
-    // the final SQL cleanup failed, this fresh session repairs the stale cycle.
-    await this.lifecycle.reconcileRecoveredAfterLogin(identity);
-    return result;
   }
 }

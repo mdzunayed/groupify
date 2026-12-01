@@ -5,8 +5,9 @@
 store in a defined order. On deactivation it verifies a purpose-bound challenge,
 commits the PostgreSQL inactive state and original 720-hour cycle, then revokes
 Mongo sessions and marks the Mongo account inactive. On recovery it verifies a
-new challenge, checks the PostgreSQL deadline, revokes every old Mongo session
-before Mongo activation, then clears the PostgreSQL cycle.
+new challenge, checks the PostgreSQL deadline, places that account in the
+blocked `recovering` state, revokes every old Mongo session before Mongo
+activation, then atomically activates PostgreSQL and clears its cycle.
 
 The Mongo deactivation step revokes sessions before its final active-state
 update. If that update fails, the account remains active in Mongo and can
@@ -19,17 +20,19 @@ fixed-cycle preservation and old-session denial.
 
 The sequence is **not a distributed transaction**. A fresh Mongo bearer session
 on the existing account-bootstrap route now repairs the specific case where
-Mongo recovery succeeded but PostgreSQL cycle cleanup did not. Bootstrap
-first verifies Mongo, then confirms the PostgreSQL row is active and clears
-only its stale cycle. It neither reactivates a deactivated PostgreSQL row nor
-trusts a caller-supplied account ID. Concurrent bootstraps are serialized by
+Mongo recovery succeeded but PostgreSQL activation did not. Bootstrap
+first verifies Mongo, then locks the matching PostgreSQL `recovering` row and
+activates it while clearing the cycle. It also clears a stale cycle on an
+already active row from earlier internal builds. It never reactivates a
+`deactivated` PostgreSQL row or trusts a caller-supplied account ID. Concurrent bootstraps are serialized by
 the account/identity row locks; a repeat is a no-op.
 
 These cases still need a durable reconciliation record/worker before public use:
 
 - A process crash after one store commits and before the other step begins.
-- A recovery step that fails or expires at the exact deadline after PostgreSQL
-  has moved to active but Mongo remains inactive.
+- A recovery step that fails or expires at the exact deadline while PostgreSQL
+  remains blocked in `recovering` and Mongo remains inactive. A worker must
+  eventually settle that unfinished attempt without granting access.
 - A response lost after Mongo recovery succeeds before the rider can establish
   a fresh login and complete bootstrap; the repair is deferred until that login.
 - A standalone Mongo account that was never bootstrapped to PostgreSQL.

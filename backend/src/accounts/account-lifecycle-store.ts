@@ -10,14 +10,17 @@ type Row = { id: string; state: string; deletion_cycle_id: string | null;
   deletion_requested_at: Date | null; recovery_until: Date | null };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-async function locked(client: Client, identity: LifecycleIdentity): Promise<Row> {
+async function lockedMaybe(client: Client, identity: LifecycleIdentity): Promise<Row | undefined> {
   const result = await client.query<Row>(`
     SELECT a.id, a.state, a.deletion_cycle_id, a.deletion_requested_at, a.recovery_until
     FROM accounts a JOIN external_identities i ON i.account_id = a.id
     WHERE i.provider = $1 AND i.issuer = $2 AND i.subject = $3
     FOR UPDATE OF a, i
   `, [identity.provider, identity.issuer, identity.subject]);
-  const row = result.rows[0];
+  return result.rows[0];
+}
+async function locked(client: Client, identity: LifecycleIdentity): Promise<Row> {
+  const row = await lockedMaybe(client, identity);
   if (!row) throw new ForbiddenException("Account access is not allowed");
   return row;
 }
@@ -56,12 +59,12 @@ export class AccountLifecycleStore {
     return accountTransaction(async (client) => {
       const row = await locked(client, identity);
       if (row.deletion_cycle_id !== cycleId || !row.recovery_until ||
-          !["deactivated", "active"].includes(row.state)) throw new ConflictException("Recovery is unavailable");
+          !["deactivated", "recovering", "active"].includes(row.state)) throw new ConflictException("Recovery is unavailable");
       const now = (await client.query<{ now: Date }>("SELECT clock_timestamp() AS now")).rows[0].now;
       if (now >= row.recovery_until) throw new ConflictException("Recovery is unavailable");
-      if (row.state === "active") return cycle(row); // Mongo completion can be safely retried.
+      if (row.state === "recovering" || row.state === "active") return cycle(row);
       const updated = await client.query<Row>(`
-        UPDATE accounts SET state = 'active' WHERE id = $1
+        UPDATE accounts SET state = 'recovering' WHERE id = $1
         RETURNING id, state, deletion_cycle_id, deletion_requested_at, recovery_until
       `, [row.id]);
       return cycle(updated.rows[0]);
@@ -72,10 +75,10 @@ export class AccountLifecycleStore {
     if (!uuid.test(cycleId)) throw new BadRequestException("Recovery cycle is invalid");
     await accountTransaction(async (client) => {
       const row = await locked(client, identity);
-      if (row.state !== "active" || row.deletion_cycle_id !== cycleId) {
+      if (!["recovering", "active"].includes(row.state) || row.deletion_cycle_id !== cycleId) {
         throw new ConflictException("Recovery is unavailable");
       }
-      await client.query(`UPDATE accounts SET deletion_cycle_id = NULL,
+      await client.query(`UPDATE accounts SET state = 'active', deletion_cycle_id = NULL,
         deletion_requested_at = NULL, recovery_until = NULL WHERE id = $1`, [row.id]);
     });
   }
@@ -85,10 +88,11 @@ export class AccountLifecycleStore {
    * or failed final cleanup. It never changes the account state. */
   async reconcileRecoveredAfterLogin(identity: LifecycleIdentity): Promise<boolean> {
     return accountTransaction(async (client) => {
-      const row = await locked(client, identity);
-      if (row.state !== "active") throw new ForbiddenException("Account access is not allowed");
+      const row = await lockedMaybe(client, identity);
+      if (!row) return false; // A new Mongo account has no PostgreSQL mapping yet.
+      if (!["active", "recovering"].includes(row.state)) throw new ForbiddenException("Account access is not allowed");
       if (!row.deletion_cycle_id) return false;
-      await client.query(`UPDATE accounts SET deletion_cycle_id = NULL,
+      await client.query(`UPDATE accounts SET state = 'active', deletion_cycle_id = NULL,
         deletion_requested_at = NULL, recovery_until = NULL WHERE id = $1`, [row.id]);
       return true;
     });

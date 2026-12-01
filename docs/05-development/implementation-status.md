@@ -24,10 +24,14 @@ See [open decisions](../00-product/open-decisions.md), the [architecture decisio
 
 ## Latest task
 
-See the newest dated entry for `task/p5-recovery-reconciliation` and the
+See the newest dated entry for `task/p5-recovery-pending-state` and the
 [review branch index](review-branches.md). Entries below are
 historical commit snapshots; later recorded hosted results supersede their earlier
 pending CI statements. Implementations remain in review; acceptance belongs to the owner.
+
+## 2026-12-01 — Blocked PostgreSQL state during cross-store recovery
+
+Branch `task/p5-recovery-pending-state` follows the verified-login cleanup branch. A new migration adds a `recovering` account state that requires a deletion cycle and denies protected product operations. Recovery moves PostgreSQL from `deactivated` to `recovering` while Mongo is still inactive; only after Mongo activates does finalization set PostgreSQL `active` and clear the cycle. If finalization fails, a new verified Mongo login finalizes the blocked row during bootstrap. A separate fixture cleanup fix removes the test's PostgreSQL mapping, allowing the full empty-database migration chain to roll back and reapply. Focused 24-case Mongo/PostGIS authorization/lifecycle/authentication integration and the empty migration cycle passed. Expired unfinished attempts still need a durable settlement worker before public lifecycle routes; no erasure or Phase 5 acceptance is claimed.
 
 ## 2026-12-01 — Verified-login cleanup of a recovered account cycle
 

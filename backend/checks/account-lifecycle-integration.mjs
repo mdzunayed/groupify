@@ -8,6 +8,7 @@ const require = createRequire(import.meta.url);
 const { AccountLifecycleStore } = require('../dist/accounts/account-lifecycle-store.js');
 const { AccountAuthorizationService } = require('../dist/accounts/account-authorization.service.js');
 const migration = require('../migrations/1796100000000_account_recovery_cycle.cjs');
+const recoveringMigration = require('../migrations/1796103600000_account_recovering_state.cjs');
 let admin, accountId;
 const identity = Object.freeze({ provider: 'groupify', issuer: 'mongodb-local',
   subject: `lifecycle_${randomUUID()}`, sessionId: 'fixture-session' });
@@ -49,18 +50,28 @@ test('one deactivation cycle has a fixed 720-hour deadline and blocks protected 
   await assert.rejects(store.beginRecovery(identity, randomUUID()), { status: 409 });
   const recovered = await store.beginRecovery(identity, first.cycleId);
   assert.deepEqual(recovered, first);
-  assert.equal((await admin.query('SELECT state FROM accounts WHERE id = $1', [accountId])).rows[0].state, 'active');
+  assert.equal((await admin.query('SELECT state FROM accounts WHERE id = $1', [accountId])).rows[0].state, 'recovering');
+  await assert.rejects(active.withActiveAccount('fixture', async () => 'incorrectly allowed'), { status: 403 });
+  let recoveringRollbackSql;
+  recoveringMigration.down({ sql: (value) => { recoveringRollbackSql = value; } });
+  await admin.query('BEGIN');
+  try { await assert.rejects(admin.query(recoveringRollbackSql), { code: 'P0001' }); }
+  finally { await admin.query('ROLLBACK'); }
   await store.finalizeRecovery(identity, first.cycleId);
   await assert.rejects(store.finalizeRecovery(identity, first.cycleId), { status: 409 });
   assert.equal((await admin.query(`SELECT deletion_cycle_id FROM accounts WHERE id = $1`, [accountId])).rows[0].deletion_cycle_id, null);
+  await assert.rejects(admin.query("UPDATE accounts SET state = 'recovering' WHERE id = $1", [accountId]),
+    { code: '23514' }, 'a pending recovery requires a real cycle');
   assert.equal(await active.withActiveAccount('fixture', async (_client, account) => account.id), accountId);
 });
 
 test('a verified-login repair clears only an active leftover recovery cycle', async () => {
   const store = new AccountLifecycleStore();
+  assert.equal(await store.reconcileRecoveredAfterLogin({ ...identity, subject: randomUUID() }), false);
   const cycle = await store.beginDeactivation(identity);
   await assert.rejects(store.reconcileRecoveredAfterLogin(identity), { status: 403 });
   await store.beginRecovery(identity, cycle.cycleId);
+  assert.equal((await admin.query('SELECT state FROM accounts WHERE id = $1', [accountId])).rows[0].state, 'recovering');
   assert.equal(await store.reconcileRecoveredAfterLogin(identity), true);
   assert.equal(await store.reconcileRecoveredAfterLogin(identity), false);
   assert.deepEqual((await admin.query('SELECT state, deletion_cycle_id FROM accounts WHERE id = $1', [accountId])).rows[0],

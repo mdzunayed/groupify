@@ -14,8 +14,9 @@ state. An [internal coordinator](../docs/02-database/account-lifecycle-coordinat
 sequences them and proves in-process retries, but there is no public API or
 durable crash recovery.
 Do not use them as a complete deletion flow.
-After a verified Mongo login, account bootstrap also clears a stale PostgreSQL
-cycle left by a completed Mongo recovery. It never reactivates an inactive row;
+After a verified Mongo login, account bootstrap also finalizes a blocked
+PostgreSQL `recovering` row left by a completed Mongo recovery. It never
+reactivates a `deactivated` row;
 the [reconciliation limits](../docs/02-database/account-lifecycle-coordinator.md)
 must be resolved before a public lifecycle route.
 Explicit internal provisioning can atomically create an account/link or resolve

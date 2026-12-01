@@ -21,10 +21,13 @@ Migration `1794672000000_account_identity_boundary.cjs` creates:
   but no linking/unlinking/merging interface exists. Phone numbers, session IDs,
   JWTs, OTPs and secrets are absent from these tables.
 
+This describes the original migration. Later [internal lifecycle migrations](account-lifecycle-store.md)
+add a recovery cycle and a blocked `recovering` state. Only `active` grants
+product access; the lifecycle remains unavailable through public endpoints.
+
 Identity links are personal data, not anonymous identifiers. No production use,
 unlimited retention, provider reuse or erasure policy follows from this schema.
-Profile/media tables and lifecycle metadata remain unimplemented. Later migrations
-must add their reviewed constraints before the corresponding operations exist.
+Profile media, erasure work and complete lifecycle policy remain unimplemented.
 
 Up runs transactionally through the existing migration runner and fails if names
 already exist. Down locks both tables and refuses populated-table removal rather

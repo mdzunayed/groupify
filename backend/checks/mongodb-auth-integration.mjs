@@ -10,7 +10,7 @@ const { AppModule } = require('../dist/app.module.js');
 const { DevelopmentIdentityService } = require('../dist/identity/development-identity.service.js');
 const { AccountLifecycleStore } = require('../dist/accounts/account-lifecycle-store.js');
 const { AccountLifecycleCoordinator } = require('../dist/accounts/account-lifecycle-coordinator.js');
-let app, base, mongo;
+let app, base, mongo, mappedAccountId;
 const username = `rider_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
 const password = 'This-is-a-local-test-passphrase';
 async function post(path, body, token) {
@@ -28,6 +28,14 @@ before(async () => {
 });
 after(async () => {
   if (app) await app.close();
+  if (mappedAccountId) {
+    const sql = new pg.Client({ connectionString: process.env.DATABASE_URL });
+    try {
+      await sql.connect();
+      await sql.query('DELETE FROM external_identities WHERE account_id = $1', [mappedAccountId]);
+      await sql.query('DELETE FROM accounts WHERE id = $1', [mappedAccountId]);
+    } finally { await sql.end().catch(() => undefined); }
+  }
   if (mongo) { const db = mongo.db(process.env.MONGODB_DATABASE); const account = await db.collection('accounts').findOne({ username });
     if (account) { await db.collection('sessions').deleteMany({ accountId: account._id }); await db.collection('accounts').deleteOne({ _id: account._id }); }
     await mongo.close(); }
@@ -72,7 +80,8 @@ test('Mongo accounts, fixed OTP, account mapping and revocable sessions', async 
   assert.deepEqual(identity, { provider: 'groupify', issuer: 'mongodb-local', subject: stored._id, sessionId: identity.sessionId });
   const bootstrap = await fetch(`${base}/v1/accounts/bootstrap`, { method: 'POST', headers });
   assert.equal(bootstrap.status, 201);
-  assert.match((await bootstrap.json()).accountId, /^[0-9a-f-]{36}$/);
+  mappedAccountId = (await bootstrap.json()).accountId;
+  assert.match(mappedAccountId, /^[0-9a-f-]{36}$/);
   assert.equal((await post('logout', null, accessToken)).status, 204);
   assert.equal((await fetch(`${base}/v1/auth/session`, { headers })).status, 401);
   assert.equal((await post('login', { username, password: 'wrong-password' })).status, 401);
@@ -205,7 +214,7 @@ test('development password and OTP proof gates a recoverable cross-store account
     });
     await assert.rejects(recover.confirmRecovery(renewedRecovery.challengeId, '222222', 'cycle-recovery'),
       /synthetic Mongo outage/);
-    assert.equal((await sql.query('SELECT state, deletion_cycle_id FROM accounts WHERE id = $1', [accountId])).rows[0].state, 'active');
+    assert.equal((await sql.query('SELECT state, deletion_cycle_id FROM accounts WHERE id = $1', [accountId])).rows[0].state, 'recovering');
     assert.equal((await fetch(`${base}/v1/auth/session`, { headers })).status, 401);
     await assert.rejects(recover.confirmRecovery(renewedRecovery.challengeId, '222222', 'cycle-recovery'),
       /synthetic SQL cleanup outage/);
@@ -215,8 +224,8 @@ test('development password and OTP proof gates a recoverable cross-store account
     const next = await identity.verifyOtp({ challengeId: login.challengeId, code: '222222' }, 'cycle-login');
     const freshHeaders = { Authorization: `Bearer ${next.accessToken}` };
     assert.equal((await fetch(`${base}/v1/auth/session`, { headers: freshHeaders })).status, 200);
-    assert.equal((await sql.query('SELECT deletion_cycle_id FROM accounts WHERE id = $1', [accountId])).rows[0].deletion_cycle_id,
-      cycle.cycleId, 'the failed cleanup leaves the original cycle attached');
+    assert.deepEqual((await sql.query('SELECT state, deletion_cycle_id FROM accounts WHERE id = $1', [accountId])).rows[0],
+      { state: 'recovering', deletion_cycle_id: cycle.cycleId }, 'failed cleanup keeps product access blocked');
     assert.equal((await fetch(`${base}/v1/accounts/bootstrap`, { method: 'POST', headers: freshHeaders })).status, 200);
     assert.deepEqual((await sql.query('SELECT state, deletion_cycle_id FROM accounts WHERE id = $1', [accountId])).rows[0],
       { state: 'active', deletion_cycle_id: null }, 'a verified fresh login repairs only the stale cycle');
