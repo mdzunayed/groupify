@@ -133,10 +133,14 @@ test('membership removal and account deactivation clear old grants before re-ent
   await admin.query("INSERT INTO community_memberships (community_id, account_id, role) VALUES ($1, $2, 'Member')", [community, accounts[1]]);
   assert.equal((await get(first)).consented, false);
   await set(first, true);
-  await admin.query("UPDATE accounts SET state = 'deactivated' WHERE id = $1", [accounts[1]]);
+  await admin.query(`WITH accepted AS (SELECT clock_timestamp() AS moment)
+    UPDATE accounts SET state = 'deactivating', deletion_cycle_id = gen_random_uuid(),
+      deletion_requested_at = accepted.moment, recovery_until = accepted.moment + interval '720 hours'
+    FROM accepted WHERE id = $1`, [accounts[1]]);
   assert.notEqual((await stored(first)).revoked_at, null);
   await checked(await request(path(first), 'GET'), 403);
-  await admin.query("UPDATE accounts SET state = 'active' WHERE id = $1", [accounts[1]]);
+  await admin.query(`UPDATE accounts SET state = 'active', deletion_cycle_id = NULL,
+    deletion_requested_at = NULL, recovery_until = NULL WHERE id = $1`, [accounts[1]]);
   assert.equal((await get(first)).consented, false);
 });
 

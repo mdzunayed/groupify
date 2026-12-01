@@ -40,17 +40,48 @@ export class AccountLifecycleStore {
   async beginDeactivation(identity: LifecycleIdentity): Promise<DeletionCycle> {
     return accountTransaction(async (client) => {
       const row = await locked(client, identity);
-      if (row.state === "deactivated") return cycle(row);
+      if (row.state === "deactivating" || row.state === "deactivated") return cycle(row);
       if (row.state !== "active") throw new ConflictException("Account lifecycle is unavailable");
       const updated = await client.query<Row>(`
         WITH accepted_at AS (SELECT clock_timestamp() AS value)
-        UPDATE accounts SET state = 'deactivated', deletion_cycle_id = gen_random_uuid(),
+        UPDATE accounts SET state = 'deactivating', deletion_cycle_id = gen_random_uuid(),
           deletion_requested_at = accepted_at.value,
           recovery_until = accepted_at.value + interval '720 hours'
         FROM accepted_at WHERE id = $1
         RETURNING id, state, deletion_cycle_id, deletion_requested_at, recovery_until
       `, [row.id]);
       return cycle(updated.rows[0]);
+    });
+  }
+
+  async finalizeDeactivation(identity: LifecycleIdentity, cycleId: string): Promise<void> {
+    if (!uuid.test(cycleId)) throw new BadRequestException("Deactivation cycle is invalid");
+    await accountTransaction(async (client) => {
+      const row = await locked(client, identity);
+      if (row.deletion_cycle_id !== cycleId || !["deactivating", "deactivated"].includes(row.state)) {
+        throw new ConflictException("Deactivation is unavailable");
+      }
+      if (row.state === "deactivating") {
+        await client.query("UPDATE accounts SET state = 'deactivated' WHERE id = $1", [row.id]);
+      }
+    });
+  }
+
+  /** Replays a SQL-accepted deactivation even if the original OTP expired.
+   * Keep the row locked through Mongo completion so a concurrent recovery
+   * cannot reactivate the account before this worker finishes. */
+  async reconcileDeactivation(identity: LifecycleIdentity, cycleId: string,
+    completeMongo: (accepted: DeletionCycle) => Promise<void>): Promise<boolean> {
+    if (!uuid.test(cycleId)) throw new BadRequestException("Deactivation cycle is invalid");
+    return accountTransaction(async (client) => {
+      const row = await locked(client, identity);
+      if (row.deletion_cycle_id !== cycleId || !["deactivating", "deactivated"].includes(row.state)) {
+        throw new ConflictException("Deactivation is unavailable");
+      }
+      if (row.state === "deactivated") return false;
+      await completeMongo(cycle(row));
+      await client.query("UPDATE accounts SET state = 'deactivated' WHERE id = $1", [row.id]);
+      return true;
     });
   }
 

@@ -5,7 +5,7 @@ import { AccountLifecycleStore, type LifecycleIdentity } from "./account-lifecyc
 
 type ProofService = Pick<DevelopmentIdentityService,
   "checkDeactivationChallenge" | "finishDeactivation" | "checkRecoveryChallenge" | "finishRecovery" |
-  "closeExpiredRecovery">;
+  "closeExpiredRecovery" | "completeAcceptedDeactivation">;
 
 /** Internal sequence only. A public route also needs durable crash recovery,
  * response-loss handling and an approved erasure policy. */
@@ -16,7 +16,13 @@ export class AccountLifecycleCoordinator {
     const proof = await this.identity.checkDeactivationChallenge(authorization, challengeId, code, sourceAddress);
     const cycle = await this.store.beginDeactivation(proof);
     await this.identity.finishDeactivation(proof, cycle);
+    await this.store.finalizeDeactivation(proof, cycle.cycleId);
     return cycle;
+  }
+
+  async reconcileDeactivation(identity: LifecycleIdentity, cycleId: string) {
+    return this.store.reconcileDeactivation(identity, cycleId,
+      (cycle) => this.identity.completeAcceptedDeactivation(identity.subject, cycle));
   }
 
   async confirmRecovery(challengeId: unknown, code: unknown, sourceAddress = "internal") {

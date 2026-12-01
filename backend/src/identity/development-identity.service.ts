@@ -332,6 +332,30 @@ export class DevelopmentIdentityService implements OnApplicationShutdown {
       throw new ServiceUnavailableException("Account database is unavailable"); }
   }
 
+  /** Internal replay of a PostgreSQL-accepted deactivation. The caller holds
+   * the matching SQL row lock; no fresh OTP is needed after that acceptance. */
+  async completeAcceptedDeactivation(subject: string, cycle: LifecycleCycle): Promise<void> {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(subject)) {
+      throw new BadRequestException("Deactivation identity is invalid");
+    }
+    const dates = validCycle(cycle), db = await this.db();
+    try {
+      const accounts = db.collection<Account>("accounts");
+      if (await accounts.findOne({ _id: subject, active: false, deletionCycleId: cycle.cycleId })) return;
+      await db.collection<Session>("sessions").updateMany({ accountId: subject, revokedAt: { $exists: false } },
+        { $set: { revokedAt: new Date() } });
+      const updated = await accounts.findOneAndUpdate({ _id: subject, active: true, verified: true },
+        { $set: { active: false, deletionCycleId: cycle.cycleId,
+          deletionRequestedAt: dates.requestedAt, recoveryUntil: dates.recoveryUntil },
+          $unset: { pending: "", recoveryCompletedCycleId: "", recoveryClosedCycleId: "" } },
+        { returnDocument: "after" });
+      if (!updated && !await accounts.findOne({ _id: subject, active: false, deletionCycleId: cycle.cycleId })) {
+        throw new ConflictException("Deactivation is unavailable");
+      }
+    } catch (error) { if (error instanceof ConflictException) throw error;
+      throw new ServiceUnavailableException("Account database is unavailable"); }
+  }
+
   async startRecoveryChallenge(input: { username: unknown; password: unknown }, sourceAddress = "internal") {
     const selectedUsername = username(input.username), selectedPassword = password(input.password);
     const db = await this.db();

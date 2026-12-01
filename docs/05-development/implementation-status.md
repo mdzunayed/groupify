@@ -24,10 +24,14 @@ See [open decisions](../00-product/open-decisions.md), the [architecture decisio
 
 ## Latest task
 
-See the newest dated entry for `task/p5-expired-recovery-job` and the
+See the newest dated entry for `task/p5-deactivation-reconciliation` and the
 [review branch index](review-branches.md). Entries below are
 historical commit snapshots; later recorded hosted results supersede their earlier
 pending CI statements. Implementations remain in review; acceptance belongs to the owner.
+
+## 2026-12-01 — Replay of interrupted deactivation
+
+Branch `task/p5-deactivation-reconciliation` follows the expired-recovery job. A new migration adds blocked `deactivating` state, preserving the original 720-hour cycle while MongoDB is unfinished. The consent and speaker-slot triggers release at that first blocked transition. The internal coordinator finalizes PostgreSQL only after MongoDB has disabled the account. A bounded development command replays a previously accepted cycle with the PostgreSQL row locked, even if its original OTP challenge has expired; recovery cannot start until deactivation finishes. A disposable fixture simulates a process loss after SQL acceptance, expires the OTP, launches the job separately and verifies both stores, denied product access and revoked sessions. The full 161-case integration suite, 74 backend checks, empty 23-migration cycle, configured production container smoke and root lint/typecheck passed. Deployment scheduling, public lifecycle controls, retention approval, erasure and Phase 5 acceptance remain open.
 
 ## 2026-12-01 — Bounded expired-recovery reconciliation job
 

@@ -25,6 +25,11 @@ reconciliation pass after `npm run build`. It needs the same database/MongoDB
 variables as the development backend. A scheduler is not configured; run it
 again if its JSON result reports `selected: 100` or any failures. It does not
 delete accounts or shared records.
+`npm run account:reconcile-deactivation` similarly finishes up to 100
+PostgreSQL-accepted `deactivating` cycles per run, including when the original
+OTP challenge has expired. Both commands require development/test identity
+mode and report only counts; schedule and monitor them before exposing any
+account lifecycle route.
 Explicit internal provisioning can atomically create an account/link or resolve
 the same existing active identity. Concurrent attempts converge without orphan
 accounts; inactive mappings are never reactivated. The [development bootstrap API](../docs/03-api/development-account-bootstrap.md) invokes provisioning explicitly; authentication alone never creates an account.

@@ -4,16 +4,21 @@
 `1796100000000_account_recovery_cycle.cjs` adds a deletion cycle UUID, a
 database request timestamp and a deadline exactly 720 hours later. Migration
 `1796103600000_account_recovering_state.cjs` adds a blocked `recovering` state,
-which requires an existing cycle. The schema accepts
+which requires an existing cycle. Migration
+`1796107200000_account_deactivating_state.cjs` adds a blocked `deactivating`
+state for a PostgreSQL-accepted deactivation awaiting MongoDB completion and
+updates the consent/speaker triggers to release on that first blocked state.
+The schema accepts
 legacy deactivated accounts without a cycle; they cannot be recovered by this
 store. A complete cycle is constrained by PostgreSQL, and rollback refuses
 populated cycles.
 
 `AccountLifecycleStore` locks the account and exact identity mapping in the
 same database transaction used by protected app operations. A first transition
-sets `deactivated`; a repeat returns the original cycle/deadline rather than
-extending it. Recovery accepts only that cycle strictly before the database
-deadline. The intermediate `recovering` row retains its cycle and remains
+sets `deactivating`; after MongoDB disables the account, finalization sets
+`deactivated`. A repeat returns the original cycle/deadline rather than
+extending it. Recovery starts only from `deactivated` and accepts that cycle
+strictly before the database deadline. The intermediate `recovering` row retains its cycle and remains
 unauthorized for product operations while MongoDB is still inactive. A failed
 MongoDB step can be retried without inventing a new deadline. Finalization
 atomically sets `active` and clears the matching cycle after Mongo activation.

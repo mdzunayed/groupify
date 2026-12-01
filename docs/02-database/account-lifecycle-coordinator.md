@@ -3,16 +3,18 @@
 **Status: internal retryable sequence, not a public account-deletion flow.**
 `AccountLifecycleCoordinator` uses the password/OTP proof and PostgreSQL cycle
 store in a defined order. On deactivation it verifies a purpose-bound challenge,
-commits the PostgreSQL inactive state and original 720-hour cycle, then revokes
-Mongo sessions and marks the Mongo account inactive. On recovery it verifies a
+commits the PostgreSQL blocked `deactivating` state and original 720-hour cycle,
+then revokes Mongo sessions, marks the Mongo account inactive and finalizes
+PostgreSQL to `deactivated`. On recovery it verifies a
 new challenge, checks the PostgreSQL deadline, places that account in the
 blocked `recovering` state, revokes every old Mongo session before Mongo
 activation, then atomically activates PostgreSQL and clears its cycle.
 
 The Mongo deactivation step revokes sessions before its final active-state
-update. If that update fails, the account remains active in Mongo and can
-start a new password/OTP challenge; PostgreSQL still blocks product operations.
-The next attempt reuses the original PostgreSQL cycle. A recovery failure
+update. If that update fails, PostgreSQL remains blocked in `deactivating`.
+The bounded `account:reconcile-deactivation` command can finish an already
+accepted cycle even if the original challenge expires; it keeps the SQL row
+locked through Mongo completion. A recovery failure
 before Mongo activation leaves Mongo inactive; a new challenge can retry while
 the original PostgreSQL deadline remains open. The disposable integration test
 injects an error between the stores in both directions, then proves retry,
@@ -41,8 +43,9 @@ limited to development/test Mongo identity mode.
 
 These cases still need resolution before public use:
 
-- A process crash after one store commits and before the other step begins.
-- The reconciliation command needs a deployment schedule, monitoring and
+- An unfinished recovery can stay blocked in `recovering` until the rider
+  retries with fresh proof or the fixed deadline passes.
+- Both reconciliation commands need a deployment schedule, monitoring and
   failure retry policy before public lifecycle use.
 - A response lost after Mongo recovery succeeds before the rider can establish
   a fresh login and complete bootstrap; the repair is deferred until that login.

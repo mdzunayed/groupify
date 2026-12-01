@@ -15,6 +15,7 @@
     "migrate:down": "node-pg-migrate down",
     "location:purge": "node dist/tracking/purge-location-samples.js",
     "account:reconcile-expired": "node dist/accounts/reconcile-expired-recoveries.js",
+    "account:reconcile-deactivation": "node dist/accounts/reconcile-deactivations.js",
     "test:contract": "npm run build && node --test checks/openapi.mjs",
     "test:identity": "npm run build && node --test checks/development-identity.mjs",
     "test:process": "npm run build && node --test checks/process-lifecycle.mjs",
