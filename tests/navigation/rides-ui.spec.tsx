@@ -110,7 +110,6 @@ function model(role: CommunityRole = 'Leader', initialState: Ride['state'] | nul
 const button = (name: string) => screen.getByRole('button', { name });
 async function load() {
   await renderRouter('./src/app', { initialUrl: '/rides' });
-  await user.press(button('Load rides'));
   await user.press(await screen.findByRole('button', { name: 'Fixture community' }));
   await screen.findByRole('button', { name: 'Refresh rides' });
 }
@@ -126,13 +125,15 @@ beforeEach(() => {
 });
 afterEach(() => { delete process.env.EXPO_PUBLIC_GROUPIFY_API_URL; });
 
-it('protects the rides route and exposes no requests before explicit loading', async () => {
+it('protects the rides route and starts loading only after sign-in', async () => {
   resetIdentity();
   await renderRouter('./src/app', { initialUrl: '/rides' });
   expect(screen).toHavePathname('/'); expect(fetcher).not.toHaveBeenCalled();
   await act(async () => setIdentity({ isSignedIn: true }));
-  await user.press(button('Rides'));
-  expect(screen).toHavePathname('/rides'); expect(fetcher).not.toHaveBeenCalled(); expect(getToken).not.toHaveBeenCalled();
+  await user.press(screen.getByRole('tab', { name: 'Rides' }));
+  expect(screen).toHavePathname('/rides');
+  await waitFor(() => expect(fetcher).toHaveBeenCalled());
+  expect(getToken).toHaveBeenCalled();
 });
 
 it('shows configuration and empty membership states with actionable navigation', async () => {
@@ -140,11 +141,11 @@ it('shows configuration and empty membership states with actionable navigation',
   await renderRouter('./src/app', { initialUrl: '/rides' });
   expect(screen.getByText(/not available in this build/)).toBeVisible();
   expect(fetcher).not.toHaveBeenCalled();
-  await user.press(button('Back to home'));
+  await user.press(screen.getByRole('tab', { name: 'Home' }));
   process.env.EXPO_PUBLIC_GROUPIFY_API_URL = 'https://api.example.invalid';
   fetcher.mockResolvedValueOnce(response(200, { accountId: id })).mockResolvedValueOnce(response(200, { communities: [], nextCursor: null }));
-  await user.press(button('Rides')); await user.press(button('Load rides'));
-  expect(await screen.findByText('No communities yet')).toBeVisible();
+  await user.press(screen.getByRole('tab', { name: 'Rides' }));
+  expect(await screen.findByText('Your first ride starts here')).toBeVisible();
 });
 
 it('loads only joined completed ride history on demand and opens its saved detail', async () => {
@@ -266,7 +267,8 @@ it('completes the manager create, route, start, join, leave and confirmed end wo
   await user.press(button('Confirm end ride'));
   expect(await screen.findByText('Completed')).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Join ride' })).toBeNull();
-  expect(screen.getByText('Destination · 23.8, 90.4')).toBeVisible();
+  expect(screen.getByText('Destination')).toBeVisible();
+  expect(screen.getByText('23.8, 90.4')).toBeVisible();
 });
 
 it('lets a Member inspect and join an active ride while management and route inputs stay unavailable', async () => {
@@ -332,12 +334,12 @@ it('requires refresh after an unconfirmed participation command and reconciles t
 it('clears private drafts on session changes and cancels an old session token lookup', async () => {
   model(); await load(); await openRide();
   await user.press(button('Add destination')); await fireEvent.changeText(screen.getByLabelText('Destination latitude'), '23.8');
-  await act(async () => setIdentity({ isSignedIn: true, userId: 'another_user', sessionId: 'another_session' }));
-  expect(await screen.findByRole('button', { name: 'Load rides' })).toBeVisible(); expect(screen.queryByLabelText('Destination latitude')).toBeNull();
   let token!: (value: string) => void;
   getToken.mockImplementationOnce(() => new Promise((resolve) => { token = resolve; }));
   const before = fetcher.mock.calls.length;
-  await user.press(button('Load rides'));
+  await act(async () => setIdentity({ isSignedIn: true, userId: 'another_user', sessionId: 'another_session' }));
+  expect(screen.queryByLabelText('Destination latitude')).toBeNull();
+  await waitFor(() => expect(token).toBeDefined());
   await act(async () => setIdentity({ isSignedIn: false }));
   await act(async () => token('private-fixture-marker'));
   await waitFor(() => expect(screen).toHavePathname('/'));
@@ -360,8 +362,7 @@ it('validates scheduled local dates and sends a canonical UTC instant', async ()
 it('takes a new rider from no communities to creating a community and ride', async () => {
   model('Member', null, true);
   await renderRouter('./src/app', { initialUrl: '/rides' });
-  await user.press(button('Load rides'));
-  expect(await screen.findByText('No communities yet')).toBeVisible();
+  expect(await screen.findByText('Your first ride starts here')).toBeVisible();
   await fireEvent.changeText(screen.getByLabelText('Community name'), '  Café rides  ');
   await user.press(button('Create community'));
   expect(await screen.findByRole('header', { name: 'Café rides' })).toBeVisible();

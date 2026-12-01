@@ -1,4 +1,4 @@
-# Development review stack — updated 2026-11-30
+# Development review stack — updated 2026-12-01
 
 The branches below remain **in review**, not phase acceptance. A fresh fetch found
 main at `2d2e910`, a merge of the earlier P4 migration-readiness branch. The
@@ -70,16 +70,17 @@ increments; review ancestry before selecting a merge order.
 | 59 | [p12-completed-sos-history](https://github.com/mdzunayed/groupify/tree/task/p12-completed-sos-history): joined-rider, location-free completed SOS history and app view | 154 disposable integration cases, 20 migrations, both production image modes, 85 Router checks and Android export; retention policy and audience decision remain open |
 | 60 | [p5-mongodb-identity-alignment](https://github.com/mdzunayed/groupify/tree/task/p5-mongodb-identity-alignment): current Mongo identity namespace in backend fixtures and corrected active decision documents | 74 backend checks, 154 disposable integration cases, 20 migrations, both production image modes, root lint/typecheck, 9 Node app checks and 85 Router checks |
 | 61 | [p12-sos-ack-summary](https://github.com/mdzunayed/groupify/tree/task/p12-sos-ack-summary): triggerer-only aggregate foreground SOS app acknowledgement count | 74 backend checks, 155 disposable integration cases, 20 migrations, both production image modes, 86 Router checks and Android export |
+| 62 | [p5-full-stack-auth-smoke](https://github.com/mdzunayed/groupify/tree/task/p5-full-stack-auth-smoke): fresh Mongo sign-up correction and live-data app screen review | Fresh Mongo integration, browser sign-up/OTP/login/community/ride/profile flow, root checks and Android export; native device proof pending |
 
 The latest local suite has 9 Node app checks, 86 rendered Router checks, 74
 backend checks and 155 actual MongoDB/PostGIS/Redis integration cases. The
 production image passed both owned-store and unconfigured smoke checks, and
 Android export passed on the history branch. Native device evidence and delivered OTP are
-still open. Full per-task evidence and limits are in [implementation status](implementation-status.md)
+still open. A later browser check verified live development account, community and profile flows. Full per-task evidence and limits are in [implementation status](implementation-status.md)
 and the preserving local workbook. The editable Drive folder and GitHub Actions
 API remain blocked by this environment's proxy.
 
-Current blockers include live identity/HTTPS, physical Android/audio proof,
+Current blockers include production identity, physical Android/audio proof,
 mapping and media provider terms, background tracking design, profile media and
 lifecycle, and production operations. No production deployment or purchases were
 performed.

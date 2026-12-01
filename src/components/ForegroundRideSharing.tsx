@@ -226,7 +226,7 @@ export function ForegroundRideSharing({ api, identityKey, communityId, rideId }:
         : phase === "queued" ? `${queuedCount} encrypted point${queuedCount === 1 ? "" : "s"} pending. Collection is paused while upload retries.`
           : phase === "uploaded" && lastReceipt ? `The server acknowledged the last point at ${new Date(lastReceipt).toLocaleTimeString()}. This does not confirm another rider has seen it.`
             : phase === "stopping" ? "Stopping collection, clearing local points and revoking ride consent."
-              : "Location is off. Sharing works only while this ride screen stays open in an Android development build.");
+              : "Location is off. Sharing works only while this ride screen stays open.");
   return <View>
     <StateNotice title="Foreground location sharing" message={description} kind={phase === "error" || phase === "denied" ? "error" : "info"} />
     {phase === "queued" ? <>

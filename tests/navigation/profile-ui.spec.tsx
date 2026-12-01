@@ -16,7 +16,6 @@ function saved(value = original, status = 200) { return response(status, value, 
 function missing() { return response(404, { statusCode: 404, code: 'NOT_FOUND', requestId }, { 'x-request-id': requestId }); }
 function bootstrap() { return response(200, { accountId: id }); }
 const user = userEvent.setup();
-const openButton = () => screen.getByRole('button', { name: 'Open rider details' });
 const saveButton = () => screen.getByRole('button', { name: 'Save details' });
 
 beforeEach(() => {
@@ -29,7 +28,6 @@ afterEach(() => { delete process.env.EXPO_PUBLIC_GROUPIFY_API_URL; });
 async function open(result = saved()) {
   fetcher.mockResolvedValueOnce(bootstrap()).mockResolvedValueOnce(result);
   await renderRouter('./src/app', { initialUrl: '/profile' });
-  await user.press(openButton());
   await screen.findByLabelText('Display name');
 }
 
@@ -44,7 +42,7 @@ it('protects a profile deep link and discards the private route on session loss'
   expect(screen).toHavePathname('/profile');
   await act(async () => { setIdentity({ isSignedIn: false }); });
   await waitFor(() => { expect(screen).toHavePathname('/'); });
-  expect(screen.queryByRole('button', { name: 'Open rider details' })).toBeNull();
+  expect(screen.queryByLabelText('Display name')).toBeNull();
 });
 
 it.each([undefined, 'http://api.example.invalid'])('shows unavailable configuration without token or network access (%s)', async (url) => {
@@ -52,23 +50,18 @@ it.each([undefined, 'http://api.example.invalid'])('shows unavailable configurat
   else process.env.EXPO_PUBLIC_GROUPIFY_API_URL = url;
   await renderRouter('./src/app', { initialUrl: '/profile' });
   expect(screen.getByText(/not available in this build/)).toBeVisible();
-  expect(screen.queryByRole('button', { name: 'Open rider details' })).toBeNull();
+  expect(screen.queryByLabelText('Display name')).toBeNull();
   expect(getToken).not.toHaveBeenCalled();
   expect(fetcher).not.toHaveBeenCalled();
-  await user.press(screen.getByRole('button', { name: 'Back to home' }));
+  await user.press(screen.getByRole('tab', { name: 'Home' }));
   expect(screen).toHavePathname('/home');
 });
 
-it('requires an explicit open action, loads existing details and saves using the full current edit tag', async () => {
+it('loads existing details on entry and saves using the full current edit tag', async () => {
   fetcher.mockResolvedValueOnce(bootstrap()).mockResolvedValueOnce(saved());
-  await renderRouter('./src/app', { initialUrl: '/home' });
-  await user.press(screen.getByRole('button', { name: 'Rider details' }));
-  expect(getToken).not.toHaveBeenCalled();
-  expect(fetcher).not.toHaveBeenCalled();
-  await user.press(openButton());
+  await renderRouter('./src/app', { initialUrl: '/profile' });
   expect(await screen.findByLabelText('Display name')).toHaveDisplayValue('Fixture Rider');
   expect(screen.getByRole('radio', { name: 'Bicycle' })).toBeChecked();
-  expect(screen.getByText(/Profile pictures are not available yet/)).toBeVisible();
   await fireEvent.changeText(screen.getByLabelText('Display name'), 'Updated Fixture');
   fetcher.mockResolvedValueOnce(saved({ ...original, displayName: 'Updated Fixture', version: '2' }));
   await user.press(saveButton());
@@ -84,11 +77,11 @@ it('requires an explicit open action, loads existing details and saves using the
 
 it('creates text details only after confirmed absence and validates required fields before posting', async () => {
   await open(missing());
-  expect(screen.getByLabelText('Display name')).toHaveDisplayValue('');
+  expect(screen.getByLabelText('Display name')).toHaveDisplayValue('Test Rider');
   expect(screen.getByRole('radio', { name: 'Motorcycle' })).not.toBeChecked();
   expect(screen.getByRole('radio', { name: 'Bicycle' })).not.toBeChecked();
   await user.press(saveButton());
-  expect(screen.getByRole('alert')).toHaveTextContent(/Enter a display name/);
+  expect(screen.getByRole('alert')).toHaveTextContent(/Choose your riding type/);
   expect(fetcher).toHaveBeenCalledTimes(2);
   await fireEvent.changeText(screen.getByLabelText('Display name'), 'Fixture Rider');
   await user.press(screen.getByRole('radio', { name: 'Bicycle' }));
@@ -102,10 +95,7 @@ it('disables duplicate opens and saves, locks editing while pending and waits fo
   let finish!: (value: Awaited<ReturnType<typeof expoFetch>>) => void;
   fetcher.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; })).mockResolvedValueOnce(saved());
   await renderRouter('./src/app', { initialUrl: '/profile' });
-  await user.press(openButton());
-  const opening = screen.getByRole('button', { name: 'Opening details…' });
-  expect(opening).toBeDisabled();
-  await fireEvent.press(opening);
+  expect(screen.getByText('Loading your details…')).toBeVisible();
   expect(fetcher).toHaveBeenCalledTimes(1);
   await act(async () => { finish(bootstrap()); });
   await screen.findByLabelText('Display name');
@@ -154,7 +144,7 @@ it('retains correctable invalid text and clears private fields on access denial'
   fetcher.mockResolvedValueOnce(response(403, {}));
   await user.press(saveButton());
   expect(screen.queryByLabelText('Display name')).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Open rider details' })).toBeNull();
+  expect(screen.queryByLabelText('Display name')).toBeNull();
   expect(screen.getByRole('alert')).toHaveTextContent(/account cannot access/);
 });
 
@@ -167,10 +157,8 @@ it.each(['account', 'session'])('clears the draft on %s change and ignores a lat
   const signal = fetcher.mock.calls[2][1]?.signal;
   await act(async () => { setIdentity(change === 'account' ? { userId: 'fixture_user_b', sessionId: 'fixture_session_b' } : { sessionId: 'fixture_session_new' }); });
   expect(signal?.aborted).toBe(true);
-  expect(openButton()).toBeVisible();
   expect(screen.queryByLabelText('Display name')).toBeNull();
   await act(async () => { finish(saved({ ...original, displayName: 'Private Fixture Draft', version: '2' })); });
-  expect(openButton()).toBeVisible();
   expect(screen.queryByText('Details saved')).toBeNull();
   expect(screen.queryByDisplayValue('Private Fixture Draft')).toBeNull();
 });
@@ -178,13 +166,13 @@ it.each(['account', 'session'])('clears the draft on %s change and ignores a lat
 it('aborts on navigation away and does not open the editor with incomplete identity', async () => {
   resetIdentity({ isSignedIn: true, userId: null });
   await renderRouter('./src/app', { initialUrl: '/profile' });
-  expect(screen.queryByRole('button', { name: 'Open rider details' })).toBeNull();
+  expect(screen.queryByLabelText('Display name')).toBeNull();
   expect(getToken).not.toHaveBeenCalled();
-  await act(async () => { setIdentity({ userId: 'fixture_user_a' }); });
   fetcher.mockImplementationOnce(() => new Promise(() => {}));
-  await user.press(openButton());
+  await act(async () => { setIdentity({ userId: 'fixture_user_a' }); });
+  await waitFor(() => expect(fetcher).toHaveBeenCalled());
   const signal = fetcher.mock.calls[0][1]?.signal;
-  await user.press(screen.getByRole('button', { name: 'Back to home' }));
+  await user.press(screen.getByRole('tab', { name: 'Home' }));
   expect(screen).toHavePathname('/home');
   await waitFor(() => { expect(signal?.aborted).toBe(true); });
 });

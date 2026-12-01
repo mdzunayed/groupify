@@ -9,7 +9,7 @@ const NativeRideMap = lazy(() => import("./NativeRideMap.android").then((module)
 export function RideMap(props: { plan: RoutePlan; onPick?: (point: RidePoint) => void }) {
   // The renderer is a custom native module and cannot run inside Expo Go.
   if (Constants.appOwnership === "expo") {
-    return <StateNotice title="Map preview" message="Open this ride in an Android development build to see the waypoint map. Coordinates remain available below." />;
+    return <StateNotice title="Map unavailable in this version" message="Saved coordinates remain available below." />;
   }
   return <Suspense fallback={<StateNotice title="Map preview" message="Opening the waypoint map…" />}>
     <NativeRideMap {...props} />

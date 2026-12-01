@@ -54,7 +54,7 @@ it('loads only after opening and sends a keyed message with server-only receipt 
   await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
   expect(sendMessage.mock.calls[0].slice(0, 4)).toEqual([communityId, rideId, '00000000-0000-4000-8000-000000000009', message.body]);
   expect(await screen.findByText(message.body)).toBeVisible();
-  expect(screen.getByText(/does not prove another rider received or read/i)).toBeVisible();
+  expect(screen.getByText(/may not have reached everyone yet/i)).toBeVisible();
 });
 
 it('retries an unconfirmed send using the same key and text', async () => {
@@ -169,7 +169,7 @@ it('blocks Android sends when encrypted storage cannot open', async () => {
   try {
     await render(<ActiveRideChat api={api} identityKey="rider-fixture" communityId={communityId} rideId={rideId} role="Member" />);
     await user.press(screen.getByRole('button', { name: 'Open ride chat' }));
-    expect(await screen.findByText(/This Android build cannot safely save pending chat drafts/)).toBeVisible();
+    expect(await screen.findByText(/cannot safely keep pending messages/)).toBeVisible();
     expect(screen.getByRole('button', { name: 'Send ride message' })).toBeDisabled();
     expect(sendMessage).not.toHaveBeenCalled();
   } finally {

@@ -1,8 +1,8 @@
-# Welcome to your Expo app 👋
+# Groupify
 
-Groupify uses a MongoDB-backed local account login with a fixed test OTP in development. See [authentication setup](docs/authentication.md).
+Groupify is a mobile-first app for motorcycle and bicycle communities to plan rides, share routes, and coordinate during an active ride. This repository contains the Expo app and a NestJS backend. The project is under active development; [implementation status](docs/05-development/implementation-status.md) records the current scope and evidence.
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Development sign-up and login use MongoDB accounts with a fixed test OTP `222222`. PostgreSQL/PostGIS owns community, ride, route, and location data. [Authentication setup](docs/authentication.md) explains the local services and HTTPS API configuration.
 
 ## Get started
 
@@ -14,23 +14,20 @@ This is an [Expo](https://expo.dev) project created with [`create-expo-app`](htt
    npm ci
    ```
 
-2. Start the app
+2. Configure and start the local backend
+
+   Follow [authentication setup](docs/authentication.md) for MongoDB, PostgreSQL/PostGIS, Redis, migrations, and the HTTPS API origin.
+
+3. Start the app
 
    ```bash
-   npx expo start
+   EXPO_NO_TELEMETRY=1 npm run start
    ```
 
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+Expo Router screens live in `src/app`. The authenticated Home screen shows current communities; Rides and Profile load their data when opened. Native location, map, and encrypted queue features require an Android development build and device verification.
 
 The app uses a MongoDB-backed development account login with username, password, and test OTP `222222`. Configure `EXPO_PUBLIC_GROUPIFY_API_URL` as a trusted HTTPS backend origin and the server-side MongoDB settings. See [authentication setup](docs/authentication.md). The fixed OTP is enabled only in development/test.
-The optional development rider-details screen also needs a trusted HTTPS `EXPO_PUBLIC_GROUPIFY_API_URL` and a separately configured development backend. Opening that screen makes no request until the rider chooses **Open rider details**. See [the profile client guide](docs/05-development/profile-client.md) for setup, partial text-profile behavior and validation limits.
+The rider-details screen also needs a trusted HTTPS `EXPO_PUBLIC_GROUPIFY_API_URL` and a configured development backend. It loads the saved text profile when opened and starts a new profile with the account name. See [the profile client guide](docs/05-development/profile-client.md) for scope and validation limits.
 
 The signed-in Rides screen supports the development community and ride workflows described in [the ride contract](docs/03-api/development-rides.md). The [Phase 8 map preview](docs/05-development/map-route-foundation.md) displays saved waypoints on an Android development build. It uses a bundled coordinate background by default. A licensed public HTTPS map style can be configured through `EXPO_PUBLIC_GROUPIFY_MAP_STYLE_URL` after provider review; no provider key or tile source is bundled.
 
@@ -51,7 +48,6 @@ The GitHub Actions workflow verifies locked installs, app/backend checks, actual
 ### Other setup steps
 
 - To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- The existing phone-auth tests use Node's test runner; `npm run test:auth` runs only that suite.
 - Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
 
 ## Learn more

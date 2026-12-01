@@ -5,7 +5,7 @@ import { randomUUID } from "expo-crypto";
 import { useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef, useState } from "react";
-import { AppState, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, AppState, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Button } from "../components/Button";
@@ -68,7 +68,6 @@ export default function Rides() {
 }
 
 function RideWorkspace({ identityKey, getToken }: { identityKey: string; getToken: () => Promise<string | null> }) {
-  const router = useRouter();
   const insets = useSafeAreaInsets();
   const [opened, setOpened] = useState(false);
   const [communities, setCommunities] = useState<Community[]>([]);
@@ -101,11 +100,12 @@ function RideWorkspace({ identityKey, getToken }: { identityKey: string; getToke
   const [busy, setBusy] = useState<Operation | null>(null);
   const [blocked, setBlocked] = useState(false);
   const pending = useRef(false);
+  const initialLoadAttempted = useRef(false);
   const active = useRef(true);
   const controller = useRef<AbortController | null>(null);
   useEffect(() => {
     active.current = true;
-    return () => { active.current = false; controller.current?.abort(); };
+    return () => { active.current = false; controller.current?.abort(); pending.current = false; initialLoadAttempted.current = false; };
   }, []);
   const eventCommunityId = community?.id;
   useEffect(() => {
@@ -208,6 +208,13 @@ function RideWorkspace({ identityKey, getToken }: { identityKey: string; getToke
       setCommunities(page.communities); setCommunityCursor(page.nextCursor); setOpened(true);
     });
   }
+  useEffect(() => {
+    if (!api || initialLoadAttempted.current) return;
+    initialLoadAttempted.current = true;
+    open();
+    // The first load is scoped to this mounted rider session; later renders use explicit refresh.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api]);
   function openCommunity(value: Community, more = false) {
     void run("list", async (client, signal) => ({ baseline: more ? null : await client.events(value.id, undefined, signal),
       page: await client.list(value.id, more ? rideCursor ?? undefined : undefined, signal) }), ({ baseline, page }) => {
@@ -342,9 +349,11 @@ function RideWorkspace({ identityKey, getToken }: { identityKey: string; getToke
       <Text style={styles.intro}>{selected ? "Your route and ride activity in one place." : community ? "Choose a ride, or plan the next one together." : "Find your community and the rides you share."}</Text>
     </Entrance>
     {!api ? <StateNotice title="Rides unavailable" message="Rides are not available in this build. Please use a configured development build." /> : <>
-      {!opened && !blocked ? <Button label="Load rides" loading={busy === "open"} disabled={unavailable} onPress={open} /> : null}
+      {!opened && !blocked ? busy === "open" ? <View style={styles.loadingRow}>
+        <ActivityIndicator color={colors.brand} /><Text style={styles.muted}>Finding your communities…</Text>
+      </View> : <Button label="Try loading rides again" disabled={unavailable} onPress={open} /> : null}
       {opened && !community ? <>
-        {communities.length === 0 ? <StateNotice title="No communities yet" message="Rides appear here when you belong to a community." /> : null}
+        {communities.length === 0 ? <StateNotice title="Your first ride starts here" message="Create a community to plan rides with your group." /> : null}
         {communities.map((item, index) => <Entrance key={item.id} delay={Math.min(index, 5) * 60}><Pressable accessibilityRole="button" accessibilityLabel={item.name}
           disabled={unavailable || !!communityCreation} onPress={() => openCommunity(item)}
           style={({ pressed }) => [styles.selectionCard, pressed && styles.pressed]}>
@@ -437,11 +446,11 @@ function RideWorkspace({ identityKey, getToken }: { identityKey: string; getToke
           {draft.breakpoints.map((point, index) => pointFields(point, index))}
           <Button label="Add breakpoint" variant="text" disabled={unavailable} onPress={() => setDraft((current) => ({ ...current, breakpoints: [...current.breakpoints, blankPoint()] }))} />
           <Button label="Save route" loading={busy === "route"} disabled={unavailable || routeReload || !dirtyRoute} onPress={saveRoute} />
-        </> : <>
+        </> : Platform.OS === "android" ? <>
           {plan.destination ? <Text style={styles.body}>Destination · {plan.destination.latitude}, {plan.destination.longitude}</Text> : null}
           {plan.breakpoints.map((point, index) => <Text key={index} style={styles.body}>Breakpoint {index + 1} · {point.latitude}, {point.longitude}</Text>)}
           {!plan.destination && plan.breakpoints.length === 0 ? <Text style={styles.body}>No route has been set.</Text> : null}
-        </>}
+        </> : null}
         <Button label={dirtyRoute || routeReload ? "Reload saved route" : "Refresh ride"} variant="text" disabled={unavailable} onPress={() => openRide(selected.id)} />
         {canManage && selected.state === "draft" ? <Button label="Start ride" disabled={unavailable || dirtyRoute || routeReload || commandReload} loading={busy === "command"} onPress={() => command("start")} /> : null}
         {selected.state === "active" ? <>
@@ -453,7 +462,7 @@ function RideWorkspace({ identityKey, getToken }: { identityKey: string; getToke
           {selected.joined && Platform.OS === "android" && Constants.appOwnership !== "expo" ?
             (busy !== "command" ? <ForegroundRideSharing key={`${community?.id}:${selected.id}`} api={api} identityKey={identityKey} communityId={community!.id} rideId={selected.id} /> : null) :
             <StateNotice title="Location sharing" message={selected.joined
-              ? "Foreground location sharing needs an Android development build. You can still check recent rider points below; background tracking is being developed."
+              ? "Sharing is unavailable on this device. You can still check recent rider positions below."
               : "Join this ride to become eligible for a separate location-sharing choice. Joining alone does not collect or share your position."} />}
           {selected.joined && busy !== "command" ? <ActiveRideLocations key={`locations:${community?.id}:${selected.id}`}
             api={api} communityId={community!.id} rideId={selected.id} /> : null}
@@ -481,7 +490,6 @@ function RideWorkspace({ identityKey, getToken }: { identityKey: string; getToke
       {community && eventWarning ? <StateNotice title="Ride updates unavailable" message="Refresh rides to check for recent changes." /> : null}
     </>}
     {notice ? <StateNotice kind={notice.error ? "error" : "info"} title={notice.title} message={notice.message} /> : null}
-    {!community ? <Button label="Back to home" variant="text" style={styles.backButton} disabled={!!busy} onPress={() => router.replace("/home")} /> : null}
   </ScrollView>{!selected ? <BottomTabs active="rides" bottomInset={insets.bottom} /> : null}</View>;
 }
 
@@ -496,6 +504,7 @@ const styles = StyleSheet.create({
   subheading: { ...typography.heading3, color: colors.text },
   body: { ...typography.body, color: colors.text },
   muted: { ...typography.bodySmall, color: colors.textMuted },
+  loadingRow: { flexDirection: "row", alignItems: "center", gap: spacing.md, padding: spacing.lg },
   group: { gap: spacing.md, paddingVertical: spacing.md },
   panel: { gap: spacing.md, padding: spacing.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radius.xxl },
   selectionCard: { flexDirection: "row", alignItems: "center", gap: spacing.md, minHeight: 86, padding: spacing.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radius.xl },
@@ -518,5 +527,4 @@ const styles = StyleSheet.create({
   choiceSelected: { backgroundColor: colors.accentSoft },
   chosen: { color: colors.brand, fontFamily: "Inter_700Bold" },
   pressed: { opacity: 0.75 },
-  backButton: { alignSelf: "flex-start" },
 });

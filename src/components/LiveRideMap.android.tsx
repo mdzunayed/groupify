@@ -7,7 +7,7 @@ import { StateNotice } from "./StateNotice";
 const NativeLiveRideMap = lazy(() => import("./NativeLiveRideMap.android").then((module) => ({ default: module.LiveRideMap })));
 
 export function LiveRideMap(props: { locations: readonly RideLiveLocation[] }) {
-  if (Constants.appOwnership === "expo") return <StateNotice title="Location map" message="Use an Android development build to see map markers." />;
+  if (Constants.appOwnership === "expo") return <StateNotice title="Location map unavailable" message="Recent rider points remain available below." />;
   return <Suspense fallback={<StateNotice title="Location map" message="Opening rider markers…" />}>
     <NativeLiveRideMap {...props} />
   </Suspense>;

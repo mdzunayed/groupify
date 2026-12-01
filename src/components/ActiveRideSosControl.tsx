@@ -96,8 +96,8 @@ export function ActiveRideSosControl({ api, identityKey, communityId, rideId }: 
     finally { preparing.current = false; if (mounted.current) setPreparingView(false); }
   }
 
-  if (!supported) return <StateNotice title="SOS needs an Android development build"
-    message="This build cannot keep an encrypted pending SOS. Contact local emergency services directly if you need immediate help." />;
+  if (!supported) return <StateNotice title="SOS unavailable on this device"
+    message="This version cannot safely queue an SOS alert. Contact local emergency services directly if you need immediate help." />;
   if (storageError) return <StateNotice kind="error" title="SOS storage unavailable"
     message="This app cannot safely queue an SOS in this build. Contact local emergency services directly if you need help." />;
   if (!ready) return <StateNotice kind="loading" title="Preparing SOS"

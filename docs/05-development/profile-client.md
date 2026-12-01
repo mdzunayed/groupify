@@ -21,12 +21,11 @@ unconfigured or production identity verification. The client uses its current Mo
 The backend allows explicitly configured development browser origins; this Android-first task
 does not silently add an origin policy or claim a working live web flow.
 
-Home opens the protected `/profile` route. Only **Open rider details** requests
-explicit account bootstrap, followed by a profile GET. Login, mounting and
-navigation do not bootstrap automatically. Only a correlated JSON 404 opens an
-empty form. Existing details load from the API; there is no example/default rider
-or riding-type selection in product state. Missing/invalid API configuration
-shows a readable unavailable state without obtaining a token.
+Home opens the protected `/profile` route. Opening Profile requests account
+bootstrap, followed by a profile GET. Only a correlated JSON 404 opens a new
+form; its display name starts with the MongoDB account name, while riding type
+stays unselected. Existing details load from the API. Missing/invalid API
+configuration shows a readable unavailable state without obtaining a token.
 
 ## Editing and failure behavior
 
@@ -59,9 +58,11 @@ persisted.
 
 ## Evidence and remaining validation
 
-`npm run check` includes the pure client and actual Router/UI tests with mocked
-identity/HTTP. Android export checks JavaScript/assets only. These checks do not
-establish live OTP/session, native TLS/fetch/cookies/cancellation, TalkBack,
+`npm run check` includes the pure client and Router/UI tests with mocked
+identity/HTTP. A local HTTPS browser flow also verified registration, OTP,
+login, community creation and ride creation on disposable MongoDB/PostGIS/Redis.
+Android export checks JavaScript/assets only. These checks do not establish
+native TLS/fetch/cookies/cancellation, TalkBack,
 keyboard, Android font scaling or physical-device behavior. A correctly configured
 development identity/HTTPS API and an Android device are still needed for those
 checks; never mark them passed based on fixture responses or an open port.

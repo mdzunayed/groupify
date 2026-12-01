@@ -3,7 +3,7 @@ import { fetch as expoFetch } from "expo/fetch";
 import { useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Button } from "../components/Button";
@@ -16,7 +16,7 @@ import { createProfileApi, ProfileApiError, type ProfileRecord, type RiderType }
 import { colors, radius, spacing, typography } from "../theme/tokens";
 
 export default function Profile() {
-  const { isLoaded, isSignedIn, userId, sessionId, getToken } = useAccountAuth();
+  const { isLoaded, isSignedIn, userId, sessionId, displayName, getToken } = useAccountAuth();
   const router = useRouter();
   if (!isLoaded || !isSignedIn || !userId || !sessionId) {
     return <StateScreen title="Rider details unavailable" message="Return home and check your sign-in status.">
@@ -24,11 +24,10 @@ export default function Profile() {
     </StateScreen>;
   }
   // A different account or session must never inherit another rider's draft or requests.
-  return <ProfileEditor key={`${userId}:${sessionId}`} getToken={getToken} />;
+  return <ProfileEditor key={`${userId}:${sessionId}`} accountName={displayName ?? ""} getToken={getToken} />;
 }
 
-function ProfileEditor({ getToken }: { getToken: () => Promise<string | null> }) {
-  const router = useRouter();
+function ProfileEditor({ accountName, getToken }: { accountName: string; getToken: () => Promise<string | null> }) {
   const insets = useSafeAreaInsets();
   const [opened, setOpened] = useState(false);
   const [record, setRecord] = useState<ProfileRecord | null>(null);
@@ -40,21 +39,22 @@ function ProfileEditor({ getToken }: { getToken: () => Promise<string | null> })
   const [blocked, setBlocked] = useState(false);
   const [notice, setNotice] = useState<{ title: string; message: string; error?: boolean } | null>(null);
   const pending = useRef(false);
+  const initialLoadAttempted = useRef(false);
   const active = useRef(true);
   const controller = useRef<AbortController | null>(null);
   useEffect(() => {
     active.current = true;
-    return () => { active.current = false; controller.current?.abort(); };
+    return () => { active.current = false; controller.current?.abort(); pending.current = false; initialLoadAttempted.current = false; };
   }, []);
 
   let api: ReturnType<typeof createProfileApi> | null = null;
   try {
     api = createProfileApi({ baseUrl: process.env.EXPO_PUBLIC_GROUPIFY_API_URL, getToken, fetcher: expoFetch });
-  } catch { /* No token or request is made until the explicit open action. */ }
+  } catch { /* The configuration notice below explains the unavailable service. */ }
 
   function apply(saved: ProfileRecord | null) {
     setRecord(saved);
-    setDisplayName(saved?.profile.displayName ?? "");
+    setDisplayName(saved?.profile.displayName ?? accountName);
     setRiderType(saved?.profile.riderType ?? null);
     setVehicleDescription(saved?.profile.vehicleDescription ?? "");
     setOpened(true);
@@ -66,7 +66,7 @@ function ProfileEditor({ getToken }: { getToken: () => Promise<string | null> })
   async function request(operation: "open" | "save") {
     if (!api || pending.current || blocked || (operation === "save" && reloadRequired)) return;
     if (operation === "save" && (!displayName.trim() || !riderType)) {
-      setNotice({ title: "Check your details", message: "Enter a display name and choose your riding type.", error: true });
+      setNotice({ title: "Check your details", message: !displayName.trim() ? "Enter a display name." : "Choose your riding type.", error: true });
       return;
     }
     pending.current = true;
@@ -108,6 +108,14 @@ function ProfileEditor({ getToken }: { getToken: () => Promise<string | null> })
     }
   }
 
+  useEffect(() => {
+    if (!api || initialLoadAttempted.current) return;
+    initialLoadAttempted.current = true;
+    void request("open");
+    // The first load is scoped to this mounted rider session; later renders use explicit reload.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api]);
+
   return (
     <View style={styles.screen}><ScrollView style={styles.scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={[
       styles.content, { paddingTop: insets.top + spacing.lg, paddingBottom: insets.bottom + spacing.xl },
@@ -120,7 +128,9 @@ function ProfileEditor({ getToken }: { getToken: () => Promise<string | null> })
       {!api ? <StateNotice title="Rider details unavailable" message="Rider details are not available in this build. Please try a configured development build." /> : <>
         <Text style={styles.body}>Edit your name, riding type and optional vehicle details.</Text>
         {notice ? <StateNotice {...notice} kind={notice.error ? "error" : "info"} /> : null}
-        {!opened && !blocked ? <Button label="Open rider details" loadingLabel="Opening details…" loading={busy === "open"} onPress={() => { void request("open"); }} /> : null}
+        {!opened && !blocked ? busy === "open" ? <View style={styles.loadingRow}>
+          <ActivityIndicator color={colors.brand} /><Text style={styles.body}>Loading your details…</Text>
+        </View> : <Button label="Try loading details again" onPress={() => { void request("open"); }} /> : null}
         {opened ? <>
           <TextField label="Display name" value={displayName} onChangeText={(value) => { setDisplayName(value); edited(); }} editable={!busy} autoCapitalize="words" accessibilityHint="Required. Up to 80 characters." />
           <View style={styles.choices}>
@@ -133,12 +143,10 @@ function ProfileEditor({ getToken }: { getToken: () => Promise<string | null> })
             </Pressable>)}
           </View>
           <TextField label="Vehicle details (optional)" value={vehicleDescription} onChangeText={(value) => { setVehicleDescription(value); edited(); }} editable={!busy} multiline accessibilityHint="Up to 160 characters. Leave blank to clear saved vehicle details." />
-          <Text style={styles.body}>Profile pictures are not available yet. You can save these text details.</Text>
           <Button label="Save details" loadingLabel="Saving details…" loading={busy === "save"} disabled={!!busy || reloadRequired} onPress={() => { void request("save"); }} />
           {reloadRequired ? <Button label="Reload saved details" loadingLabel="Reloading details…" loading={busy === "open"} onPress={() => { void request("open"); }} /> : null}
         </> : null}
       </>}
-      <Button label="Back to home" variant="text" style={styles.backButton} onPress={() => router.replace("/home")} />
     </ScrollView><BottomTabs active="profile" bottomInset={insets.bottom} /></View>
   );
 }
@@ -151,8 +159,8 @@ const styles = StyleSheet.create({
   title: { ...typography.display, color: colors.text },
   body: { ...typography.body, color: colors.text },
   label: { ...typography.bodySmall, color: colors.text },
+  loadingRow: { flexDirection: "row", alignItems: "center", gap: spacing.md, padding: spacing.lg },
   choices: { gap: spacing.sm, backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: radius.xl, padding: spacing.lg },
   choice: { minHeight: 48, padding: spacing.md, borderWidth: 1, borderColor: colors.textMuted, borderRadius: radius.lg, backgroundColor: colors.surface },
   selected: { borderColor: colors.brand, borderWidth: 2 },
-  backButton: { alignSelf: "flex-start" },
 });

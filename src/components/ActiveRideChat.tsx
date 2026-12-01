@@ -260,8 +260,8 @@ export function ActiveRideChat({ api, identityKey, communityId, rideId, role }: 
   }} />;
   return <View style={styles.group}>
     <Text accessibilityRole="header" style={styles.heading}>Ride chat</Text>
-    <Text style={styles.note}>Showing up to 50 recent server messages. This view refreshes while the ride screen is open. Server acceptance does not prove another rider received or read a message.</Text>
-    {storageError ? <StateNotice title="Encrypted chat storage unavailable" message="This Android build cannot safely save pending chat drafts. Check the development build before sending." kind="error" /> : null}
+    <Text style={styles.note}>Messages refresh while this ride is open. A sent message may not have reached everyone yet.</Text>
+    {storageError ? <StateNotice title="Secure chat storage unavailable" message="This device cannot safely keep pending messages, so sending is paused." kind="error" /> : null}
     {phase === "loading" ? <StateNotice title="Loading ride chat" message="Checking current ride participation and recent messages." kind="loading" /> : null}
     {phase === "error" ? <StateNotice title="Ride chat unavailable" message="Current access or messages could not be confirmed. Refresh before relying on this conversation." kind="error" /> : null}
     {phase === "ready" && messages.length === 0 ? <StateNotice title="No messages yet" message="Current ride participants can start the conversation." /> : null}
