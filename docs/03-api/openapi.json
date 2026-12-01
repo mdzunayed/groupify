@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Groupify development HTTP API",
-    "version": "0.18.0",
+    "version": "0.19.0",
     "description": "Development API: MongoDB account authentication and PostgreSQL/PostGIS ride and location workflows. Fixed test OTP 222222 and local account authentication are enabled only with explicit development/test configuration."
   },
   "security": [],
@@ -2532,6 +2532,251 @@
         "responses": {
           "204": {
             "description": "Success"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/auth/deactivation/challenge": {
+      "post": {
+        "operationId": "startAccountDeactivationChallenge",
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Start development account deactivation",
+        "description": "Explicit development/test opt-in only. Uses password and fixed test OTP 222222. Deactivation blocks access and retains account/shared data; this is not permanent deletion.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "password"
+                ],
+                "properties": {
+                  "password": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Challenge created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthChallenge"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/auth/deactivation/confirm": {
+      "post": {
+        "operationId": "confirmAccountDeactivation",
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Confirm development account deactivation",
+        "description": "Explicit development/test opt-in only. Uses password and fixed test OTP 222222. Deactivation blocks access and retains account/shared data; this is not permanent deletion.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "challengeId",
+                  "code"
+                ],
+                "properties": {
+                  "challengeId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "code": {
+                    "type": "string",
+                    "pattern": "^[0-9]{6}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Account access disabled; data retained",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "deactivated",
+                    "recoveryUntil"
+                  ],
+                  "properties": {
+                    "deactivated": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "recoveryUntil": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/auth/recovery/challenge": {
+      "post": {
+        "operationId": "startAccountRecoveryChallenge",
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Start development account recovery",
+        "description": "Explicit development/test opt-in only. Requires the account password and fixed test OTP 222222 within the original 30-day recovery window. No account data is erased.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "username",
+                  "password"
+                ],
+                "properties": {
+                  "username": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Challenge created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthChallenge"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/auth/recovery/confirm": {
+      "post": {
+        "operationId": "confirmAccountRecovery",
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Confirm development account recovery",
+        "description": "Explicit development/test opt-in only. Completes a purpose-bound password and fixed test OTP 222222 challenge within the original 30-day window. Does not issue a session; sign in again.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "challengeId",
+                  "code"
+                ],
+                "properties": {
+                  "challengeId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "code": {
+                    "type": "string",
+                    "pattern": "^[0-9]{6}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Account restored; sign in again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "recovered"
+                  ],
+                  "properties": {
+                    "recovered": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/HttpError"
           },
           "default": {
             "$ref": "#/components/responses/HttpError"

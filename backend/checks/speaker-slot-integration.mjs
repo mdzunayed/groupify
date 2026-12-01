@@ -99,8 +99,13 @@ test('leave, ride end, membership removal and deactivation release the slot in t
   assert.equal((await slot(ride)).speaker_account_id, null);
   await admin.query("INSERT INTO community_memberships (community_id, account_id, role) VALUES ($1, $2, 'Member')", [community, accounts[1]]);
   await service.claim(member, community, ride, randomUUID());
-  await admin.query("UPDATE accounts SET state = 'deactivated' WHERE id = $1", [accounts[1]]);
+  await admin.query(`WITH accepted AS (SELECT clock_timestamp() AS moment)
+    UPDATE accounts SET state = 'deactivating', deletion_cycle_id = gen_random_uuid(),
+      deletion_requested_at = accepted.moment, recovery_until = accepted.moment + interval '720 hours'
+    FROM accepted WHERE id = $1`, [accounts[1]]);
   assert.equal((await slot(ride)).speaker_account_id, null);
+  await admin.query(`UPDATE accounts SET state = 'active', deletion_cycle_id = NULL,
+    deletion_requested_at = NULL, recovery_until = NULL WHERE id = $1`, [accounts[1]]);
   await service.claim(leader, community, ride, randomUUID());
   await app.get(RideLifecycleService).end(leader, community, ride);
   assert.equal((await slot(ride)).speaker_account_id, null);

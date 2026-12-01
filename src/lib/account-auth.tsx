@@ -13,6 +13,10 @@ type AuthContextValue = {
   register: (username: string, displayName: string, password: string) => Promise<string>;
   login: (username: string, password: string) => Promise<string>;
   verify: (challengeId: string, code: string) => Promise<void>;
+  startDeactivation: (password: string) => Promise<string>;
+  confirmDeactivation: (challengeId: string, code: string) => Promise<string>;
+  startRecovery: (username: string, password: string) => Promise<string>;
+  confirmRecovery: (challengeId: string, code: string) => Promise<void>;
   signOut: () => Promise<void>;
   retrySession: () => Promise<void>;
 };
@@ -54,7 +58,10 @@ async function request(path: string, method: string, body?: object, token?: stri
   if (response.redirected) throw new Error("Sign-in service returned an unexpected response.");
   if (!response.ok) {
     if (response.status === 401) throw new AuthRequestError("Details or code are invalid. Please try again.", 401);
-    if (response.status === 409) throw new AuthRequestError("Username is unavailable. Choose another.", 409);
+    if (response.status === 409) throw new AuthRequestError(path.includes("recovery")
+      ? "Recovery is unavailable. Check the deadline or try again."
+      : path.includes("deactivation") ? "Deactivation could not be confirmed. Check your session and try again."
+        : "Username is unavailable. Choose another.", 409);
     if (response.status === 400) throw new AuthRequestError("Check the name, username, password, or code and try again.", 400);
     if (response.status === 429) throw new AuthRequestError("Too many attempts. Please wait and try again.", 429);
     throw new AuthRequestError("Sign-in is unavailable. Please try again later.", response.status);
@@ -115,6 +122,34 @@ export function AccountAuthProvider({ children }: { children: ReactNode }) {
     await saveToken(item.accessToken);
     update({ loaded: true, token: item.accessToken, account: item.account, unavailable: false });
   }, []);
+  const challenge = useCallback(async (path: string, body: object, token?: string) => {
+    const data = await request(path, "POST", body, token);
+    if (!data || typeof data !== "object" || typeof (data as Record<string, unknown>).challengeId !== "string")
+      throw new Error("Sign-in service returned an unexpected response.");
+    return (data as { challengeId: string }).challengeId;
+  }, []);
+  const startDeactivation = useCallback(async (password: string) => {
+    const token = stateRef.current.token;
+    if (!token) throw new AuthRequestError("Sign in again to continue.", 401);
+    return challenge("deactivation/challenge", { password }, token);
+  }, [challenge]);
+  const confirmDeactivation = useCallback(async (challengeId: string, code: string) => {
+    const token = stateRef.current.token;
+    if (!token) throw new AuthRequestError("Sign in again to continue.", 401);
+    const data = await request("deactivation/confirm", "POST", { challengeId, code }, token);
+    if (!data || typeof data !== "object" || (data as Record<string, unknown>).deactivated !== true ||
+      typeof (data as Record<string, unknown>).recoveryUntil !== "string") throw new Error("Sign-in service returned an unexpected response.");
+    await saveToken(null).catch(() => undefined);
+    update({ loaded: true, token: null, account: null, unavailable: false });
+    return (data as { recoveryUntil: string }).recoveryUntil;
+  }, []);
+  const startRecovery = useCallback((username: string, password: string) =>
+    challenge("recovery/challenge", { username, password }), [challenge]);
+  const confirmRecovery = useCallback(async (challengeId: string, code: string) => {
+    const data = await request("recovery/confirm", "POST", { challengeId, code });
+    if (!data || typeof data !== "object" || (data as Record<string, unknown>).recovered !== true)
+      throw new Error("Sign-in service returned an unexpected response.");
+  }, []);
   const signOut = useCallback(async () => {
     const token = stateRef.current.token;
     if (token) await request("logout", "POST", undefined, token);
@@ -123,8 +158,9 @@ export function AccountAuthProvider({ children }: { children: ReactNode }) {
   }, []);
   const value = useMemo<AuthContextValue>(() => ({ isLoaded: state.loaded, isSignedIn: !!state.account && !!state.token, sessionUnavailable: state.unavailable,
     userId: state.account?.accountId ?? null, sessionId: state.token?.slice(0, 16) ?? null,
-    displayName: state.account?.displayName ?? null, getToken, register, login, verify, signOut, retrySession }),
-  [state, getToken, register, login, verify, signOut, retrySession]);
+    displayName: state.account?.displayName ?? null, getToken, register, login, verify,
+    startDeactivation, confirmDeactivation, startRecovery, confirmRecovery, signOut, retrySession }),
+  [state, getToken, register, login, verify, startDeactivation, confirmDeactivation, startRecovery, confirmRecovery, signOut, retrySession]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 export function useAccountAuth() {

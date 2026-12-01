@@ -8,8 +8,33 @@ It backs explicit development bootstrap and active-self text; lifecycle endpoint
 refuses a destructive downgrade when either table contains data.
 An [internal recovery-cycle store](../docs/02-database/account-lifecycle-store.md)
 now records a fixed PostgreSQL deadline and blocks account access after a
-deactivation transition; it is not wired to an API or MongoDB proof/session
-changes. Do not use it as a complete deletion flow.
+deactivation transition. [Development-only Mongo proof methods](../docs/02-database/development-lifecycle-proof.md)
+now check password and purpose-bound OTP and handle inactive-account/session
+state. An [internal coordinator](../docs/02-database/account-lifecycle-coordinator.md)
+sequences them and proves in-process retries, but there is no public API or
+durable crash recovery.
+Do not use them as a complete deletion flow.
+After a verified Mongo login, account bootstrap also finalizes a blocked
+PostgreSQL `recovering` row left by a completed Mongo recovery. It never
+reactivates a `deactivated` row;
+the [reconciliation limits](../docs/02-database/account-lifecycle-coordinator.md)
+must be resolved before a public lifecycle route.
+For development/test recovery cycles that expire in PostgreSQL's blocked
+`recovering` state, `npm run account:reconcile-expired` performs one bounded
+reconciliation pass after `npm run build`. It needs the same database/MongoDB
+variables as the development backend. A scheduler is not configured; run it
+again if its JSON result reports `selected: 100` or any failures. It does not
+delete accounts or shared records.
+`npm run account:reconcile-deactivation` similarly finishes up to 100
+PostgreSQL-accepted `deactivating` cycles per run, including when the original
+OTP challenge has expired. Both commands require development/test identity
+mode and report only counts; schedule and monitor them before enabling the
+development lifecycle routes.
+For manual development testing, set `GROUPIFY_DEV_ACCOUNT_LIFECYCLE_ENABLED=true`
+alongside the MongoDB auth variables. The password/test-OTP deactivation and
+recovery endpoints in the [authentication guide](../docs/authentication-backend.md)
+disable and restore access without deleting data. They remain off by default
+and outside development/test.
 Explicit internal provisioning can atomically create an account/link or resolve
 the same existing active identity. Concurrent attempts converge without orphan
 accounts; inactive mappings are never reactivated. The [development bootstrap API](../docs/03-api/development-account-bootstrap.md) invokes provisioning explicitly; authentication alone never creates an account.

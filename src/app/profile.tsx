@@ -30,6 +30,12 @@ export default function Profile() {
 
 function ProfileEditor({ accountName, getToken }: { accountName: string; getToken: () => Promise<string | null> }) {
   const insets = useSafeAreaInsets();
+  const { startDeactivation, confirmDeactivation } = useAccountAuth();
+  const [deactivationPassword, setDeactivationPassword] = useState("");
+  const [deactivationCode, setDeactivationCode] = useState("");
+  const [deactivationChallenge, setDeactivationChallenge] = useState("");
+  const [deactivationBusy, setDeactivationBusy] = useState(false);
+  const [deactivationError, setDeactivationError] = useState("");
   const [opened, setOpened] = useState(false);
   const [record, setRecord] = useState<ProfileRecord | null>(null);
   const [displayName, setDisplayName] = useState("");
@@ -149,6 +155,35 @@ function ProfileEditor({ accountName, getToken }: { accountName: string; getToke
           {reloadRequired ? <Button label="Reload saved details" loadingLabel="Reloading details…" loading={busy === "open"} onPress={() => { void request("open"); }} /> : null}
         </> : null}
       </>}
+      {process.env.EXPO_PUBLIC_GROUPIFY_DEV_ACCOUNT_LIFECYCLE_ENABLED === "true" ? <View style={styles.accountCard}>
+        <Text accessibilityRole="header" style={styles.sectionTitle}>Deactivate account</Text>
+        <Text style={styles.body}>This blocks your access and signs out every session. Your account and shared ride data are retained. You can recover within 30 days using your password and a fresh test code.</Text>
+        {!deactivationChallenge ? <>
+          <TextField label="Confirm password" value={deactivationPassword} onChangeText={setDeactivationPassword}
+            secureTextEntry editable={!deactivationBusy} />
+          <Button label="Continue deactivation" loadingLabel="Checking password…" loading={deactivationBusy}
+            disabled={!deactivationPassword || deactivationBusy} onPress={() => { void (async () => {
+              setDeactivationBusy(true); setDeactivationError("");
+              try { setDeactivationChallenge(await startDeactivation(deactivationPassword)); setDeactivationPassword(""); }
+              catch (error) { setDeactivationError(error instanceof Error ? error.message : "Could not start deactivation."); }
+              finally { setDeactivationBusy(false); }
+            })(); }} />
+        </> : <>
+          <TextField label="Test code" value={deactivationCode} onChangeText={(value) => setDeactivationCode(value.replace(/\D/g, "").slice(0, 6))}
+            keyboardType="number-pad" maxLength={6} editable={!deactivationBusy} placeholder="222222" />
+          <Button label="Deactivate account" loadingLabel="Deactivating…" loading={deactivationBusy}
+            disabled={deactivationCode.length !== 6 || deactivationBusy} onPress={() => { void (async () => {
+              setDeactivationBusy(true); setDeactivationError("");
+              try { await confirmDeactivation(deactivationChallenge, deactivationCode); }
+              catch (error) { setDeactivationError(error instanceof Error ? error.message : "Could not confirm deactivation."); }
+              finally { setDeactivationBusy(false); }
+            })(); }} />
+          <Button label="Start again" variant="text" disabled={deactivationBusy} onPress={() => {
+            setDeactivationChallenge(""); setDeactivationCode(""); setDeactivationError("");
+          }} />
+        </>}
+        {deactivationError ? <Text accessibilityRole="alert" style={styles.error}>{deactivationError}</Text> : null}
+      </View> : null}
     </ScrollView><BottomTabs active="profile" bottomInset={insets.bottom} /></View>
   );
 }
@@ -165,4 +200,7 @@ const styles = StyleSheet.create({
   choices: { gap: spacing.sm, backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: radius.xl, padding: spacing.lg },
   choice: { minHeight: 48, padding: spacing.md, borderWidth: 1, borderColor: colors.textMuted, borderRadius: radius.lg, backgroundColor: colors.surface },
   selected: { borderColor: colors.brand, borderWidth: 2 },
+  accountCard: { gap: spacing.md, padding: spacing.lg, borderWidth: 1, borderColor: colors.border, borderRadius: radius.xl, backgroundColor: colors.surface },
+  sectionTitle: { ...typography.heading3, color: colors.text },
+  error: { ...typography.bodySmall, color: colors.dangerText },
 });

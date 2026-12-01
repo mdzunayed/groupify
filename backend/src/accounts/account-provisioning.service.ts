@@ -1,18 +1,24 @@
 import { ForbiddenException, Injectable, ServiceUnavailableException } from "@nestjs/common";
 
 import { DevelopmentIdentityService } from "../identity/development-identity.service";
+import { AccountLifecycleStore } from "./account-lifecycle-store";
 import { accountTransaction, findLockedAccount } from "./account-store";
 
 export type ProvisionedAccount = Readonly<{ id: string; created: boolean }>;
 
 @Injectable()
 export class AccountProvisioningService {
+  private readonly lifecycle = new AccountLifecycleStore();
   constructor(private readonly identity: DevelopmentIdentityService) {}
 
   // Explicit internal provisioning only. Authentication and arbitrary protected
   // requests never invoke this method; there is no public bootstrap controller.
   async provision(authorization: unknown): Promise<ProvisionedAccount> {
     const identity = await this.identity.verifyBearer(authorization);
+    // A recovered Mongo account can have a PostgreSQL row still in the
+    // blocked `recovering` state after a crash. Repair it before the regular
+    // active-account check; a new Mongo account has no mapping and is a no-op.
+    await this.lifecycle.reconcileRecoveredAfterLogin(identity);
     return accountTransaction(async (client) => {
       let account = await findLockedAccount(client, identity);
       if (!account) {

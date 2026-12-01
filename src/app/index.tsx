@@ -13,10 +13,10 @@ import { useAccountAuth } from "../lib/account-auth";
 import { allowLocalWebHttp, apiBaseUrl } from "../lib/api-base-url";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 
-type Mode = "register" | "login";
+type Mode = "register" | "login" | "recover";
 export default function Index() {
   const insets = useSafeAreaInsets();
-  const { register, login, verify } = useAccountAuth();
+  const { register, login, verify, startRecovery, confirmRecovery } = useAccountAuth();
   const [mode, setMode] = useState<Mode>("register");
   const [step, setStep] = useState<"credentials" | "otp">("credentials");
   const [username, setUsername] = useState("");
@@ -26,13 +26,15 @@ export default function Index() {
   const [challengeId, setChallengeId] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const apiConfigured = apiBaseUrl(process.env.EXPO_PUBLIC_GROUPIFY_API_URL, allowLocalWebHttp(Platform.OS)) !== null;
-  function switchMode(next: Mode) { setMode(next); setStep("credentials"); setOtp(""); setChallengeId(""); setError(""); }
+  function switchMode(next: Mode) { setMode(next); setStep("credentials"); setOtp(""); setChallengeId(""); setError(""); setNotice(""); }
   async function submit() {
     if (busy) return;
     setBusy(true); setError("");
     try {
-      const challenge = mode === "register" ? await register(username.trim(), displayName.trim(), password) : await login(username.trim(), password);
+      const challenge = mode === "register" ? await register(username.trim(), displayName.trim(), password)
+        : mode === "recover" ? await startRecovery(username.trim(), password) : await login(username.trim(), password);
       setPassword(""); setChallengeId(challenge); setOtp(""); setStep("otp");
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Sign-in failed. Please try again."); }
     finally { setBusy(false); }
@@ -40,7 +42,13 @@ export default function Index() {
   async function submitOtp() {
     if (busy || otp.length !== 6) return;
     setBusy(true); setError("");
-    try { await verify(challengeId, otp); }
+    try {
+      if (mode === "recover") {
+        await confirmRecovery(challengeId, otp);
+        setMode("login"); setStep("credentials"); setOtp(""); setChallengeId("");
+        setNotice("Account restored. Sign in with your password and a new test code.");
+      } else await verify(challengeId, otp);
+    }
     catch (cause) { setError(cause instanceof Error ? cause.message : "Could not verify code. Please try again."); }
     finally { setBusy(false); }
   }
@@ -54,27 +62,32 @@ export default function Index() {
         <Text style={styles.heroCaption}>BETTER RIDES, TOGETHER</Text>
       </Entrance> : null}
       <Entrance delay={140}>
-        <Text style={styles.eyebrow}>{step === "otp" ? "ONE MORE STEP" : mode === "register" ? "JOIN THE RIDE" : "WELCOME BACK"}</Text>
-        <Text accessibilityRole="header" style={styles.title}>{step === "otp" ? "Verify your account" : mode === "register" ? "Create your account" : "Welcome back"}</Text>
+        <Text style={styles.eyebrow}>{step === "otp" ? "ONE MORE STEP" : mode === "register" ? "JOIN THE RIDE" : mode === "recover" ? "RESTORE ACCESS" : "WELCOME BACK"}</Text>
+        <Text accessibilityRole="header" style={styles.title}>{step === "otp" ? mode === "recover" ? "Confirm recovery" : "Verify your account" : mode === "register" ? "Create your account" : mode === "recover" ? "Recover your account" : "Welcome back"}</Text>
       </Entrance>
       {!apiConfigured ? <StateNotice kind="error" title="Sign-in is unavailable"
         message={process.env.NODE_ENV === "development"
           ? "Start the local API, set EXPO_PUBLIC_GROUPIFY_API_URL, then restart Expo. See the Windows local setup guide."
           : "Please try again later."} /> : step === "credentials" ? <View style={styles.fields}>
+        {notice ? <StateNotice kind="info" title="Account restored" message={notice} /> : null}
+        {mode === "recover" ? <Text style={styles.subtitle}>Enter your username and password to recover within 30 days of deactivation. Your data has been retained.</Text> : null}
         {mode === "register" ? <TextField label="Name" value={displayName} onChangeText={setDisplayName} autoComplete="name" editable={!busy} placeholder="Your name" /> : null}
         <TextField label="Username" value={username} onChangeText={setUsername} autoCapitalize="none" autoCorrect={false} editable={!busy} placeholder="At least 3 characters" />
         <TextField label="Password" value={password} onChangeText={setPassword} secureTextEntry editable={!busy} placeholder="At least 10 characters" />
         {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-        <Button label={mode === "register" ? "Create account" : "Log in"} loadingLabel="Please wait…" loading={busy} onPress={() => void submit()} />
-        <Pressable accessibilityRole="button" onPress={() => switchMode(mode === "register" ? "login" : "register")} style={styles.link}>
-          <Text style={styles.linkText}>{mode === "register" ? "Already have an account? Log in" : "New to Groupify? Create an account"}</Text>
+        <Button label={mode === "register" ? "Create account" : mode === "recover" ? "Continue recovery" : "Log in"} loadingLabel="Please wait…" loading={busy} onPress={() => void submit()} />
+        <Pressable accessibilityRole="button" onPress={() => switchMode(mode === "register" ? "login" : mode === "recover" ? "login" : "register")} style={styles.link}>
+          <Text style={styles.linkText}>{mode === "register" ? "Already have an account? Log in" : mode === "recover" ? "Back to log in" : "New to Groupify? Create an account"}</Text>
         </Pressable>
+        {process.env.EXPO_PUBLIC_GROUPIFY_DEV_ACCOUNT_LIFECYCLE_ENABLED === "true" && mode === "login" ? <Pressable accessibilityRole="button" onPress={() => switchMode("recover")} style={styles.link}>
+          <Text style={styles.linkText}>Recover a deactivated account</Text>
+        </Pressable> : null}
       </View> : <View style={styles.fields}>
         <Text style={styles.subtitle}>Enter the six digit test code for {username.trim().toLowerCase()}.</Text>
         <TextField label="One-time code" value={otp} onChangeText={(value) => setOtp(value.replace(/\D/g, "").slice(0, 6))}
           keyboardType="number-pad" autoComplete="one-time-code" editable={!busy} maxLength={6} placeholder="222222" />
         {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-        <Button label="Verify and continue" loadingLabel="Verifying…" loading={busy} disabled={otp.length !== 6} onPress={() => void submitOtp()} />
+        <Button label={mode === "recover" ? "Restore account" : "Verify and continue"} loadingLabel="Verifying…" loading={busy} disabled={otp.length !== 6} onPress={() => void submitOtp()} />
         <Pressable accessibilityRole="button" onPress={() => { setStep("credentials"); setOtp(""); setError(""); }} style={styles.link}>
           <Text style={styles.linkText}>Back to {mode === "register" ? "sign up" : "log in"}</Text>
         </Pressable>
