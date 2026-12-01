@@ -12,13 +12,18 @@ const sourceWindowMs = 5 * 60 * 1000;
 const sourceLimit = 30;
 const usernameWindowMs = 15 * 60 * 1000;
 const usernameLimit = 10;
-type Pending = { challengeId: string; purpose: "register" | "login"; expiresAt: Date; attempts: number };
+type Pending = { challengeId: string; purpose: "register" | "login" | "deactivate" | "recover";
+  expiresAt: Date; attempts: number; sessionId?: string; cycleId?: string };
 type Account = { _id: string; username: string; displayName: string; passwordHash: string;
-  verified: boolean; active: boolean; pending?: Pending; createdAt: Date };
+  verified: boolean; active: boolean; pending?: Pending; createdAt: Date;
+  deletionCycleId?: string; deletionRequestedAt?: Date; recoveryUntil?: Date };
 type Session = { _id: string; accountId: string; tokenHash: string; expiresAt: Date; createdAt: Date; revokedAt?: Date };
 type RateBucket = { _id: string; count: number; expiresAt: Date };
 export type VerifiedExternalIdentity = Readonly<{ provider: string; issuer: string; subject: string; sessionId: string }>;
 export type AuthAccount = Readonly<{ accountId: string; username: string; displayName: string }>;
+export type LifecycleProof = Readonly<{ provider: "groupify"; issuer: "mongodb-local"; subject: string;
+  challengeId: string; purpose: "deactivate" | "recover"; sessionId?: string; cycleId?: string }>;
+export type LifecycleCycle = Readonly<{ accountId: string; cycleId: string; requestedAt: string; recoveryUntil: string }>;
 
 function config(): { uri: string; database: string } {
   const uri = process.env.MONGODB_URI?.trim() ?? "";
@@ -60,6 +65,20 @@ function bearer(authorization: unknown): string {
   return match[1];
 }
 function digest(value: string): string { return createHash("sha256").update(value).digest("hex"); }
+function otpCode(value: unknown): string {
+  if (typeof value !== "string" || !/^\d{6}$/.test(value)) throw new BadRequestException("OTP must have six digits");
+  return value;
+}
+function validCycle(value: LifecycleCycle): { requestedAt: Date; recoveryUntil: Date } {
+  const requestedAt = new Date(value.requestedAt), recoveryUntil = new Date(value.recoveryUntil);
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value.accountId) ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value.cycleId) ||
+      !Number.isFinite(requestedAt.getTime()) || !Number.isFinite(recoveryUntil.getTime()) ||
+      recoveryUntil.getTime() - requestedAt.getTime() !== 720 * 60 * 60 * 1000) {
+    throw new BadRequestException("Recovery cycle is invalid");
+  }
+  return { requestedAt, recoveryUntil };
+}
 async function hashPassword(value: string): Promise<string> {
   const salt = randomBytes(16).toString("hex");
   const key = await scrypt(value, Buffer.from(salt, "hex"), 64) as Buffer;
@@ -195,13 +214,15 @@ export class DevelopmentIdentityService implements OnApplicationShutdown {
     const db = await this.db(); const accounts = db.collection<Account>("accounts");
     await this.limitRequest(db, sourceAddress);
     if (input.code !== testOtp) {
-      try { await accounts.updateOne({ "pending.challengeId": selectedId, "pending.expiresAt": { $gt: new Date() },
+      try { await accounts.updateOne({ "pending.challengeId": selectedId, "pending.purpose": { $in: ["register", "login"] },
+        "pending.expiresAt": { $gt: new Date() },
         "pending.attempts": { $lt: 5 } }, { $inc: { "pending.attempts": 1 } }); }
       catch { throw new ServiceUnavailableException("Account database is unavailable"); }
       throw new UnauthorizedException("OTP is invalid or expired");
     }
     let account: Account | null;
     try { account = await accounts.findOneAndUpdate({ "pending.challengeId": selectedId,
+      "pending.purpose": { $in: ["register", "login"] },
       "pending.expiresAt": { $gt: new Date() }, "pending.attempts": { $lt: 5 }, active: true },
     { $unset: { pending: "" }, $set: { verified: true } }, { returnDocument: "after" }); }
     catch { throw new ServiceUnavailableException("Account database is unavailable"); }
@@ -240,5 +261,134 @@ export class DevelopmentIdentityService implements OnApplicationShutdown {
   async verifyBearer(authorization: unknown): Promise<VerifiedExternalIdentity> {
     const { account, session } = await this.session(authorization);
     return Object.freeze({ provider: "groupify", issuer: "mongodb-local", subject: account._id, sessionId: session._id });
+  }
+
+  /** Internal proof half of the development lifecycle. No public route calls this yet. */
+  async startDeactivationChallenge(authorization: unknown, suppliedPassword: unknown, sourceAddress = "internal") {
+    const selectedPassword = password(suppliedPassword);
+    const { account, session } = await this.session(authorization);
+    const db = await this.db();
+    await this.limitRequest(db, sourceAddress, account.username);
+    if (!(await matchesPassword(selectedPassword, account.passwordHash))) {
+      throw new UnauthorizedException("Account proof is invalid");
+    }
+    const pending: Pending = { challengeId: randomUUID(), purpose: "deactivate", sessionId: session._id,
+      expiresAt: new Date(Date.now() + challengeLifetimeMs), attempts: 0 };
+    try {
+      const updated = await db.collection<Account>("accounts").updateOne({ _id: account._id, active: true }, { $set: { pending } });
+      if (!updated.matchedCount) throw new UnauthorizedException("Account proof is invalid");
+    } catch (error) { if (error instanceof UnauthorizedException) throw error;
+      throw new ServiceUnavailableException("Account database is unavailable"); }
+    return { challengeId: pending.challengeId };
+  }
+
+  async checkDeactivationChallenge(authorization: unknown, suppliedId: unknown, suppliedCode: unknown,
+    sourceAddress = "internal"): Promise<LifecycleProof> {
+    const selectedId = challengeId(suppliedId), code = otpCode(suppliedCode);
+    const { account, session } = await this.session(authorization);
+    const db = await this.db();
+    await this.limitRequest(db, sourceAddress);
+    const filter = { _id: account._id, active: true, "pending.challengeId": selectedId,
+      "pending.purpose": "deactivate", "pending.sessionId": session._id,
+      "pending.expiresAt": { $gt: new Date() }, "pending.attempts": { $lt: 5 } };
+    if (code !== testOtp) {
+      try { await db.collection<Account>("accounts").updateOne(filter, { $inc: { "pending.attempts": 1 } }); }
+      catch { throw new ServiceUnavailableException("Account database is unavailable"); }
+      throw new UnauthorizedException("Account proof is invalid");
+    }
+    try { if (!await db.collection<Account>("accounts").findOne(filter)) throw new UnauthorizedException("Account proof is invalid"); }
+    catch (error) { if (error instanceof UnauthorizedException) throw error;
+      throw new ServiceUnavailableException("Account database is unavailable"); }
+    return Object.freeze({ provider: "groupify", issuer: "mongodb-local", subject: account._id,
+      challengeId: selectedId, purpose: "deactivate", sessionId: session._id });
+  }
+
+  async finishDeactivation(proof: LifecycleProof, cycle: LifecycleCycle): Promise<void> {
+    if (proof.purpose !== "deactivate" || !proof.sessionId) {
+      throw new BadRequestException("Account proof is invalid");
+    }
+    const dates = validCycle(cycle), db = await this.db();
+    try {
+      const accounts = db.collection<Account>("accounts");
+      const updated = await accounts.findOneAndUpdate({ _id: proof.subject, active: true,
+        "pending.challengeId": proof.challengeId, "pending.purpose": "deactivate",
+        "pending.sessionId": proof.sessionId, "pending.expiresAt": { $gt: new Date() },
+        "pending.attempts": { $lt: 5 } },
+      { $set: { active: false, deletionCycleId: cycle.cycleId,
+        deletionRequestedAt: dates.requestedAt, recoveryUntil: dates.recoveryUntil },
+        $unset: { pending: "" } }, { returnDocument: "after" });
+      if (!updated && !await accounts.findOne({ _id: proof.subject, active: false, deletionCycleId: cycle.cycleId })) {
+        throw new UnauthorizedException("Account proof is invalid");
+      }
+      await db.collection<Session>("sessions").updateMany({ accountId: proof.subject, revokedAt: { $exists: false } },
+        { $set: { revokedAt: new Date() } });
+    } catch (error) { if (error instanceof UnauthorizedException) throw error;
+      throw new ServiceUnavailableException("Account database is unavailable"); }
+  }
+
+  async startRecoveryChallenge(input: { username: unknown; password: unknown }, sourceAddress = "internal") {
+    const selectedUsername = username(input.username), selectedPassword = password(input.password);
+    const db = await this.db();
+    await this.limitRequest(db, sourceAddress, selectedUsername);
+    let account: Account | null;
+    try { account = await db.collection<Account>("accounts").findOne({ username: selectedUsername,
+      verified: true, active: false, recoveryUntil: { $gt: new Date() } }); }
+    catch { throw new ServiceUnavailableException("Account database is unavailable"); }
+    const valid = account ? await matchesPassword(selectedPassword, account.passwordHash) :
+      await matchesPassword(selectedPassword, "scrypt-v1:00000000000000000000000000000000:" + "0".repeat(128));
+    if (!account || !account.deletionCycleId || !valid) throw new UnauthorizedException("Account proof is invalid");
+    const pending: Pending = { challengeId: randomUUID(), purpose: "recover", cycleId: account.deletionCycleId,
+      expiresAt: new Date(Date.now() + challengeLifetimeMs), attempts: 0 };
+    try {
+      const updated = await db.collection<Account>("accounts").updateOne({ _id: account._id, active: false,
+        deletionCycleId: account.deletionCycleId, recoveryUntil: { $gt: new Date() } }, { $set: { pending } });
+      if (!updated.matchedCount) throw new UnauthorizedException("Account proof is invalid");
+    } catch (error) { if (error instanceof UnauthorizedException) throw error;
+      throw new ServiceUnavailableException("Account database is unavailable"); }
+    return { challengeId: pending.challengeId };
+  }
+
+  async checkRecoveryChallenge(suppliedId: unknown, suppliedCode: unknown,
+    sourceAddress = "internal"): Promise<LifecycleProof> {
+    const selectedId = challengeId(suppliedId), code = otpCode(suppliedCode);
+    const db = await this.db();
+    await this.limitRequest(db, sourceAddress);
+    const filter = { active: false, verified: true, "pending.challengeId": selectedId,
+      "pending.purpose": "recover", "pending.expiresAt": { $gt: new Date() },
+      "pending.attempts": { $lt: 5 }, recoveryUntil: { $gt: new Date() } };
+    if (code !== testOtp) {
+      try { await db.collection<Account>("accounts").updateOne(filter, { $inc: { "pending.attempts": 1 } }); }
+      catch { throw new ServiceUnavailableException("Account database is unavailable"); }
+      throw new UnauthorizedException("Account proof is invalid");
+    }
+    let account: Account | null;
+    try { account = await db.collection<Account>("accounts").findOne(filter); }
+    catch { throw new ServiceUnavailableException("Account database is unavailable"); }
+    if (!account?.deletionCycleId || account.pending?.cycleId !== account.deletionCycleId) {
+      throw new UnauthorizedException("Account proof is invalid");
+    }
+    return Object.freeze({ provider: "groupify", issuer: "mongodb-local", subject: account._id,
+      challengeId: selectedId, purpose: "recover", cycleId: account.deletionCycleId });
+  }
+
+  async finishRecovery(proof: LifecycleProof): Promise<AuthAccount> {
+    if (proof.purpose !== "recover" || !proof.cycleId) throw new BadRequestException("Account proof is invalid");
+    const db = await this.db();
+    try {
+      const accounts = db.collection<Account>("accounts");
+      const eligible = () => ({ _id: proof.subject, active: false, verified: true, deletionCycleId: proof.cycleId,
+        "pending.challengeId": proof.challengeId, "pending.purpose": "recover",
+        "pending.cycleId": proof.cycleId, "pending.expiresAt": { $gt: new Date() },
+        "pending.attempts": { $lt: 5 }, recoveryUntil: { $gt: new Date() } });
+      if (!await accounts.findOne(eligible())) throw new UnauthorizedException("Account proof is invalid");
+      await db.collection<Session>("sessions").updateMany({ accountId: proof.subject, revokedAt: { $exists: false } },
+        { $set: { revokedAt: new Date() } });
+      const account = await accounts.findOneAndUpdate(eligible(),
+      { $set: { active: true }, $unset: { pending: "", deletionCycleId: "", deletionRequestedAt: "", recoveryUntil: "" } },
+      { returnDocument: "after" });
+      if (!account) throw new UnauthorizedException("Account proof is invalid");
+      return { accountId: account._id, username: account.username, displayName: account.displayName };
+    } catch (error) { if (error instanceof UnauthorizedException) throw error;
+      throw new ServiceUnavailableException("Account database is unavailable"); }
   }
 }

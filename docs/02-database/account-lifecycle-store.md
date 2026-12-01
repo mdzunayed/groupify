@@ -16,7 +16,9 @@ finalization, so a failed MongoDB step can be retried without inventing a new
 deadline. Finalization clears the cycle only for the matching active row.
 
 The store is **not registered in a NestJS module and has no public route**.
-It does not verify a password or OTP, update MongoDB, revoke sessions, purge
+The [internal Mongo proof methods](development-lifecycle-proof.md) now exist,
+but no coordinator invokes them with this store through an API. The store does
+not itself verify a password or OTP, update MongoDB, revoke sessions, purge
 data, or start a deletion worker. In particular, calling `beginRecovery` while
 the Mongo account remains active would allow an old bearer token to regain
 product access. A future orchestrator must first establish that Mongo is

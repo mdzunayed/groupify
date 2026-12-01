@@ -5,11 +5,12 @@ import type { VerifiedExternalIdentity } from "../identity/development-identity.
 import { accountTransaction } from "./account-store";
 
 export type DeletionCycle = Readonly<{ accountId: string; cycleId: string; requestedAt: string; recoveryUntil: string }>;
+export type LifecycleIdentity = Pick<VerifiedExternalIdentity, "provider" | "issuer" | "subject">;
 type Row = { id: string; state: string; deletion_cycle_id: string | null;
   deletion_requested_at: Date | null; recovery_until: Date | null };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-async function locked(client: Client, identity: VerifiedExternalIdentity): Promise<Row> {
+async function locked(client: Client, identity: LifecycleIdentity): Promise<Row> {
   const result = await client.query<Row>(`
     SELECT a.id, a.state, a.deletion_cycle_id, a.deletion_requested_at, a.recovery_until
     FROM accounts a JOIN external_identities i ON i.account_id = a.id
@@ -33,7 +34,7 @@ function cycle(row: Row): DeletionCycle {
  * cross-store retry orchestration exist. No erasure happens here.
  */
 export class AccountLifecycleStore {
-  async beginDeactivation(identity: VerifiedExternalIdentity): Promise<DeletionCycle> {
+  async beginDeactivation(identity: LifecycleIdentity): Promise<DeletionCycle> {
     return accountTransaction(async (client) => {
       const row = await locked(client, identity);
       if (row.state === "deactivated") return cycle(row);
@@ -50,7 +51,7 @@ export class AccountLifecycleStore {
     });
   }
 
-  async beginRecovery(identity: VerifiedExternalIdentity, cycleId: string): Promise<DeletionCycle> {
+  async beginRecovery(identity: LifecycleIdentity, cycleId: string): Promise<DeletionCycle> {
     if (!uuid.test(cycleId)) throw new BadRequestException("Recovery cycle is invalid");
     return accountTransaction(async (client) => {
       const row = await locked(client, identity);
@@ -67,7 +68,7 @@ export class AccountLifecycleStore {
     });
   }
 
-  async finalizeRecovery(identity: VerifiedExternalIdentity, cycleId: string): Promise<void> {
+  async finalizeRecovery(identity: LifecycleIdentity, cycleId: string): Promise<void> {
     if (!uuid.test(cycleId)) throw new BadRequestException("Recovery cycle is invalid");
     await accountTransaction(async (client) => {
       const row = await locked(client, identity);

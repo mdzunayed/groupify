@@ -24,10 +24,14 @@ See [open decisions](../00-product/open-decisions.md), the [architecture decisio
 
 ## Latest task
 
-See the newest dated entry for `task/p5-lifecycle-store` and the
+See the newest dated entry for `task/p5-development-lifecycle-proof` and the
 [review branch index](review-branches.md). Entries below are
 historical commit snapshots; later recorded hosted results supersede their earlier
 pending CI statements. Implementations remain in review; acceptance belongs to the owner.
+
+## 2026-12-01 — Internal development lifecycle proof
+
+Branch `task/p5-development-lifecycle-proof` follows the internal SQL recovery-cycle store. Purpose-bound Mongo challenges now require password and the development OTP before deactivation or recovery; the deactivation challenge is tied to the current session and recovery to the existing cycle. The ordinary login OTP route rejects lifecycle challenges. Internal Mongo completion marks the account inactive and revokes sessions, or revokes all old sessions before recovery activation. A disposable MongoDB/PostGIS fixture exercises the full manual order, including stale-token denial after recovery and five-attempt recovery OTP lockout. Backend unit checks, targeted cross-store integration, root lint/typecheck passed. There is no public route, crash-safe cross-store coordinator, app control, erasure worker or Phase 5 acceptance; see [the proof contract](../02-database/development-lifecycle-proof.md).
 
 ## 2026-12-01 — Internal account recovery-cycle store
 

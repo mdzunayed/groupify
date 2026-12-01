@@ -8,8 +8,10 @@ It backs explicit development bootstrap and active-self text; lifecycle endpoint
 refuses a destructive downgrade when either table contains data.
 An [internal recovery-cycle store](../docs/02-database/account-lifecycle-store.md)
 now records a fixed PostgreSQL deadline and blocks account access after a
-deactivation transition; it is not wired to an API or MongoDB proof/session
-changes. Do not use it as a complete deletion flow.
+deactivation transition. [Development-only Mongo proof methods](../docs/02-database/development-lifecycle-proof.md)
+now check password and purpose-bound OTP and handle inactive-account/session
+state; the two halves are not wired to a public API or crash-safe coordinator.
+Do not use them as a complete deletion flow.
 Explicit internal provisioning can atomically create an account/link or resolve
 the same existing active identity. Concurrent attempts converge without orphan
 accounts; inactive mappings are never reactivated. The [development bootstrap API](../docs/03-api/development-account-bootstrap.md) invokes provisioning explicitly; authentication alone never creates an account.
