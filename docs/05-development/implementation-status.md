@@ -24,10 +24,14 @@ See [open decisions](../00-product/open-decisions.md), the [architecture decisio
 
 ## Latest task
 
-See the newest dated entry for `task/p5-security-gaps` and the
+See the newest dated entry for `task/p5-bangladesh-retention-draft` and the
 [review branch index](review-branches.md). Entries below are
 historical commit snapshots; later recorded hosted results supersede their earlier
 pending CI statements. Implementations remain in review; acceptance belongs to the owner.
+
+## 2026-12-01 — Bangladesh category retention proposal
+
+Branch `task/p5-bangladesh-retention-draft` follows the auth guard regression. The owner identified Bangladesh as the jurisdiction and asked for category-specific rules. A [reviewable proposal](../00-product/bangladesh-retention-proposal.md) sets out product periods for accounts/profiles, location, shared rides/chat/SOS, logs and backups, plus the succession and restore conditions needed for erasure. Official legal sources were unreachable through the proxy, so these periods are proposals rather than verified statutory requirements. No deletion worker or phase acceptance is claimed.
 
 ## 2026-12-01 — Phase 5 gap reconciliation and auth guard regression
 

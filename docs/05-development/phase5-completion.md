@@ -32,6 +32,10 @@ restore behavior. Shared records have foreign-key dependencies and may contain
 other riders' data; deleting the Mongo account alone cannot be called permanent
 deletion.
 
+The owner identified **Bangladesh** as the applicable jurisdiction. A
+[category-specific proposal](../00-product/bangladesh-retention-proposal.md) is
+ready for product and legal review; it is not enabled or accepted as law.
+
 ## Execution order
 
 1. Verify the current development login and access-denial behavior, including
