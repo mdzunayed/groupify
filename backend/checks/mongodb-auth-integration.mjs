@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { before, after, test } from 'node:test';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { NestFactory } from '@nestjs/core';
 import { MongoClient } from 'mongodb';
@@ -98,6 +98,39 @@ test('registration initializes a brand-new Mongo database', async () => {
     await service.onApplicationShutdown();
     process.env.MONGODB_DATABASE = originalDatabase;
     await mongo.db(freshDatabase).dropDatabase();
+  }
+});
+
+test('OTP guesses lock a challenge and an inactive Mongo account loses product access', async () => {
+  const selectedUsername = `guard_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
+  const db = mongo.db(process.env.MONGODB_DATABASE);
+  const identity = app.get(DevelopmentIdentityService);
+  let account;
+  try {
+    const { challengeId } = await identity.register({ username: selectedUsername, displayName: 'Guard Rider', password }, 'guard-registration');
+    account = await db.collection('accounts').findOne({ username: selectedUsername });
+    for (let attempt = 0; attempt < 5; attempt++) {
+      await assert.rejects(identity.verifyOtp({ challengeId, code: '000000' }, 'guard-verification'), { status: 401 });
+    }
+    await assert.rejects(identity.verifyOtp({ challengeId, code: '222222' }, 'guard-verification'), { status: 401 });
+    assert.equal((await db.collection('accounts').findOne({ _id: account._id })).verified, false);
+    assert.equal(await db.collection('sessions').countDocuments({ accountId: account._id }), 0);
+
+    await db.collection('accounts').updateOne({ _id: account._id }, { $set: { 'pending.expiresAt': new Date(0) } });
+    const renewed = await identity.register({ username: selectedUsername, displayName: 'Guard Rider', password }, 'guard-registration');
+    const { accessToken } = await identity.verifyOtp({ challengeId: renewed.challengeId, code: '222222' }, 'guard-verification');
+    const headers = { Authorization: `Bearer ${accessToken}` };
+    assert.equal((await fetch(`${base}/v1/auth/session`, { headers })).status, 200);
+    await db.collection('accounts').updateOne({ _id: account._id }, { $set: { active: false } });
+    assert.equal((await fetch(`${base}/v1/auth/session`, { headers })).status, 401);
+    assert.equal((await fetch(`${base}/v1/me/communities`, { headers })).status, 401);
+  } finally {
+    if (account) {
+      await db.collection('sessions').deleteMany({ accountId: account._id });
+      await db.collection('accounts').deleteOne({ _id: account._id });
+    }
+    await db.collection('auth_rate_buckets').deleteMany({ _id: { $in: ['guard-registration', 'guard-verification'].map(
+      (source) => createHash('sha256').update(`source:${source}`).digest('hex')) } });
   }
 });
 

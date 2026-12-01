@@ -71,16 +71,18 @@ increments; review ancestry before selecting a merge order.
 | 60 | [p5-mongodb-identity-alignment](https://github.com/mdzunayed/groupify/tree/task/p5-mongodb-identity-alignment): current Mongo identity namespace in backend fixtures and corrected active decision documents | 74 backend checks, 154 disposable integration cases, 20 migrations, both production image modes, root lint/typecheck, 9 Node app checks and 85 Router checks |
 | 61 | [p12-sos-ack-summary](https://github.com/mdzunayed/groupify/tree/task/p12-sos-ack-summary): triggerer-only aggregate foreground SOS app acknowledgement count | 74 backend checks, 155 disposable integration cases, 20 migrations, both production image modes, 86 Router checks and Android export |
 | 62 | [p5-full-stack-auth-smoke](https://github.com/mdzunayed/groupify/tree/task/p5-full-stack-auth-smoke): fresh Mongo sign-up correction and live-data app screen review | Fresh Mongo integration, browser sign-up/OTP/login/community/ride/profile flow, root checks and Android export; native device proof pending |
+| 63 | [p5-windows-local-login](https://github.com/mdzunayed/groupify/tree/task/p5-windows-local-login): explicit local web API setup and loopback HTTP development path | Disposable browser sign-up/OTP/login/Profile/Rides, root check and Android export; native device proof pending |
+| 64 | [p5-security-gaps](https://github.com/mdzunayed/groupify/tree/task/p5-security-gaps): Phase 5 gap reconciliation and OTP/inactive-account regression | Focused four-case disposable MongoDB/PostGIS/Redis authentication integration, backend build, root lint/typecheck; deactivation/recovery/erasure still open |
 
 The last full backend suite on row 61 had 74 backend checks and 155 actual
 MongoDB/PostGIS/Redis integration cases. Row 62 passed its three-case Mongo
 auth integration file on disposable stores; the full suite was not repeated.
-The current app suite has 9 Node checks and 86 rendered Router checks, and
+The latest full app check has 11 Node checks and 87 rendered Router checks, and
 Android export passed. The earlier production image passed both owned-store
 and unconfigured smoke checks. Native device evidence and delivered OTP remain
 open. The browser check verified live development account, community and profile flows. Full per-task evidence and limits are in [implementation status](implementation-status.md)
 and the preserving local workbook. The editable Drive folder and GitHub Actions
-API remain blocked by this environment's proxy.
+API have been inaccessible from this environment in prior attempts.
 
 Current blockers include production identity, physical Android/audio proof,
 mapping and media provider terms, background tracking design, profile media and
