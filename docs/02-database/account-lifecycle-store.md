@@ -17,6 +17,11 @@ deadline. The intermediate `recovering` row retains its cycle and remains
 unauthorized for product operations while MongoDB is still inactive. A failed
 MongoDB step can be retried without inventing a new deadline. Finalization
 atomically sets `active` and clears the matching cycle after Mongo activation.
+An internal settlement operation can lock an expired `recovering` row while
+MongoDB atomically closes the same recovery challenge or confirms its recorded
+completion. The SQL transaction then restores `deactivated` or finishes
+`active`, respectively. A closed row retains its original deadline for later
+retention processing; no scheduled worker calls this operation yet.
 
 The store is **not registered in a NestJS module and has no public route**.
 The [internal Mongo proof methods](development-lifecycle-proof.md) now exist,

@@ -83,6 +83,39 @@ export class AccountLifecycleStore {
     });
   }
 
+  /** The caller must atomically close the matching Mongo recovery or observe
+   * its completion while this PostgreSQL row is locked. This can run after
+   * the deadline without extending the recovery window. */
+  async settleExpiredRecovery(identity: LifecycleIdentity, cycleId: string,
+    closeMongo: () => Promise<"completed" | "closed">): Promise<"completed" | "closed"> {
+    if (!uuid.test(cycleId)) throw new BadRequestException("Recovery cycle is invalid");
+    return accountTransaction(async (client) => {
+      const row = await locked(client, identity);
+      if (row.deletion_cycle_id !== cycleId || !row.recovery_until ||
+          !["recovering", "deactivated"].includes(row.state)) {
+        throw new ConflictException("Recovery settlement is unavailable");
+      }
+      const now = (await client.query<{ now: Date }>("SELECT clock_timestamp() AS now")).rows[0].now;
+      if (now < row.recovery_until) throw new ConflictException("Recovery settlement is unavailable");
+      const outcome = await closeMongo();
+      // A deactivated SQL row can also mean Mongo deactivation is unfinished.
+      // Never mistake that state for a successfully closed recovery.
+      if (row.state === "deactivated") {
+        if (outcome !== "closed") throw new ConflictException("Recovery settlement is unavailable");
+        return "closed";
+      }
+      if (outcome === "completed") {
+        await client.query(`UPDATE accounts SET state = 'active', deletion_cycle_id = NULL,
+          deletion_requested_at = NULL, recovery_until = NULL WHERE id = $1`, [row.id]);
+      } else if (outcome === "closed") {
+        await client.query("UPDATE accounts SET state = 'deactivated' WHERE id = $1", [row.id]);
+      } else {
+        throw new ConflictException("Recovery settlement is unavailable");
+      }
+      return outcome;
+    });
+  }
+
   /** A verified fresh Mongo session proves Mongo activation completed after
    * recovery. Bootstrap may repair a PostgreSQL cycle left by a lost response
    * or failed final cleanup. It never changes the account state. */

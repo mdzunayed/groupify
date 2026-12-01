@@ -16,7 +16,8 @@ type Pending = { challengeId: string; purpose: "register" | "login" | "deactivat
   expiresAt: Date; attempts: number; sessionId?: string; cycleId?: string };
 type Account = { _id: string; username: string; displayName: string; passwordHash: string;
   verified: boolean; active: boolean; pending?: Pending; createdAt: Date;
-  deletionCycleId?: string; deletionRequestedAt?: Date; recoveryUntil?: Date };
+  deletionCycleId?: string; deletionRequestedAt?: Date; recoveryUntil?: Date;
+  recoveryCompletedCycleId?: string; recoveryClosedCycleId?: string };
 type Session = { _id: string; accountId: string; tokenHash: string; expiresAt: Date; createdAt: Date; revokedAt?: Date };
 type RateBucket = { _id: string; count: number; expiresAt: Date };
 export type VerifiedExternalIdentity = Readonly<{ provider: string; issuer: string; subject: string; sessionId: string }>;
@@ -323,7 +324,7 @@ export class DevelopmentIdentityService implements OnApplicationShutdown {
       const updated = await accounts.findOneAndUpdate(eligible(),
       { $set: { active: false, deletionCycleId: cycle.cycleId,
         deletionRequestedAt: dates.requestedAt, recoveryUntil: dates.recoveryUntil },
-        $unset: { pending: "" } }, { returnDocument: "after" });
+        $unset: { pending: "", recoveryCompletedCycleId: "", recoveryClosedCycleId: "" } }, { returnDocument: "after" });
       if (!updated && !await accounts.findOne({ _id: proof.subject, active: false, deletionCycleId: cycle.cycleId })) {
         throw new UnauthorizedException("Account proof is invalid");
       }
@@ -337,7 +338,8 @@ export class DevelopmentIdentityService implements OnApplicationShutdown {
     await this.limitRequest(db, sourceAddress, selectedUsername);
     let account: Account | null;
     try { account = await db.collection<Account>("accounts").findOne({ username: selectedUsername,
-      verified: true, active: false, recoveryUntil: { $gt: new Date() } }); }
+      verified: true, active: false, recoveryClosedCycleId: { $exists: false },
+      recoveryUntil: { $gt: new Date() } }); }
     catch { throw new ServiceUnavailableException("Account database is unavailable"); }
     const valid = account ? await matchesPassword(selectedPassword, account.passwordHash) :
       await matchesPassword(selectedPassword, "scrypt-v1:00000000000000000000000000000000:" + "0".repeat(128));
@@ -346,7 +348,8 @@ export class DevelopmentIdentityService implements OnApplicationShutdown {
       expiresAt: new Date(Date.now() + challengeLifetimeMs), attempts: 0 };
     try {
       const updated = await db.collection<Account>("accounts").updateOne({ _id: account._id, active: false,
-        deletionCycleId: account.deletionCycleId, recoveryUntil: { $gt: new Date() } }, { $set: { pending } });
+        deletionCycleId: account.deletionCycleId, recoveryClosedCycleId: { $exists: false },
+        recoveryUntil: { $gt: new Date() } }, { $set: { pending } });
       if (!updated.matchedCount) throw new UnauthorizedException("Account proof is invalid");
     } catch (error) { if (error instanceof UnauthorizedException) throw error;
       throw new ServiceUnavailableException("Account database is unavailable"); }
@@ -389,11 +392,34 @@ export class DevelopmentIdentityService implements OnApplicationShutdown {
       await db.collection<Session>("sessions").updateMany({ accountId: proof.subject, revokedAt: { $exists: false } },
         { $set: { revokedAt: new Date() } });
       const account = await accounts.findOneAndUpdate(eligible(),
-      { $set: { active: true }, $unset: { pending: "", deletionCycleId: "", deletionRequestedAt: "", recoveryUntil: "" } },
+      { $set: { active: true, recoveryCompletedCycleId: proof.cycleId },
+        $unset: { pending: "", deletionCycleId: "", deletionRequestedAt: "", recoveryUntil: "", recoveryClosedCycleId: "" } },
       { returnDocument: "after" });
       if (!account) throw new UnauthorizedException("Account proof is invalid");
       return { accountId: account._id, username: account.username, displayName: account.displayName };
     } catch (error) { if (error instanceof UnauthorizedException) throw error;
+      throw new ServiceUnavailableException("Account database is unavailable"); }
+  }
+
+  /** An atomic fence for an expired PostgreSQL recovery. A concurrent Mongo
+   * activation either wins and leaves its completion marker, or loses because
+   * this update consumed the pending challenge. The SQL row stays locked by
+   * the caller until it commits the matching outcome. */
+  async closeExpiredRecovery(subject: string, cycleId: string): Promise<"completed" | "closed"> {
+    if (!/^[0-9a-f-]{36}$/i.test(subject) || !/^[0-9a-f-]{36}$/i.test(cycleId)) {
+      throw new BadRequestException("Recovery cycle is invalid");
+    }
+    const db = await this.db();
+    try {
+      const accounts = db.collection<Account>("accounts");
+      const closed = await accounts.findOneAndUpdate({ _id: subject, active: false,
+        deletionCycleId: cycleId, recoveryUntil: { $lte: new Date() } },
+      { $set: { recoveryClosedCycleId: cycleId }, $unset: { pending: "" } }, { returnDocument: "after" });
+      if (closed) return "closed";
+      const completed = await accounts.findOne({ _id: subject, active: true, recoveryCompletedCycleId: cycleId });
+      if (completed) return "completed";
+      throw new ConflictException("Recovery settlement is unavailable");
+    } catch (error) { if (error instanceof ConflictException) throw error;
       throw new ServiceUnavailableException("Account database is unavailable"); }
   }
 }

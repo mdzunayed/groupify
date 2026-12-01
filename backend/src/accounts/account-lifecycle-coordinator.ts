@@ -1,10 +1,11 @@
 import { ConflictException } from "@nestjs/common";
 
 import type { DevelopmentIdentityService } from "../identity/development-identity.service";
-import { AccountLifecycleStore } from "./account-lifecycle-store";
+import { AccountLifecycleStore, type LifecycleIdentity } from "./account-lifecycle-store";
 
 type ProofService = Pick<DevelopmentIdentityService,
-  "checkDeactivationChallenge" | "finishDeactivation" | "checkRecoveryChallenge" | "finishRecovery">;
+  "checkDeactivationChallenge" | "finishDeactivation" | "checkRecoveryChallenge" | "finishRecovery" |
+  "closeExpiredRecovery">;
 
 /** Internal sequence only. A public route also needs durable crash recovery,
  * response-loss handling and an approved erasure policy. */
@@ -25,5 +26,12 @@ export class AccountLifecycleCoordinator {
     const account = await this.identity.finishRecovery(proof);
     await this.store.finalizeRecovery(proof, proof.cycleId);
     return account;
+  }
+
+  /** Internal reconciliation entry point. A future worker can call this for
+   * a cycle it reads from PostgreSQL after its fixed deadline. */
+  async settleExpiredRecovery(identity: LifecycleIdentity, cycleId: string) {
+    return this.store.settleExpiredRecovery(identity, cycleId,
+      () => this.identity.closeExpiredRecovery(identity.subject, cycleId));
   }
 }

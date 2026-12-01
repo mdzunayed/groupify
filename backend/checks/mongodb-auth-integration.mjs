@@ -229,6 +229,57 @@ test('development password and OTP proof gates a recoverable cross-store account
     assert.equal((await fetch(`${base}/v1/accounts/bootstrap`, { method: 'POST', headers: freshHeaders })).status, 200);
     assert.deepEqual((await sql.query('SELECT state, deletion_cycle_id FROM accounts WHERE id = $1', [accountId])).rows[0],
       { state: 'active', deletion_cycle_id: null }, 'a verified fresh login repairs only the stale cycle');
+
+    const liveCoordinator = new AccountLifecycleCoordinator(identity, store);
+    const secondStart = await identity.startDeactivationChallenge(freshHeaders.Authorization, password, 'cycle-deactivation');
+    const secondCycle = await liveCoordinator.confirmDeactivation(freshHeaders.Authorization,
+      secondStart.challengeId, '222222', 'cycle-deactivation');
+    const secondRecovery = await identity.startRecoveryChallenge({ username: selectedUsername, password }, 'cycle-recovery');
+    const secondProof = await identity.checkRecoveryChallenge(secondRecovery.challengeId, '222222', 'cycle-recovery');
+    await store.beginRecovery(secondProof, secondCycle.cycleId);
+    await identity.finishRecovery(secondProof); // Mongo wins; SQL completion is lost.
+    await sql.query(`WITH expired AS (SELECT clock_timestamp() - interval '721 hours' AS value)
+      UPDATE accounts SET deletion_requested_at = expired.value,
+        recovery_until = expired.value + interval '720 hours' FROM expired WHERE id = $1`, [accountId]);
+    assert.equal(await liveCoordinator.settleExpiredRecovery(secondProof, secondCycle.cycleId), 'completed');
+    assert.deepEqual((await sql.query('SELECT state, deletion_cycle_id FROM accounts WHERE id = $1', [accountId])).rows[0],
+      { state: 'active', deletion_cycle_id: null });
+    await assert.rejects(liveCoordinator.settleExpiredRecovery(secondProof, secondCycle.cycleId), { status: 409 });
+
+    // Three 30-day cycles are compressed into one fixture; advance its
+    // username throttle window so the final cycle reaches settlement.
+    await db.collection('auth_rate_buckets').deleteOne({ _id: createHash('sha256')
+      .update(`username:${selectedUsername}`).digest('hex') });
+    const thirdLogin = await identity.login({ username: selectedUsername, password }, 'cycle-login');
+    const thirdToken = (await identity.verifyOtp({ challengeId: thirdLogin.challengeId, code: '222222' }, 'cycle-login')).accessToken;
+    const thirdAuthorization = `Bearer ${thirdToken}`;
+    const thirdStart = await identity.startDeactivationChallenge(thirdAuthorization, password, 'cycle-deactivation');
+    const thirdCycle = await liveCoordinator.confirmDeactivation(thirdAuthorization,
+      thirdStart.challengeId, '222222', 'cycle-deactivation');
+    const thirdRecovery = await identity.startRecoveryChallenge({ username: selectedUsername, password }, 'cycle-recovery');
+    const thirdProof = await identity.checkRecoveryChallenge(thirdRecovery.challengeId, '222222', 'cycle-recovery');
+    await store.beginRecovery(thirdProof, thirdCycle.cycleId);
+    await assert.rejects(liveCoordinator.settleExpiredRecovery(thirdProof, thirdCycle.cycleId), { status: 409 },
+      'an open recovery cannot be settled early');
+    await sql.query(`WITH expired AS (SELECT clock_timestamp() - interval '721 hours' AS value)
+      UPDATE accounts SET deletion_requested_at = expired.value,
+        recovery_until = expired.value + interval '720 hours' FROM expired WHERE id = $1`, [accountId]);
+    await db.collection('accounts').updateOne({ _id: mongoId }, { $set: {
+      deletionRequestedAt: new Date(Date.now() - 721 * 60 * 60 * 1000),
+      recoveryUntil: new Date(Date.now() - 60 * 60 * 1000),
+    } });
+    assert.equal(await liveCoordinator.settleExpiredRecovery(thirdProof, thirdCycle.cycleId), 'closed');
+    assert.equal(await liveCoordinator.settleExpiredRecovery(thirdProof, thirdCycle.cycleId), 'closed',
+      'a retry cannot reactivate an expired cycle');
+    assert.deepEqual((await sql.query('SELECT state, deletion_cycle_id FROM accounts WHERE id = $1', [accountId])).rows[0],
+      { state: 'deactivated', deletion_cycle_id: thirdCycle.cycleId });
+    const closedAccount = await db.collection('accounts').findOne({ _id: mongoId });
+    assert.equal(closedAccount.active, false);
+    assert.equal(closedAccount.recoveryClosedCycleId, thirdCycle.cycleId);
+    assert.equal(closedAccount.pending, undefined);
+    await assert.rejects(identity.finishRecovery(thirdProof), { status: 401 });
+    await assert.rejects(identity.startRecoveryChallenge({ username: selectedUsername, password }, 'cycle-recovery'), { status: 401 });
+    assert.equal((await fetch(`${base}/v1/auth/session`, { headers: { Authorization: thirdAuthorization } })).status, 401);
   } finally {
     if (mongoId) {
       await db.collection('sessions').deleteMany({ accountId: mongoId });

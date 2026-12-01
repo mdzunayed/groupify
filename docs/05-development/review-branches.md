@@ -79,6 +79,7 @@ increments; review ancestry before selecting a merge order.
 | 68 | [p5-lifecycle-coordinator](https://github.com/mdzunayed/groupify/tree/task/p5-lifecycle-coordinator): internal cross-store lifecycle sequence and injected-failure retry | Backend build and focused disposable Mongo/PostGIS retry checks; no public lifecycle or erasure |
 | 69 | [p5-recovery-reconciliation](https://github.com/mdzunayed/groupify/tree/task/p5-recovery-reconciliation): verified-login cleanup for partial recovery | 24 focused disposable Mongo/PostGIS authorization/lifecycle/authentication cases, backend and app checks; expired partial recovery still open |
 | 70 | [p5-recovery-pending-state](https://github.com/mdzunayed/groupify/tree/task/p5-recovery-pending-state): blocked SQL state until Mongo recovery completes | 24 disposable Mongo/PostGIS cases and 22-migration empty rollback/reapply passed; deadline settlement and public route remain open |
+| 71 | [p5-expired-recovery-settlement](https://github.com/mdzunayed/groupify/tree/task/p5-expired-recovery-settlement): internal cycle-fenced settlement of expired recovery | 161 disposable integration cases, 22-migration cycle, configured production image check and root lint/typecheck passed; hosted CI pending; public route and erasure remain open |
 
 The last full backend suite on row 61 had 74 backend checks and 155 actual
 MongoDB/PostGIS/Redis integration cases. Row 62 passed its three-case Mongo

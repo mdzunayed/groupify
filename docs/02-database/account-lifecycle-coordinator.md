@@ -27,12 +27,19 @@ already active row from earlier internal builds. It never reactivates a
 `deactivated` PostgreSQL row or trusts a caller-supplied account ID. Concurrent bootstraps are serialized by
 the account/identity row locks; a repeat is a no-op.
 
+An internal expired-recovery settlement now locks the exact PostgreSQL cycle
+after its fixed deadline and asks MongoDB to close that cycle. MongoDB consumes
+the pending challenge with an atomic update. If recovery activation already
+won, its cycle marker lets settlement finish the PostgreSQL activation instead.
+If closure wins, PostgreSQL returns to `deactivated` with the original cycle and
+deadline intact. Retrying a closed cycle is safe. No expired challenge can
+create a new recovery window, and neither outcome erases account data.
+
 These cases still need a durable reconciliation record/worker before public use:
 
 - A process crash after one store commits and before the other step begins.
-- A recovery step that fails or expires at the exact deadline while PostgreSQL
-  remains blocked in `recovering` and Mongo remains inactive. A worker must
-  eventually settle that unfinished attempt without granting access.
+- A scheduled worker must discover and invoke the internal settlement for
+  expired `recovering` rows, including after process restarts.
 - A response lost after Mongo recovery succeeds before the rider can establish
   a fresh login and complete bootstrap; the repair is deferred until that login.
 - A standalone Mongo account that was never bootstrapped to PostgreSQL.
