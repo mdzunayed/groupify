@@ -82,6 +82,25 @@ test('Mongo accounts, fixed OTP, account mapping and revocable sessions', async 
   assert.equal((await fetch(`${base}/v1/auth/session`, { headers: { Authorization: `Bearer ${newToken}` } })).status, 200);
 });
 
+test('registration initializes a brand-new Mongo database', async () => {
+  const originalDatabase = process.env.MONGODB_DATABASE;
+  const freshDatabase = `groupify_fresh_${randomUUID().replaceAll('-', '')}`;
+  const service = new DevelopmentIdentityService();
+  try {
+    process.env.MONGODB_DATABASE = freshDatabase;
+    assert.equal((await mongo.db(freshDatabase).listCollections({ name: 'accounts' }).toArray()).length, 0);
+    const { challengeId } = await service.register({ username: 'newrider', displayName: 'New Rider', password });
+    const verified = await service.verifyOtp({ challengeId, code: '222222' });
+    assert.equal(verified.account.username, 'newrider');
+    assert.equal((await mongo.db(freshDatabase).collection('accounts').indexes()).some(
+      (index) => index.name === 'pending.expiresAt_1'), false);
+  } finally {
+    await service.onApplicationShutdown();
+    process.env.MONGODB_DATABASE = originalDatabase;
+    await mongo.db(freshDatabase).dropDatabase();
+  }
+});
+
 test('shared Mongo counters bound password attempts and source traffic without storing raw identifiers', async () => {
   const unknown = `unknown_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
   for (let attempt = 0; attempt < 10; attempt++) {

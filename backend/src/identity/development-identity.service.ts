@@ -87,7 +87,10 @@ export class DevelopmentIdentityService implements OnApplicationShutdown {
         // when its OTP challenge expires. Remove the index created by older builds.
         try { await db.collection<Account>("accounts").dropIndex("pending.expiresAt_1"); }
         catch (error) {
-          if (!(typeof error === "object" && error !== null && "code" in error && error.code === 27)) throw error;
+          // A brand-new database has no accounts collection (26); an existing
+          // collection without the legacy index returns IndexNotFound (27).
+          if (!(typeof error === "object" && error !== null && "code" in error &&
+            (error.code === 26 || error.code === 27))) throw error;
         }
         await Promise.all([
           db.collection<Account>("accounts").createIndex({ username: 1 }, { unique: true }),
