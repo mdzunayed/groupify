@@ -79,4 +79,18 @@ export class AccountLifecycleStore {
         deletion_requested_at = NULL, recovery_until = NULL WHERE id = $1`, [row.id]);
     });
   }
+
+  /** A verified fresh Mongo session proves Mongo activation completed after
+   * recovery. Bootstrap may repair a PostgreSQL cycle left by a lost response
+   * or failed final cleanup. It never changes the account state. */
+  async reconcileRecoveredAfterLogin(identity: LifecycleIdentity): Promise<boolean> {
+    return accountTransaction(async (client) => {
+      const row = await locked(client, identity);
+      if (row.state !== "active") throw new ForbiddenException("Account access is not allowed");
+      if (!row.deletion_cycle_id) return false;
+      await client.query(`UPDATE accounts SET deletion_cycle_id = NULL,
+        deletion_requested_at = NULL, recovery_until = NULL WHERE id = $1`, [row.id]);
+      return true;
+    });
+  }
 }

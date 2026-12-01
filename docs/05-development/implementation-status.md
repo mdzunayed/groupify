@@ -24,10 +24,14 @@ See [open decisions](../00-product/open-decisions.md), the [architecture decisio
 
 ## Latest task
 
-See the newest dated entry for `task/p5-lifecycle-coordinator` and the
+See the newest dated entry for `task/p5-recovery-reconciliation` and the
 [review branch index](review-branches.md). Entries below are
 historical commit snapshots; later recorded hosted results supersede their earlier
 pending CI statements. Implementations remain in review; acceptance belongs to the owner.
+
+## 2026-12-01 — Verified-login cleanup of a recovered account cycle
+
+Branch `task/p5-recovery-reconciliation` follows the internal coordinator. If Mongo recovery succeeded but PostgreSQL cycle cleanup failed, the next verified Mongo session's account bootstrap now locks the exact mapped active PostgreSQL row and clears the stale cycle. It never activates a deactivated row. A disposable fixture injects a failure after Mongo activation, confirms old bearer rejection and stale SQL state, then logs in again and verifies bootstrap repairs the row; focused account authorization/lifecycle/authentication integration checks pass. The deadline case where PostgreSQL is active but Mongo remains inactive still needs durable reconciliation before a public route. No erasure or Phase 5 acceptance is claimed.
 
 ## 2026-12-01 — Internal lifecycle coordinator and partial-failure retries
 

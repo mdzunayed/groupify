@@ -189,24 +189,37 @@ test('development password and OTP proof gates a recoverable cross-store account
     const recoveryProof = await identity.checkRecoveryChallenge(renewedRecovery.challengeId, '222222', 'cycle-recovery');
     assert.equal(recoveryProof.cycleId, cycle.cycleId);
     let failRecoveryOnce = true;
+    let failCleanupOnce = true;
     const recover = new AccountLifecycleCoordinator({
       checkRecoveryChallenge: identity.checkRecoveryChallenge.bind(identity),
       finishRecovery: async (...args) => {
         if (failRecoveryOnce) { failRecoveryOnce = false; throw new Error('synthetic Mongo outage'); }
         return identity.finishRecovery(...args);
       },
-    }, store);
+    }, {
+      beginRecovery: store.beginRecovery.bind(store),
+      finalizeRecovery: async (...args) => {
+        if (failCleanupOnce) { failCleanupOnce = false; throw new Error('synthetic SQL cleanup outage'); }
+        return store.finalizeRecovery(...args);
+      },
+    });
     await assert.rejects(recover.confirmRecovery(renewedRecovery.challengeId, '222222', 'cycle-recovery'),
       /synthetic Mongo outage/);
     assert.equal((await sql.query('SELECT state, deletion_cycle_id FROM accounts WHERE id = $1', [accountId])).rows[0].state, 'active');
     assert.equal((await fetch(`${base}/v1/auth/session`, { headers })).status, 401);
-    assert.equal((await recover.confirmRecovery(renewedRecovery.challengeId, '222222', 'cycle-recovery')).accountId, mongoId);
+    await assert.rejects(recover.confirmRecovery(renewedRecovery.challengeId, '222222', 'cycle-recovery'),
+      /synthetic SQL cleanup outage/);
     assert.equal((await fetch(`${base}/v1/auth/session`, { headers })).status, 401,
       'old sessions must not revive after recovery');
     const login = await identity.login({ username: selectedUsername, password }, 'cycle-login');
     const next = await identity.verifyOtp({ challengeId: login.challengeId, code: '222222' }, 'cycle-login');
-    assert.equal((await fetch(`${base}/v1/auth/session`, { headers: { Authorization: `Bearer ${next.accessToken}` } })).status, 200);
-    assert.equal((await sql.query('SELECT state, deletion_cycle_id FROM accounts WHERE id = $1', [accountId])).rows[0].state, 'active');
+    const freshHeaders = { Authorization: `Bearer ${next.accessToken}` };
+    assert.equal((await fetch(`${base}/v1/auth/session`, { headers: freshHeaders })).status, 200);
+    assert.equal((await sql.query('SELECT deletion_cycle_id FROM accounts WHERE id = $1', [accountId])).rows[0].deletion_cycle_id,
+      cycle.cycleId, 'the failed cleanup leaves the original cycle attached');
+    assert.equal((await fetch(`${base}/v1/accounts/bootstrap`, { method: 'POST', headers: freshHeaders })).status, 200);
+    assert.deepEqual((await sql.query('SELECT state, deletion_cycle_id FROM accounts WHERE id = $1', [accountId])).rows[0],
+      { state: 'active', deletion_cycle_id: null }, 'a verified fresh login repairs only the stale cycle');
   } finally {
     if (mongoId) {
       await db.collection('sessions').deleteMany({ accountId: mongoId });

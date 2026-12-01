@@ -56,6 +56,17 @@ test('one deactivation cycle has a fixed 720-hour deadline and blocks protected 
   assert.equal(await active.withActiveAccount('fixture', async (_client, account) => account.id), accountId);
 });
 
+test('a verified-login repair clears only an active leftover recovery cycle', async () => {
+  const store = new AccountLifecycleStore();
+  const cycle = await store.beginDeactivation(identity);
+  await assert.rejects(store.reconcileRecoveredAfterLogin(identity), { status: 403 });
+  await store.beginRecovery(identity, cycle.cycleId);
+  assert.equal(await store.reconcileRecoveredAfterLogin(identity), true);
+  assert.equal(await store.reconcileRecoveredAfterLogin(identity), false);
+  assert.deepEqual((await admin.query('SELECT state, deletion_cycle_id FROM accounts WHERE id = $1', [accountId])).rows[0],
+    { state: 'active', deletion_cycle_id: null });
+});
+
 test('recovery after the fixed deadline is denied without reactivating the account', async () => {
   const store = new AccountLifecycleStore();
   const cycle = await store.beginDeactivation(identity);
