@@ -28,8 +28,13 @@ delete accounts or shared records.
 `npm run account:reconcile-deactivation` similarly finishes up to 100
 PostgreSQL-accepted `deactivating` cycles per run, including when the original
 OTP challenge has expired. Both commands require development/test identity
-mode and report only counts; schedule and monitor them before exposing any
-account lifecycle route.
+mode and report only counts; schedule and monitor them before enabling the
+development lifecycle routes.
+For manual development testing, set `GROUPIFY_DEV_ACCOUNT_LIFECYCLE_ENABLED=true`
+alongside the MongoDB auth variables. The password/test-OTP deactivation and
+recovery endpoints in the [authentication guide](../docs/authentication-backend.md)
+disable and restore access without deleting data. They remain off by default
+and outside development/test.
 Explicit internal provisioning can atomically create an account/link or resolve
 the same existing active identity. Concurrent attempts converge without orphan
 accounts; inactive mappings are never reactivated. The [development bootstrap API](../docs/03-api/development-account-bootstrap.md) invokes provisioning explicitly; authentication alone never creates an account.

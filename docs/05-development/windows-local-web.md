@@ -59,3 +59,14 @@ For local browser testing, no Clerk configuration is needed. MongoDB holds
 authentication accounts; PostgreSQL/PostGIS continues to hold rides and
 location data. For native device testing, use a private trusted HTTPS API and
 an Android development build.
+
+For optional development account deactivation/recovery, set
+`$env:GROUPIFY_DEV_ACCOUNT_LIFECYCLE_ENABLED = "true"` in Terminal 1 and
+`$env:EXPO_PUBLIC_GROUPIFY_DEV_ACCOUNT_LIFECYCLE_ENABLED = "true"` in Terminal 2
+before starting each process. The Profile screen then offers deactivation and
+the login screen offers recovery. Both require the password and test code
+`222222`; deactivation retains data. There is no automatic reconciliation
+schedule in this local setup. If a process stops during a transition, run
+`npm run account:reconcile-deactivation` and
+`npm run account:reconcile-expired` from `backend` with the same variables
+after restarting the database services.

@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 import { NestFactory } from '@nestjs/core';
 import { MongoClient } from 'mongodb';
 import pg from 'pg';
+import { assertDocumentedResponse } from './api-contract.mjs';
 const require = createRequire(import.meta.url);
 const execute = promisify(execFile);
 async function reconcileExpired() {
@@ -321,6 +322,78 @@ test('development password and OTP proof gates a recoverable cross-store account
     await db.collection('auth_rate_buckets').deleteMany({ _id: { $in: [
       'source:cycle-registration', 'source:cycle-deactivation', 'source:cycle-recovery', 'source:cycle-login',
       `username:${selectedUsername}`,
+    ].map((value) => createHash('sha256').update(value).digest('hex')) } });
+  }
+});
+
+test('opt-in HTTP deactivation retains data and recovery requires fresh proof and sign-in', async () => {
+  const selectedUsername = `httpcycle_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
+  const db = mongo.db(process.env.MONGODB_DATABASE);
+  const identity = app.get(DevelopmentIdentityService);
+  const sql = new pg.Client({ connectionString: process.env.DATABASE_URL });
+  const savedFlag = process.env.GROUPIFY_DEV_ACCOUNT_LIFECYCLE_ENABLED;
+  let mongoId, accountId;
+  await sql.connect();
+  try {
+    process.env.GROUPIFY_DEV_ACCOUNT_LIFECYCLE_ENABLED = 'false';
+    assert.equal((await post('recovery/challenge', { username: selectedUsername, password })).status, 503,
+      'the public lifecycle is disabled unless explicitly opted in');
+    const registration = await identity.register({ username: selectedUsername, displayName: 'HTTP Rider', password }, 'http-cycle-setup');
+    const verified = await identity.verifyOtp({ challengeId: registration.challengeId, code: '222222' }, 'http-cycle-setup');
+    mongoId = verified.account.accountId;
+    const token = verified.accessToken;
+    const bootstrap = await fetch(`${base}/v1/accounts/bootstrap`, {
+      method: 'POST', headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(bootstrap.status, 201);
+    accountId = (await bootstrap.json()).accountId;
+    process.env.GROUPIFY_DEV_ACCOUNT_LIFECYCLE_ENABLED = 'true';
+    assert.equal((await post('deactivation/challenge', { password: 'wrong-password' }, token)).status, 401);
+    const challenge = await post('deactivation/challenge', { password }, token);
+    assert.equal(challenge.status, 200);
+    const { challengeId } = await assertDocumentedResponse(challenge, '/v1/auth/deactivation/challenge', 'post');
+    assert.equal((await post('verify', { challengeId, code: '222222' })).status, 401,
+      'a deactivation challenge cannot mint a login session');
+    assert.equal((await post('deactivation/confirm', { challengeId, code: '000000' }, token)).status, 401);
+    const confirmation = await post('deactivation/confirm', { challengeId, code: '222222' }, token);
+    assert.equal(confirmation.status, 200);
+    const result = await assertDocumentedResponse(confirmation, '/v1/auth/deactivation/confirm', 'post');
+    assert.equal(result.deactivated, true);
+    assert.equal(new Date(result.recoveryUntil).getTime() > Date.now(), true);
+    assert.equal((await sql.query('SELECT state FROM accounts WHERE id = $1', [accountId])).rows[0].state, 'deactivated');
+    assert.equal((await db.collection('accounts').findOne({ _id: mongoId })).active, false);
+    assert.equal((await fetch(`${base}/v1/auth/session`, { headers: { Authorization: `Bearer ${token}` } })).status, 401);
+    assert.equal((await post('recovery/challenge', { username: selectedUsername, password: 'wrong-password' })).status, 401);
+    const recoveryChallenge = await post('recovery/challenge', { username: selectedUsername, password });
+    assert.equal(recoveryChallenge.status, 200);
+    const { challengeId: recoveryId } = await assertDocumentedResponse(recoveryChallenge, '/v1/auth/recovery/challenge', 'post');
+    assert.equal((await post('recovery/confirm', { challengeId: recoveryId, code: '000000' })).status, 401);
+    const recovered = await post('recovery/confirm', { challengeId: recoveryId, code: '222222' });
+    assert.equal(recovered.status, 200);
+    assert.deepEqual(await assertDocumentedResponse(recovered, '/v1/auth/recovery/confirm', 'post'), { recovered: true });
+    assert.equal((await sql.query('SELECT state FROM accounts WHERE id = $1', [accountId])).rows[0].state, 'active');
+    assert.equal((await db.collection('accounts').findOne({ _id: mongoId })).active, true);
+    assert.equal((await fetch(`${base}/v1/auth/session`, { headers: { Authorization: `Bearer ${token}` } })).status, 401,
+      'recovery never revives an old bearer');
+    const login = await identity.login({ username: selectedUsername, password }, 'http-cycle-login');
+    const fresh = await identity.verifyOtp({ challengeId: login.challengeId, code: '222222' }, 'http-cycle-login');
+    assert.equal((await fetch(`${base}/v1/accounts/bootstrap`, {
+      method: 'POST', headers: { Authorization: `Bearer ${fresh.accessToken}` },
+    })).status, 200);
+  } finally {
+    if (savedFlag === undefined) delete process.env.GROUPIFY_DEV_ACCOUNT_LIFECYCLE_ENABLED;
+    else process.env.GROUPIFY_DEV_ACCOUNT_LIFECYCLE_ENABLED = savedFlag;
+    if (accountId) {
+      await sql.query('DELETE FROM external_identities WHERE account_id = $1', [accountId]);
+      await sql.query('DELETE FROM accounts WHERE id = $1', [accountId]);
+    }
+    await sql.end();
+    if (mongoId) {
+      await db.collection('sessions').deleteMany({ accountId: mongoId });
+      await db.collection('accounts').deleteOne({ _id: mongoId });
+    }
+    await db.collection('auth_rate_buckets').deleteMany({ _id: { $in: [
+      'source:http-cycle-setup', 'source:http-cycle-login', `username:${selectedUsername}`,
     ].map((value) => createHash('sha256').update(value).digest('hex')) } });
   }
 });
