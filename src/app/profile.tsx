@@ -3,7 +3,7 @@ import { fetch as expoFetch } from "expo/fetch";
 import { useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Button } from "../components/Button";
@@ -12,6 +12,7 @@ import { Entrance } from "../components/Entrance";
 import { StateNotice } from "../components/StateNotice";
 import { StateScreen } from "../components/StateScreen";
 import { TextField } from "../components/TextField";
+import { allowLocalWebHttp } from "../lib/api-base-url";
 import { createProfileApi, ProfileApiError, type ProfileRecord, type RiderType } from "../lib/profile-api";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 
@@ -49,7 +50,8 @@ function ProfileEditor({ accountName, getToken }: { accountName: string; getToke
 
   let api: ReturnType<typeof createProfileApi> | null = null;
   try {
-    api = createProfileApi({ baseUrl: process.env.EXPO_PUBLIC_GROUPIFY_API_URL, getToken, fetcher: expoFetch });
+    api = createProfileApi({ baseUrl: process.env.EXPO_PUBLIC_GROUPIFY_API_URL, getToken,
+      fetcher: expoFetch, allowLocalHttp: allowLocalWebHttp(Platform.OS) });
   } catch { /* The configuration notice below explains the unavailable service. */ }
 
   function apply(saved: ProfileRecord | null) {

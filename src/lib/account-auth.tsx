@@ -2,6 +2,8 @@ import * as SecureStore from "expo-secure-store";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Platform } from "react-native";
 
+import { allowLocalWebHttp, apiBaseUrl } from "./api-base-url";
+
 const storageKey = "groupify_account_session_v1";
 type Account = { accountId: string; username: string; displayName: string };
 type State = { loaded: boolean; token: string | null; account: Account | null; unavailable: boolean };
@@ -23,13 +25,9 @@ const accountShape = (value: unknown): value is Account => {
 };
 class AuthRequestError extends Error { constructor(message: string, readonly status: number) { super(message); } }
 function baseUrl() {
-  const value = process.env.EXPO_PUBLIC_GROUPIFY_API_URL?.trim();
+  const value = apiBaseUrl(process.env.EXPO_PUBLIC_GROUPIFY_API_URL, allowLocalWebHttp(Platform.OS));
   if (!value) throw new Error("Sign-in service is not configured.");
-  try {
-    const url = new URL(value);
-    if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) throw new Error();
-    return url.toString().replace(/\/+$/, "");
-  } catch { throw new Error("Sign-in service is not configured."); }
+  return value;
 }
 async function storedToken() {
   if (Platform.OS === "web") return typeof sessionStorage === "undefined" ? null : sessionStorage.getItem(storageKey);

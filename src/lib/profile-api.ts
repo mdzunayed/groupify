@@ -1,3 +1,5 @@
+import { apiBaseUrl } from "./api-base-url.ts";
+
 export type RiderType = "motorcycle" | "bicycle";
 export type ProfileText = Readonly<{ profileId: string; displayName: string; riderType: RiderType; vehicleDescription: string | null; version: string }>;
 export type ProfileRecord = Readonly<{ profile: ProfileText; etag: string }>;
@@ -15,7 +17,7 @@ export class ProfileApiError extends Error {
 
 type TransportResponse = { status: number; redirected?: boolean; headers: { get(name: string): string | null }; json(): Promise<unknown> };
 export type ProfileTransport = (url: string, init: { method: string; headers: Record<string, string>; body?: string; signal?: AbortSignal; credentials: "omit"; redirect: "error" }) => Promise<TransportResponse>;
-type Options = { baseUrl: string | undefined; getToken: () => Promise<string | null>; fetcher?: ProfileTransport };
+type Options = { baseUrl: string | undefined; getToken: () => Promise<string | null>; fetcher?: ProfileTransport; allowLocalHttp?: boolean };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 function fail(kind: ProfileFailure): never { throw new ProfileApiError(kind); }
 function object(value: unknown): value is Record<string, unknown> { return !!value && typeof value === "object" && !Array.isArray(value); }
@@ -26,13 +28,8 @@ function canonicalText(value: unknown, maximum: number) {
       return point < 0xd800 || point > 0xdfff;
     });
 }
-function baseUrl(value: string | undefined) {
-  try {
-    if (!value?.trim()) return fail("configuration");
-    const url = new URL(value.trim());
-    if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) return fail("configuration");
-    return url.toString().replace(/\/+$/, "");
-  } catch { return fail("configuration"); }
+function baseUrl(value: string | undefined, allowLocalHttp = false) {
+  return apiBaseUrl(value, allowLocalHttp) ?? fail("configuration");
 }
 function statusFailure(status: number): never {
   if (status === 401) return fail("authentication");
@@ -70,7 +67,7 @@ function payload(input: Partial<ProfileInput>) {
 
 /** Current account session token only; never choose a JWT template or store/log credentials. */
 export function createProfileApi(options: Options) {
-  const base = baseUrl(options.baseUrl);
+  const base = baseUrl(options.baseUrl, options.allowLocalHttp);
   const fetcher: ProfileTransport = options.fetcher ?? globalThis.fetch;
   async function request(path: string, method: string, body?: string, etag?: string, signal?: AbortSignal) {
     if (signal?.aborted) return fail("cancelled");

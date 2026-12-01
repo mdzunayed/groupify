@@ -21,6 +21,7 @@ import { RideMap } from "../components/RideMap";
 import { StateNotice } from "../components/StateNotice";
 import { StateScreen } from "../components/StateScreen";
 import { TextField } from "../components/TextField";
+import { allowLocalWebHttp } from "../lib/api-base-url";
 import { ProfileApiError } from "../lib/profile-api";
 import { createRidesApi, RidesApiError, type Community, type CommunityRole, type Ride, type RideEvent, type RideHistoryEntry, type RideIntent, type RidePoint, type RideStatistics, type RoutePlan } from "../lib/rides-api";
 import { colors, radius, spacing, typography } from "../theme/tokens";
@@ -116,7 +117,8 @@ function RideWorkspace({ identityKey, getToken }: { identityKey: string; getToke
     let checking = false;
     let foreground = AppState.currentState === "active";
     let client: ReturnType<typeof createRidesApi>;
-    try { client = createRidesApi({ baseUrl: process.env.EXPO_PUBLIC_GROUPIFY_API_URL, getToken, fetcher: expoFetch }); }
+    try { client = createRidesApi({ baseUrl: process.env.EXPO_PUBLIC_GROUPIFY_API_URL, getToken,
+      fetcher: expoFetch, allowLocalHttp: allowLocalWebHttp(Platform.OS) }); }
     catch { return; }
     async function check() {
       if (!foreground || checking || abort.signal.aborted) return;
@@ -151,7 +153,8 @@ function RideWorkspace({ identityKey, getToken }: { identityKey: string; getToke
     return () => { abort.abort(); clearInterval(timer); subscription?.remove(); };
   }, [eventCommunityId, eventBaseline, blocked, getToken]);
   let api: ReturnType<typeof createRidesApi> | null = null;
-  try { api = createRidesApi({ baseUrl: process.env.EXPO_PUBLIC_GROUPIFY_API_URL, getToken, fetcher: expoFetch }); }
+  try { api = createRidesApi({ baseUrl: process.env.EXPO_PUBLIC_GROUPIFY_API_URL, getToken,
+    fetcher: expoFetch, allowLocalHttp: allowLocalWebHttp(Platform.OS) }); }
   catch { /* The configuration notice provides the next action. */ }
 
   const canManage = role === "Leader" || role === "Co-leader";

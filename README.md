@@ -2,7 +2,7 @@
 
 Groupify is a mobile-first app for motorcycle and bicycle communities to plan rides, share routes, and coordinate during an active ride. This repository contains the Expo app and a NestJS backend. The project is under active development; [implementation status](docs/05-development/implementation-status.md) records the current scope and evidence.
 
-Development sign-up and login use MongoDB accounts with a fixed test OTP `222222`. PostgreSQL/PostGIS owns community, ride, route, and location data. [Authentication setup](docs/authentication.md) explains the local services and HTTPS API configuration.
+Development sign-up and login use MongoDB accounts with a fixed test OTP `222222`. PostgreSQL/PostGIS owns community, ride, route, and location data. [Authentication setup](docs/authentication.md) explains the local services and API configuration.
 
 ## Get started
 
@@ -16,7 +16,9 @@ Development sign-up and login use MongoDB accounts with a fixed test OTP `222222
 
 2. Configure and start the local backend
 
-   Follow [authentication setup](docs/authentication.md) for MongoDB, PostgreSQL/PostGIS, Redis, migrations, and the HTTPS API origin.
+   Follow [authentication setup](docs/authentication.md) for MongoDB, PostgreSQL/PostGIS, Redis, migrations, and the API origin.
+
+   On a Windows PC, use the [local web sign-up guide](docs/05-development/windows-local-web.md) to start all services and set the Expo API address.
 
 3. Start the app
 
@@ -26,8 +28,8 @@ Development sign-up and login use MongoDB accounts with a fixed test OTP `222222
 
 Expo Router screens live in `src/app`. The authenticated Home screen shows current communities; Rides and Profile load their data when opened. Native location, map, and encrypted queue features require an Android development build and device verification.
 
-The app uses a MongoDB-backed development account login with username, password, and test OTP `222222`. Configure `EXPO_PUBLIC_GROUPIFY_API_URL` as a trusted HTTPS backend origin and the server-side MongoDB settings. See [authentication setup](docs/authentication.md). The fixed OTP is enabled only in development/test.
-The rider-details screen also needs a trusted HTTPS `EXPO_PUBLIC_GROUPIFY_API_URL` and a configured development backend. It loads the saved text profile when opened and starts a new profile with the account name. See [the profile client guide](docs/05-development/profile-client.md) for scope and validation limits.
+The app uses a MongoDB-backed development account login with username, password, and test OTP `222222`. Configure `EXPO_PUBLIC_GROUPIFY_API_URL` and the server-side MongoDB settings. Expo web development on the same PC may call a loopback HTTP API; Android/iOS and production still require HTTPS. See [authentication setup](docs/authentication.md). The fixed OTP is enabled only in development/test.
+The rider-details screen uses the same configured API address. It loads the saved text profile when opened and starts a new profile with the account name. See [the profile client guide](docs/05-development/profile-client.md) for scope and validation limits.
 
 The signed-in Rides screen supports the development community and ride workflows described in [the ride contract](docs/03-api/development-rides.md). The [Phase 8 map preview](docs/05-development/map-route-foundation.md) displays saved waypoints on an Android development build. It uses a bundled coordinate background by default. A licensed public HTTPS map style can be configured through `EXPO_PUBLIC_GROUPIFY_MAP_STYLE_URL` after provider review; no provider key or tile source is bundled.
 

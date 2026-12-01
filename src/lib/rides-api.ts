@@ -34,7 +34,7 @@ export type RideChatMessage = Readonly<{ id: string; sequence: string; senderAcc
 export type RideChatPage = Readonly<{ rideId: string; communityId: string; messages: readonly RideChatMessage[]; nextCursor: string | null }>;
 export type RideChatReceiptSummary = Readonly<{ messageId: string; intendedRecipients: number;
   deliveredRecipients: number; readRecipients: number }>;
-type Options = { baseUrl: string | undefined; getToken: () => Promise<string | null>; fetcher?: ProfileTransport };
+type Options = { baseUrl: string | undefined; getToken: () => Promise<string | null>; fetcher?: ProfileTransport; allowLocalHttp?: boolean };
 type Response = Awaited<ReturnType<ProfileTransport>>;
 export class RidesApiError extends Error {
   constructor(readonly kind: ProfileFailure | "not-found") { super("Ride request failed."); this.name = "RidesApiError"; }

@@ -8,18 +8,19 @@ includes pictures; the UI does not claim completion or gate unrelated features.
 ## Configuration and entry
 
 Use the pinned Node version and locked install. Copy the blank `.env.example`
-and configure `EXPO_PUBLIC_GROUPIFY_API_URL` with the trusted development API HTTPS base URL.
+and configure `EXPO_PUBLIC_GROUPIFY_API_URL` with the development API base URL.
 No credentials, query or fragment are accepted in that URL; an optional path
 prefix is retained. Public environment values are bundled, so never put a secret
-in either setting. Restart Expo after changes. HTTP/TLS validation is not weakened
-for a local server. An appropriate HTTPS development endpoint is required.
+in either setting. Restart Expo after changes. Only Expo web development on the
+same PC may use a loopback HTTP API. Native and production builds require HTTPS.
 
 The backend needs its separate server-only development identity configuration,
 PostGIS/Redis and applied migrations; see [backend setup](../../backend/README.md)
 and [the actual text API](../03-api/self-profile-text.md). It rejects disabled,
 unconfigured or production identity verification. The client uses its current MongoDB account bearer session. Native device evidence remains pending.
-The backend allows explicitly configured development browser origins; this Android-first task
-does not silently add an origin policy or claim a working live web flow.
+The backend allows explicitly configured development browser origins. A local
+browser registration and profile flow was exercised with a disposable stack;
+native device evidence remains pending.
 
 Home opens the protected `/profile` route. Opening Profile requests account
 bootstrap, followed by a profile GET. Only a correlated JSON 404 opens a new

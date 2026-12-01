@@ -76,6 +76,18 @@ test("untrusted or absent API configuration never obtains a token or sends a req
   }
 });
 
+test("profile client uses a loopback HTTP API only with the explicit local web option", async () => {
+  const calls = [];
+  const api = createProfileApi({ baseUrl: "http://127.0.0.1:3000/", allowLocalHttp: true,
+    getToken: async () => "fixture-token", fetcher: async (...args) => {
+      calls.push(args); return response(201, { accountId: id });
+    } });
+  await api.bootstrap();
+  assert.equal(calls[0][0], "http://127.0.0.1:3000/v1/accounts/bootstrap");
+  assert.throws(() => createProfileApi({ baseUrl: "http://192.168.1.2:3000", allowLocalHttp: true,
+    getToken: async () => "fixture-token" }), failure("configuration"));
+});
+
 test("missing, failed or malformed authentication never reaches transport", async () => {
   for (const getToken of [async () => null, async () => "contains space", async () => "fixture\r\nmarker", async () => { throw new Error("synthetic sensitive marker"); }]) {
     let sent = false;

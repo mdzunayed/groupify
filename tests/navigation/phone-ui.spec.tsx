@@ -2,7 +2,17 @@ import { userEvent } from '@testing-library/react-native';
 import { fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import { login, register, resetIdentity, verify } from './auth';
 const user = userEvent.setup();
-beforeEach(() => resetIdentity());
+beforeEach(() => { resetIdentity(); process.env.EXPO_PUBLIC_GROUPIFY_API_URL = 'https://api.example.invalid'; });
+afterEach(() => { delete process.env.EXPO_PUBLIC_GROUPIFY_API_URL; });
+
+it('does not collect credentials when the sign-in service is not configured', async () => {
+  delete process.env.EXPO_PUBLIC_GROUPIFY_API_URL;
+  await renderRouter('./src/app');
+  expect(screen.getByText('Sign-in is unavailable')).toBeVisible();
+  expect(screen.queryByLabelText('Password')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Create account' })).toBeNull();
+  expect(register).not.toHaveBeenCalled();
+});
 
 it('creates an account and verifies the fixed test code', async () => {
   await renderRouter('./src/app');

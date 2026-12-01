@@ -4,7 +4,7 @@ import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { BottomTabs } from "../components/BottomTabs";
@@ -13,6 +13,7 @@ import { Button } from "../components/Button";
 import { Entrance } from "../components/Entrance";
 import { SignOutButton } from "../components/SignOutButton";
 import { StateNotice } from "../components/StateNotice";
+import { allowLocalWebHttp } from "../lib/api-base-url";
 import { createRidesApi, type Community } from "../lib/rides-api";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 
@@ -34,7 +35,8 @@ function HomeDashboard({ displayName, getToken }: { displayName: string | null; 
     const abort = new AbortController();
     async function load() {
       try {
-        const api = createRidesApi({ baseUrl: process.env.EXPO_PUBLIC_GROUPIFY_API_URL, getToken, fetcher: expoFetch });
+        const api = createRidesApi({ baseUrl: process.env.EXPO_PUBLIC_GROUPIFY_API_URL, getToken,
+          fetcher: expoFetch, allowLocalHttp: allowLocalWebHttp(Platform.OS) });
         await api.bootstrap(abort.signal);
         const page = await api.communities(undefined, abort.signal);
         if (!abort.signal.aborted) setOverview({ status: "ready", communities: page.communities, hasMore: page.nextCursor !== null });

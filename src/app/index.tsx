@@ -7,8 +7,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BrandMark } from "../components/BrandMark";
 import { Button } from "../components/Button";
 import { Entrance } from "../components/Entrance";
+import { StateNotice } from "../components/StateNotice";
 import { TextField } from "../components/TextField";
 import { useAccountAuth } from "../lib/account-auth";
+import { allowLocalWebHttp, apiBaseUrl } from "../lib/api-base-url";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 
 type Mode = "register" | "login";
@@ -24,6 +26,7 @@ export default function Index() {
   const [challengeId, setChallengeId] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const apiConfigured = apiBaseUrl(process.env.EXPO_PUBLIC_GROUPIFY_API_URL, allowLocalWebHttp(Platform.OS)) !== null;
   function switchMode(next: Mode) { setMode(next); setStep("credentials"); setOtp(""); setChallengeId(""); setError(""); }
   async function submit() {
     if (busy) return;
@@ -54,7 +57,10 @@ export default function Index() {
         <Text style={styles.eyebrow}>{step === "otp" ? "ONE MORE STEP" : mode === "register" ? "JOIN THE RIDE" : "WELCOME BACK"}</Text>
         <Text accessibilityRole="header" style={styles.title}>{step === "otp" ? "Verify your account" : mode === "register" ? "Create your account" : "Welcome back"}</Text>
       </Entrance>
-      {step === "credentials" ? <View style={styles.fields}>
+      {!apiConfigured ? <StateNotice kind="error" title="Sign-in is unavailable"
+        message={process.env.NODE_ENV === "development"
+          ? "Start the local API, set EXPO_PUBLIC_GROUPIFY_API_URL, then restart Expo. See the Windows local setup guide."
+          : "Please try again later."} /> : step === "credentials" ? <View style={styles.fields}>
         {mode === "register" ? <TextField label="Name" value={displayName} onChangeText={setDisplayName} autoComplete="name" editable={!busy} placeholder="Your name" /> : null}
         <TextField label="Username" value={username} onChangeText={setUsername} autoCapitalize="none" autoCorrect={false} editable={!busy} placeholder="At least 3 characters" />
         <TextField label="Password" value={password} onChangeText={setPassword} secureTextEntry editable={!busy} placeholder="At least 10 characters" />

@@ -3,7 +3,8 @@ import { act, renderRouter, screen, waitFor } from 'expo-router/testing-library'
 
 import { resetIdentity, retrySession, setIdentity, signOut } from './auth';
 
-beforeEach(() => { resetIdentity(); });
+beforeEach(() => { resetIdentity(); process.env.EXPO_PUBLIC_GROUPIFY_API_URL = 'https://api.example.invalid'; });
+afterEach(() => { delete process.env.EXPO_PUBLIC_GROUPIFY_API_URL; });
 const user = userEvent.setup();
 
 it('redirects a signed-out home deep link to the public route', async () => {
