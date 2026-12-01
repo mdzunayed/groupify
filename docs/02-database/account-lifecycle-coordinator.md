@@ -33,13 +33,17 @@ the pending challenge with an atomic update. If recovery activation already
 won, its cycle marker lets settlement finish the PostgreSQL activation instead.
 If closure wins, PostgreSQL returns to `deactivated` with the original cycle and
 deadline intact. Retrying a closed cycle is safe. No expired challenge can
-create a new recovery window, and neither outcome erases account data.
+create a new recovery window, and neither outcome erases account data. The
+bounded `account:reconcile-expired` command discovers up to 100 expired
+`recovering` rows per run, holds an advisory lock against another copy of the
+job, and reports outcome counts. A scheduler or operator must invoke it; it is
+limited to development/test Mongo identity mode.
 
-These cases still need a durable reconciliation record/worker before public use:
+These cases still need resolution before public use:
 
 - A process crash after one store commits and before the other step begins.
-- A scheduled worker must discover and invoke the internal settlement for
-  expired `recovering` rows, including after process restarts.
+- The reconciliation command needs a deployment schedule, monitoring and
+  failure retry policy before public lifecycle use.
 - A response lost after Mongo recovery succeeds before the rider can establish
   a fresh login and complete bootstrap; the repair is deferred until that login.
 - A standalone Mongo account that was never bootstrapped to PostgreSQL.

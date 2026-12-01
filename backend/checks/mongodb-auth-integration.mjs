@@ -1,11 +1,18 @@
 import assert from 'node:assert/strict';
 import { before, after, test } from 'node:test';
 import { createHash, randomUUID } from 'node:crypto';
+import { execFile } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { promisify } from 'node:util';
 import { NestFactory } from '@nestjs/core';
 import { MongoClient } from 'mongodb';
 import pg from 'pg';
 const require = createRequire(import.meta.url);
+const execute = promisify(execFile);
+async function reconcileExpired() {
+  const run = await execute(process.execPath, [require.resolve('../dist/accounts/reconcile-expired-recoveries.js')]);
+  return JSON.parse(run.stdout.trim());
+}
 const { AppModule } = require('../dist/app.module.js');
 const { DevelopmentIdentityService } = require('../dist/identity/development-identity.service.js');
 const { AccountLifecycleStore } = require('../dist/accounts/account-lifecycle-store.js');
@@ -241,7 +248,8 @@ test('development password and OTP proof gates a recoverable cross-store account
     await sql.query(`WITH expired AS (SELECT clock_timestamp() - interval '721 hours' AS value)
       UPDATE accounts SET deletion_requested_at = expired.value,
         recovery_until = expired.value + interval '720 hours' FROM expired WHERE id = $1`, [accountId]);
-    assert.equal(await liveCoordinator.settleExpiredRecovery(secondProof, secondCycle.cycleId), 'completed');
+    assert.deepEqual(await reconcileExpired(), { event: 'expired_recovery_reconciled', selected: 1,
+      completed: 1, closed: 0, failed: 0 });
     assert.deepEqual((await sql.query('SELECT state, deletion_cycle_id FROM accounts WHERE id = $1', [accountId])).rows[0],
       { state: 'active', deletion_cycle_id: null });
     await assert.rejects(liveCoordinator.settleExpiredRecovery(secondProof, secondCycle.cycleId), { status: 409 });
@@ -268,9 +276,12 @@ test('development password and OTP proof gates a recoverable cross-store account
       deletionRequestedAt: new Date(Date.now() - 721 * 60 * 60 * 1000),
       recoveryUntil: new Date(Date.now() - 60 * 60 * 1000),
     } });
-    assert.equal(await liveCoordinator.settleExpiredRecovery(thirdProof, thirdCycle.cycleId), 'closed');
+    assert.deepEqual(await reconcileExpired(), { event: 'expired_recovery_reconciled', selected: 1,
+      completed: 0, closed: 1, failed: 0 });
     assert.equal(await liveCoordinator.settleExpiredRecovery(thirdProof, thirdCycle.cycleId), 'closed',
       'a retry cannot reactivate an expired cycle');
+    assert.deepEqual(await reconcileExpired(), { event: 'expired_recovery_reconciled', selected: 0,
+      completed: 0, closed: 0, failed: 0 }, 'settled rows leave the retry queue');
     assert.deepEqual((await sql.query('SELECT state, deletion_cycle_id FROM accounts WHERE id = $1', [accountId])).rows[0],
       { state: 'deactivated', deletion_cycle_id: thirdCycle.cycleId });
     const closedAccount = await db.collection('accounts').findOne({ _id: mongoId });

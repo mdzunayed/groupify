@@ -24,10 +24,14 @@ See [open decisions](../00-product/open-decisions.md), the [architecture decisio
 
 ## Latest task
 
-See the newest dated entry for `task/p5-expired-recovery-settlement` and the
+See the newest dated entry for `task/p5-expired-recovery-job` and the
 [review branch index](review-branches.md). Entries below are
 historical commit snapshots; later recorded hosted results supersede their earlier
 pending CI statements. Implementations remain in review; acceptance belongs to the owner.
+
+## 2026-12-01 — Bounded expired-recovery reconciliation job
+
+Branch `task/p5-expired-recovery-job` follows the cycle-fenced settlement branch. A development/test-only command scans up to 100 expired PostgreSQL `recovering` cycles per run, takes a job advisory lock, calls the exact Mongo/PostgreSQL settlement, and reports only completed/closed/failed counts. The disposable fixture launches the command as a separate process for both outcomes and confirms a second run has no rows. The full 161-case integration suite, 74 backend checks, empty 22-migration cycle, configured production container smoke and root lint/typecheck passed. A deployment schedule, operational monitoring, public lifecycle flow, retention approval, erasure and Phase 5 acceptance remain open.
 
 ## 2026-12-01 — Internal settlement for expired recovery
 

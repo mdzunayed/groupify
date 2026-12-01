@@ -19,6 +19,12 @@ PostgreSQL `recovering` row left by a completed Mongo recovery. It never
 reactivates a `deactivated` row;
 the [reconciliation limits](../docs/02-database/account-lifecycle-coordinator.md)
 must be resolved before a public lifecycle route.
+For development/test recovery cycles that expire in PostgreSQL's blocked
+`recovering` state, `npm run account:reconcile-expired` performs one bounded
+reconciliation pass after `npm run build`. It needs the same database/MongoDB
+variables as the development backend. A scheduler is not configured; run it
+again if its JSON result reports `selected: 100` or any failures. It does not
+delete accounts or shared records.
 Explicit internal provisioning can atomically create an account/link or resolve
 the same existing active identity. Concurrent attempts converge without orphan
 accounts; inactive mappings are never reactivated. The [development bootstrap API](../docs/03-api/development-account-bootstrap.md) invokes provisioning explicitly; authentication alone never creates an account.
