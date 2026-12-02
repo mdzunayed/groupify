@@ -1,55 +1,63 @@
-# Phase 5 completion path
+# Phase 5 status and acceptance evidence
 
-Phase 5 is **not complete**. The current MongoDB account flow is a development
-login using the fixed test code `222222`; it is not the tracker’s delivered phone
-OTP or a production identity system. PostgreSQL/PostGIS still owns app and ride
-data. The local web fix on `task/p5-windows-local-login` only makes the existing
-development flow usable on one PC.
+Phase 5 remains **in progress**. The development identity system uses MongoDB
+accounts, password hashes, revocable bearer sessions and fixed test OTP
+`222222`. PostgreSQL/PostGIS holds app and ride data. Clerk is not in the
+runtime. The fixed OTP and all destructive account routes are limited to
+development/test configuration; they are unsuitable for production identity.
 
-| Tracker task | Current evidence | Needed for Phase 5 |
+| Tracker task | Implemented on `task/p5-retention-policy-contract` | Remaining acceptance evidence |
 | --- | --- | --- |
-| T040 Phone OTP | Fixed development OTP, five-minute challenge and attempt limits | Delivered, account-bound OTP and recovery delivery policy; provider and device evidence |
-| T041 Registration/login | MongoDB username/password, OTP verification and browser flow | Production identity/migration plan and native validation |
-| T042 Sessions | Hashed, expiring bearer sessions, explicit logout and active-account checks | Lifecycle-wide revocation and recovery checks, native persistence and device evidence |
-| T043 Rider profile | Own text profile and browser editor | Picture storage/access/erasure, complete profile policy and native validation |
-| T044 Deactivation/recovery | Blocked cross-store transitions, password/test-OTP proof, bounded reconciliation commands and opt-in development HTTP/app flows that retain data | Deployment schedule/monitoring, native device validation, production proof and concurrent boundary tests |
-| T045 Deletion/retention | No erasure worker | Approved category rules, cross-store erasure, shared-record treatment, legal holds and backup/restore proof |
-| T046 Auth security | Rate limits, safe errors and existing integration checks | Full lifecycle abuse/race checks, production OTP and device security evidence |
+| T040 OTP | Purpose-bound registration, login, recovery, deactivation and deletion challenges; expiry and attempt limits | Physical device proof; real delivery is deferred by the owner until after the development phase |
+| T041 Registration/login | MongoDB account creation and verified login, web and app flow | Native device proof; production identity configuration is deferred |
+| T042 Sessions | Hashed expiring sessions, revocation on logout/deactivation/deletion and active-account checks | Native persistence and deployed lifecycle validation |
+| T043 Rider profile | Active-self text and sanitized 512-pixel PNG photo GET/PUT/DELETE, stored under the SQL profile FK; app picker/display/remove | Physical Android camera roll and image round trip |
+| T044 Deactivation/recovery | Fresh password/test-OTP proof, fixed 720-hour recovery cycle, crash reconciliation and maintenance loop | Deployment supervision, alerting and physical Android validation |
+| T045 Deletion/retention | Separate deletion challenge, default-off HTTP/app request, scoped holds, due-account worker, SQL/Mongo redaction, local photo/queue removal, shared ride/chat/SOS retention command | Backup rotation and restore suppression drill, deployed operations, legal review, provider-copy inventory |
+| T046 Auth security | Denied inactive access, bounded OTP attempts, stale-session rejection, concurrent hold/recovery/erasure integration fixtures | Physical device security proof; production OTP is deferred |
 
-The owner approved **password plus a fresh OTP challenge** as the development
-proof for deactivation and recovery, using `222222` for now, and a strict 30-day
-recovery window. This permits a development lifecycle implementation after a
-cross-store transition and retry contract is specified. It does not approve
-using the fixed OTP in production or treating an existing session as fresh proof.
-
-The owner chose **category-specific retention rules**. Before irreversible
-erasure, record an explicit rule for each category: Mongo credentials/sessions,
-profile text and media, detailed location and device queues, community
-membership/leadership, shared ride and route history, chat, SOS/emergency
-evidence, operational logs, provider copies and backups. Each rule needs its
-retention start and end, redaction or deletion action, legal exceptions and
-restore behavior. Shared records have foreign-key dependencies and may contain
-other riders' data; deleting the Mongo account alone cannot be called permanent
+The owner approved the [category-specific product retention schedule](../00-product/bangladesh-retention-proposal.md)
+for Bangladesh and asked to keep the test OTP temporarily. The schedule is a
+product rule, not verified Bangladesh law. `202 Accepted` for a deletion request
+means inactive with erasure pending; only the due job may report local erasure
+complete. A legal hold or unresolved SOS blocks the due job and emits a
+nonzero maintenance result. Shared completed rides have independent 90-day chat
+and 12-month resolved SOS/ride cleanup; active scoped holds stop their affected
 deletion.
 
-The owner identified **Bangladesh** as the applicable jurisdiction. A
-[category-specific proposal](../00-product/bangladesh-retention-proposal.md) is
-ready for product and legal review; it is not enabled or accepted as law.
+## Local development operations
 
-## Execution order
+Set `NODE_ENV=development`, `GROUPIFY_DEV_AUTH_ENABLED=true`, the MongoDB and
+PostGIS variables, and explicitly enable
+`GROUPIFY_DEV_ACCOUNT_LIFECYCLE_ENABLED=true` and
+`GROUPIFY_DEV_ACCOUNT_ERASURE_ENABLED=true` for the deletion request flow. Run
+`npm run build` from `backend/`, then run `npm run account:maintenance` under a
+service supervisor. It repeats reconciliation, account erasure, detailed
+location purge and shared-record retention every 60 seconds by default.
+`GROUPIFY_ACCOUNT_MAINTENANCE_ONCE=true` runs one cycle. Its structured JSON
+contains per-job counts; alert on `healthy:false`, blocked or failed erasure,
+missing cycles, or stalled completion. The runner and HTTP route refuse
+production configuration. Backups must not restore erased records into service.
 
-1. Verify the current development login and access-denial behavior, including
-   OTP lockout and inactive-account rejection, against disposable stores.
-2. Specify and implement development-only deactivation/recovery with fresh
-   password/OTP proof, a single server-timed deletion cycle and session
-   revocation. Make retries and Mongo/PostgreSQL partial failures safe. Do not
-   expose a deletion-success claim until the erasure path exists.
-3. Approve the category rules and implement/verify erasure, legal exceptions and
-   restore suppression. Test the 30-day boundary and concurrent work.
-4. Complete profile media, delivered OTP/production identity and physical
-   Android validation. Reconcile the tracker only after evidence and owner
-   acceptance.
+## What is still required to mark Phase 5 complete
 
-The current [lifecycle contract draft](../02-database/account-profile-contract.md)
-contains proposed SQL states and transition semantics, but predates the MongoDB
-account change. It is a design input, not an implemented API or retention policy.
+1. Select deployment and backup storage, implement encrypted backup rotation
+   within 30 days, and prove restore suppression on an isolated restore before
+   reopening access. Maintain the minimal erasure ledger outside the restored
+   stores for the backup lifetime. Inventory logs and provider-held copies.
+2. Have the Bangladesh policy reviewed against current applicable obligations;
+   configure designated hold operators, review cadence and unresolved SOS
+   handling. A hold currently delays the entire account erasure job, so
+   category-specific partial erasure is still needed if a hold persists.
+3. Deploy and supervise the maintenance process with alerts and a real schedule.
+   Run recovery, erasure, hold/release and photo flows on a physical Android
+   build. Accessing this chat on an Android phone does not give the cloud
+   workspace access to its app runtime or test results.
+The owner's decision to keep the test OTP does not block this development
+milestone. It remains a separate production release requirement.
+
+Disposable MongoDB/PostGIS integration and app checks verify code behavior,
+not deployed backups, legal interpretation or physical Android behavior.
+The latest disposable run passed 168 backend integration cases and a 27-migration
+rollback/reapply cycle; 74 backend unit checks, app typecheck/lint, 11 app unit
+checks, 88 navigation checks and Android JavaScript export also passed.

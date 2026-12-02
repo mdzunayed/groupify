@@ -1,9 +1,10 @@
 import { useAccountAuth } from "../lib/account-auth";
 import { fetch as expoFetch } from "expo/fetch";
+import * as ImagePicker from "expo-image-picker";
 import { useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Button } from "../components/Button";
@@ -14,6 +15,7 @@ import { StateScreen } from "../components/StateScreen";
 import { TextField } from "../components/TextField";
 import { allowLocalWebHttp } from "../lib/api-base-url";
 import { createProfileApi, ProfileApiError, type ProfileRecord, type RiderType } from "../lib/profile-api";
+import { createProfilePhotoApi } from "../lib/profile-photo-api";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 
 export default function Profile() {
@@ -30,17 +32,24 @@ export default function Profile() {
 
 function ProfileEditor({ accountName, getToken }: { accountName: string; getToken: () => Promise<string | null> }) {
   const insets = useSafeAreaInsets();
-  const { startDeactivation, confirmDeactivation } = useAccountAuth();
+  const { startDeactivation, confirmDeactivation, startDeletion, confirmDeletion } = useAccountAuth();
   const [deactivationPassword, setDeactivationPassword] = useState("");
   const [deactivationCode, setDeactivationCode] = useState("");
   const [deactivationChallenge, setDeactivationChallenge] = useState("");
   const [deactivationBusy, setDeactivationBusy] = useState(false);
   const [deactivationError, setDeactivationError] = useState("");
+  const [deletionPassword, setDeletionPassword] = useState("");
+  const [deletionCode, setDeletionCode] = useState("");
+  const [deletionChallenge, setDeletionChallenge] = useState("");
+  const [deletionBusy, setDeletionBusy] = useState(false);
+  const [deletionError, setDeletionError] = useState("");
   const [opened, setOpened] = useState(false);
   const [record, setRecord] = useState<ProfileRecord | null>(null);
   const [displayName, setDisplayName] = useState("");
   const [riderType, setRiderType] = useState<RiderType | null>(null);
   const [vehicleDescription, setVehicleDescription] = useState("");
+  const [photoUri, setPhotoUri] = useState<string | null>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
   const [busy, setBusy] = useState<"open" | "save" | null>(null);
   const [reloadRequired, setReloadRequired] = useState(false);
   const [blocked, setBlocked] = useState(false);
@@ -55,8 +64,11 @@ function ProfileEditor({ accountName, getToken }: { accountName: string; getToke
   }, []);
 
   let api: ReturnType<typeof createProfileApi> | null = null;
+  let photoApi: ReturnType<typeof createProfilePhotoApi> | null = null;
   try {
     api = createProfileApi({ baseUrl: process.env.EXPO_PUBLIC_GROUPIFY_API_URL, getToken,
+      fetcher: expoFetch, allowLocalHttp: allowLocalWebHttp(Platform.OS) });
+    photoApi = createProfilePhotoApi({ baseUrl: process.env.EXPO_PUBLIC_GROUPIFY_API_URL, getToken,
       fetcher: expoFetch, allowLocalHttp: allowLocalWebHttp(Platform.OS) });
   } catch { /* The configuration notice below explains the unavailable service. */ }
 
@@ -70,6 +82,35 @@ function ProfileEditor({ accountName, getToken }: { accountName: string; getToke
   }
 
   function edited() { if (notice && !notice.error) setNotice(null); }
+
+  async function choosePhoto() {
+    if (!photoApi || photoBusy || blocked || !opened || !record) return;
+    setPhotoBusy(true); setNotice(null);
+    try {
+      const selected = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"],
+        allowsEditing: true, aspect: [1, 1], quality: 0.7, base64: true, exif: false });
+      if (selected.canceled) return;
+      const jpeg = selected.assets[0]?.base64;
+      if (!jpeg) throw new Error("The selected picture could not be read.");
+      const uri = await photoApi.put(jpeg);
+      if (active.current) { setPhotoUri(uri); setNotice({ title: "Picture saved", message: "Your profile picture has been updated." }); }
+    } catch (error) {
+      if (active.current) setNotice({ title: "Picture could not be saved",
+        message: error instanceof ProfileApiError && error.kind === "invalid" ? "Choose a JPEG or PNG picture under 3 MB." :
+          error instanceof Error ? error.message : "Please try again.", error: true });
+    } finally { if (active.current) setPhotoBusy(false); }
+  }
+
+  async function removePhoto() {
+    if (!photoApi || photoBusy || blocked) return;
+    setPhotoBusy(true); setNotice(null);
+    try {
+      await photoApi.remove();
+      if (active.current) { setPhotoUri(null); setNotice({ title: "Picture removed", message: "Your profile picture has been removed." }); }
+    } catch {
+      if (active.current) setNotice({ title: "Picture could not be removed", message: "Please try again.", error: true });
+    } finally { if (active.current) setPhotoBusy(false); }
+  }
 
   async function request(operation: "open" | "save") {
     if (!api || pending.current || blocked || (operation === "save" && reloadRequired)) return;
@@ -87,6 +128,10 @@ function ProfileEditor({ accountName, getToken }: { accountName: string; getToke
         if (!opened) await api.bootstrap(abort.signal);
         const saved = await api.get(abort.signal);
         if (active.current && !abort.signal.aborted) apply(saved);
+        if (saved && photoApi) {
+          try { const uri = await photoApi.get(); if (active.current && !abort.signal.aborted) setPhotoUri(uri); }
+          catch { if (active.current && !abort.signal.aborted) setNotice({ title: "Picture unavailable", message: "Your details loaded, but the picture could not be loaded. Try again later.", error: true }); }
+        } else if (active.current && !abort.signal.aborted) setPhotoUri(null);
       } else {
         const input = { displayName, riderType: riderType!, vehicleDescription };
         const saved = record ? await api.update(input, record, abort.signal) : await api.create(input, abort.signal);
@@ -140,6 +185,14 @@ function ProfileEditor({ accountName, getToken }: { accountName: string; getToke
           <ActivityIndicator color={colors.brand} /><Text style={styles.body}>Loading your details…</Text>
         </View> : <Button label="Try loading details again" onPress={() => { void request("open"); }} /> : null}
         {opened ? <>
+          {record ? <View style={styles.photoCard}>
+            {photoUri ? <Image source={{ uri: photoUri }} style={styles.photo} accessibilityLabel="Your profile picture" /> :
+              <View style={styles.photoPlaceholder}><Text style={styles.body}>No picture yet</Text></View>}
+            <Button label={photoUri ? "Change picture" : "Add picture"} loadingLabel="Saving picture…" loading={photoBusy}
+              disabled={photoBusy || !!busy} onPress={() => { void choosePhoto(); }} />
+            {photoUri ? <Button label="Remove picture" variant="text" disabled={photoBusy || !!busy}
+              onPress={() => { void removePhoto(); }} /> : null}
+          </View> : null}
           <TextField label="Display name" value={displayName} onChangeText={(value) => { setDisplayName(value); edited(); }} editable={!busy} autoCapitalize="words" accessibilityHint="Required. Up to 80 characters." />
           <View style={styles.choices}>
             <Text style={styles.label}>Riding type (required)</Text>
@@ -184,6 +237,35 @@ function ProfileEditor({ accountName, getToken }: { accountName: string; getToke
         </>}
         {deactivationError ? <Text accessibilityRole="alert" style={styles.error}>{deactivationError}</Text> : null}
       </View> : null}
+      {process.env.EXPO_PUBLIC_GROUPIFY_DEV_ACCOUNT_ERASURE_ENABLED === "true" ? <View style={styles.accountCard}>
+        <Text accessibilityRole="header" style={styles.sectionTitle}>Request account deletion</Text>
+        <Text style={styles.body}>This signs you out and stops account access now. Your data is scheduled for deletion after the 30-day recovery period. Shared ride and safety records may be retained or redacted under the retention policy and a valid legal hold. Deletion is not immediate.</Text>
+        {!deletionChallenge ? <>
+          <TextField label="Confirm password for deletion" value={deletionPassword} onChangeText={setDeletionPassword}
+            secureTextEntry editable={!deletionBusy} />
+          <Button label="Continue deletion request" loadingLabel="Checking password…" loading={deletionBusy}
+            disabled={!deletionPassword || deletionBusy} onPress={() => { void (async () => {
+              setDeletionBusy(true); setDeletionError("");
+              try { setDeletionChallenge(await startDeletion(deletionPassword)); setDeletionPassword(""); }
+              catch (error) { setDeletionError(error instanceof Error ? error.message : "Could not start deletion."); }
+              finally { setDeletionBusy(false); }
+            })(); }} />
+        </> : <>
+          <TextField label="Test code for deletion" value={deletionCode} onChangeText={(value) => setDeletionCode(value.replace(/\D/g, "").slice(0, 6))}
+            keyboardType="number-pad" maxLength={6} editable={!deletionBusy} placeholder="222222" />
+          <Button label="Confirm deletion request" loadingLabel="Requesting deletion…" loading={deletionBusy}
+            disabled={deletionCode.length !== 6 || deletionBusy} onPress={() => { void (async () => {
+              setDeletionBusy(true); setDeletionError("");
+              try { await confirmDeletion(deletionChallenge, deletionCode); }
+              catch (error) { setDeletionError(error instanceof Error ? error.message : "Could not confirm deletion."); }
+              finally { setDeletionBusy(false); }
+            })(); }} />
+          <Button label="Start again" variant="text" disabled={deletionBusy} onPress={() => {
+            setDeletionChallenge(""); setDeletionCode(""); setDeletionError("");
+          }} />
+        </>}
+        {deletionError ? <Text accessibilityRole="alert" style={styles.error}>{deletionError}</Text> : null}
+      </View> : null}
     </ScrollView><BottomTabs active="profile" bottomInset={insets.bottom} /></View>
   );
 }
@@ -198,6 +280,10 @@ const styles = StyleSheet.create({
   label: { ...typography.bodySmall, color: colors.text },
   loadingRow: { flexDirection: "row", alignItems: "center", gap: spacing.md, padding: spacing.lg },
   choices: { gap: spacing.sm, backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: radius.xl, padding: spacing.lg },
+  photoCard: { alignItems: "center", gap: spacing.md, padding: spacing.lg, borderWidth: 1, borderColor: colors.border, borderRadius: radius.xl, backgroundColor: colors.surface },
+  photo: { width: 144, height: 144, borderRadius: 72 },
+  photoPlaceholder: { width: 144, height: 144, borderRadius: 72, borderWidth: 1, borderColor: colors.border,
+    backgroundColor: colors.background, alignItems: "center", justifyContent: "center" },
   choice: { minHeight: 48, padding: spacing.md, borderWidth: 1, borderColor: colors.textMuted, borderRadius: radius.lg, backgroundColor: colors.surface },
   selected: { borderColor: colors.brand, borderWidth: 2 },
   accountCard: { gap: spacing.md, padding: spacing.lg, borderWidth: 1, borderColor: colors.border, borderRadius: radius.xl, backgroundColor: colors.surface },

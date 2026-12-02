@@ -98,3 +98,8 @@ export async function openLocationQueue(identityKey: string, communityId: string
     },
   });
 }
+
+export async function clearLocationQueueForIdentity(identityKey: string): Promise<void> {
+  if (!identityKey) throw new Error("Location queue identity is unavailable");
+  await (await connection()).runAsync("DELETE FROM pending_ride_locations WHERE identity_key = ?", [identityKey]);
+}

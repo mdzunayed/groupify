@@ -295,6 +295,47 @@
         ]
       }
     },
+    "/v1/me/profile/photo": {
+      "get": {
+        "operationId": "getOwnProfilePhoto", "tags": ["Profiles"],
+        "summary": "Read the active caller's own profile photo",
+        "description": "Returns only the caller-owned, metadata-stripped 512 by 512 PNG. No-store; no other-user profile-photo access.",
+        "security": [{ "DevelopmentBearer": [] }],
+        "responses": {
+          "200": { "description": "Owned PNG picture", "content": {
+            "image/png": { "schema": { "type": "string", "format": "binary" } }
+          } },
+          "default": { "$ref": "#/components/responses/HttpError" }
+        }
+      },
+      "put": {
+        "operationId": "putOwnProfilePhoto", "tags": ["Profiles"],
+        "summary": "Replace the active caller's own profile photo",
+        "description": "Accepts up to 3 MB of JPEG or PNG from an active account with an existing text profile. Re-encodes to a 512 by 512 PNG without source metadata and stores it in PostgreSQL. Unknown formats and oversized images fail closed.",
+        "security": [{ "DevelopmentBearer": [] }],
+        "requestBody": { "required": true, "content": {
+          "image/jpeg": { "schema": { "type": "string", "format": "binary" } },
+          "image/png": { "schema": { "type": "string", "format": "binary" } }
+        } },
+        "responses": {
+          "200": { "description": "Photo replaced", "content": { "application/json": { "schema": {
+            "type": "object", "additionalProperties": false, "required": ["updated", "digest"],
+            "properties": { "updated": { "type": "boolean", "enum": [true] },
+              "digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" } }
+          } } } },
+          "default": { "$ref": "#/components/responses/HttpError" }
+        }
+      },
+      "delete": {
+        "operationId": "deleteOwnProfilePhoto", "tags": ["Profiles"],
+        "summary": "Remove the active caller's own profile photo",
+        "security": [{ "DevelopmentBearer": [] }],
+        "responses": {
+          "204": { "description": "Owned picture absent" },
+          "default": { "$ref": "#/components/responses/HttpError" }
+        }
+      }
+    },
     "/v1/communities": {
       "post": {
         "operationId": "createDevelopmentCommunity",
@@ -2663,6 +2704,59 @@
           "default": {
             "$ref": "#/components/responses/HttpError"
           }
+        }
+      }
+    },
+    "/v1/auth/deletion/challenge": {
+      "post": {
+        "operationId": "startDevelopmentAccountDeletion",
+        "tags": ["Auth"],
+        "summary": "Start an opt-in development account deletion request",
+        "description": "Development/test only. Requires the current bearer and password. A separate fresh test OTP challenge is issued; deactivation challenges cannot confirm deletion. No data is erased by this step.",
+        "security": [{ "DevelopmentBearer": [] }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": {
+            "type": "object", "additionalProperties": false, "required": ["password"],
+            "properties": { "password": { "type": "string" } }
+          } } }
+        },
+        "responses": {
+          "200": { "description": "Purpose-bound challenge created", "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/AuthChallenge" } }
+          } },
+          "429": { "$ref": "#/components/responses/HttpError" },
+          "default": { "$ref": "#/components/responses/HttpError" }
+        }
+      }
+    },
+    "/v1/auth/deletion/confirm": {
+      "post": {
+        "operationId": "confirmDevelopmentAccountDeletion",
+        "tags": ["Auth"],
+        "summary": "Deactivate and queue a development account for erasure",
+        "description": "Development/test only. Requires the matching fresh deletion challenge and test OTP 222222. Revokes all sessions. HTTP 202 means the account is inactive and erasure is pending for the original 720-hour deadline, subject to scoped legal holds. It never claims that data has already been erased.",
+        "security": [{ "DevelopmentBearer": [] }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": {
+            "type": "object", "additionalProperties": false, "required": ["challengeId", "code"],
+            "properties": { "challengeId": { "type": "string", "format": "uuid" },
+              "code": { "type": "string", "pattern": "^[0-9]{6}$" } }
+          } } }
+        },
+        "responses": {
+          "202": { "description": "Account inactive; erasure queued, not completed", "content": {
+            "application/json": { "schema": {
+              "type": "object", "additionalProperties": false,
+              "required": ["deactivated", "erasurePending", "recoveryUntil"],
+              "properties": { "deactivated": { "type": "boolean", "enum": [true] },
+                "erasurePending": { "type": "boolean", "enum": [true] },
+                "recoveryUntil": { "type": "string", "format": "date-time" } }
+            } }
+          } },
+          "429": { "$ref": "#/components/responses/HttpError" },
+          "default": { "$ref": "#/components/responses/HttpError" }
         }
       }
     },

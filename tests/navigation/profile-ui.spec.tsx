@@ -1,10 +1,12 @@
 import { userEvent } from '@testing-library/react-native';
 import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import { fetch as expoFetch } from 'expo/fetch';
+import * as ImagePicker from 'expo-image-picker';
 
 import { getToken, resetIdentity, setIdentity } from './auth';
 
 const fetcher = jest.mocked(expoFetch);
+jest.mock('expo-image-picker', () => ({ launchImageLibraryAsync: jest.fn() }));
 const id = '00000000-0000-4000-8000-000000000001';
 const requestId = '00000000-0000-4000-8000-000000000002';
 const original = { profileId: id, displayName: 'Fixture Rider', riderType: 'bicycle', vehicleDescription: null, version: '1' };
@@ -22,13 +24,16 @@ beforeEach(() => {
   resetIdentity({ isSignedIn: true });
   process.env.EXPO_PUBLIC_GROUPIFY_API_URL = 'https://api.example.invalid';
   fetcher.mockReset();
+  jest.mocked(ImagePicker.launchImageLibraryAsync).mockReset();
 });
 afterEach(() => { delete process.env.EXPO_PUBLIC_GROUPIFY_API_URL; });
 
 async function open(result = saved()) {
   fetcher.mockResolvedValueOnce(bootstrap()).mockResolvedValueOnce(result);
+  if (result.status === 200) fetcher.mockResolvedValueOnce(missing());
   await renderRouter('./src/app', { initialUrl: '/profile' });
   await screen.findByLabelText('Display name');
+  if (result.status === 200) await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(3));
 }
 
 it('protects a profile deep link and discards the private route on session loss', async () => {
@@ -58,7 +63,7 @@ it.each([undefined, 'http://api.example.invalid'])('shows unavailable configurat
 });
 
 it('loads existing details on entry and saves using the full current edit tag', async () => {
-  fetcher.mockResolvedValueOnce(bootstrap()).mockResolvedValueOnce(saved());
+  fetcher.mockResolvedValueOnce(bootstrap()).mockResolvedValueOnce(saved()).mockResolvedValueOnce(missing());
   await renderRouter('./src/app', { initialUrl: '/profile' });
   expect(await screen.findByLabelText('Display name')).toHaveDisplayValue('Fixture Rider');
   expect(screen.getByRole('radio', { name: 'Bicycle' })).toBeChecked();
@@ -66,13 +71,33 @@ it('loads existing details on entry and saves using the full current edit tag', 
   fetcher.mockResolvedValueOnce(saved({ ...original, displayName: 'Updated Fixture', version: '2' }));
   await user.press(saveButton());
   expect(await screen.findByText('Details saved')).toBeVisible();
-  const [url, init] = fetcher.mock.calls[2];
+  const [url, init] = fetcher.mock.calls[3];
   expect(url).toBe('https://api.example.invalid/v1/me/profile');
   expect(init).toMatchObject({ method: 'PATCH', credentials: 'omit', redirect: 'error', headers: { 'If-Match': `"profile-${id}-1"` } });
   expect(JSON.parse(init!.body as string)).toEqual({ displayName: 'Updated Fixture', riderType: 'bicycle', vehicleDescription: '' });
-  expect(getToken.mock.calls).toEqual([[], [], []]);
+  expect(getToken.mock.calls).toEqual([[], [], [], []]);
   await fireEvent.changeText(screen.getByLabelText('Display name'), 'Unsaved Fixture');
   expect(screen.queryByText('Details saved')).toBeNull();
+});
+
+it('chooses, displays and removes the owned profile picture', async () => {
+  await open();
+  const jpeg = '/9j/4AAQSkZJRgABAQABAAEAAQ==';
+  jest.mocked(ImagePicker.launchImageLibraryAsync).mockResolvedValue({ canceled: false,
+    assets: [{ uri: 'file:///private-fixture.jpg', base64: jpeg, width: 1, height: 1 }] });
+  fetcher.mockResolvedValueOnce(response(200, { updated: true, digest: 'a'.repeat(64) }))
+    .mockResolvedValueOnce({ status: 200, redirected: false, headers: { get: (name: string) =>
+      name === 'content-type' ? 'image/png' : name === 'cache-control' ? 'no-store' : null },
+    arrayBuffer: async () => new Uint8Array([137, 80, 78, 71]).buffer } as Awaited<ReturnType<typeof expoFetch>>);
+  await user.press(screen.getByRole('button', { name: 'Add picture' }));
+  expect(await screen.findByLabelText('Your profile picture')).toBeVisible();
+  expect(fetcher.mock.calls[3][0]).toBe('https://api.example.invalid/v1/me/profile/photo');
+  expect(fetcher.mock.calls[3][1]).toMatchObject({ method: 'PUT',
+    headers: { 'Content-Type': 'image/jpeg' } });
+  fetcher.mockResolvedValueOnce(response(204, {}));
+  await user.press(screen.getByRole('button', { name: 'Remove picture' }));
+  await waitFor(() => expect(screen.queryByLabelText('Your profile picture')).toBeNull());
+  expect(fetcher.mock.calls[5][1]?.method).toBe('DELETE');
 });
 
 it('creates text details only after confirmed absence and validates required fields before posting', async () => {
@@ -93,7 +118,8 @@ it('creates text details only after confirmed absence and validates required fie
 
 it('disables duplicate opens and saves, locks editing while pending and waits for confirmed success', async () => {
   let finish!: (value: Awaited<ReturnType<typeof expoFetch>>) => void;
-  fetcher.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; })).mockResolvedValueOnce(saved());
+  fetcher.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }))
+    .mockResolvedValueOnce(saved()).mockResolvedValueOnce(missing());
   await renderRouter('./src/app', { initialUrl: '/profile' });
   expect(screen.getByText('Loading your details…')).toBeVisible();
   expect(fetcher).toHaveBeenCalledTimes(1);
@@ -107,7 +133,7 @@ it('disables duplicate opens and saves, locks editing while pending and waits fo
   expect(screen.getByRole('radio', { name: 'Bicycle' })).toBeDisabled();
   expect(screen.queryByText('Details saved')).toBeNull();
   await fireEvent.press(saving);
-  expect(fetcher).toHaveBeenCalledTimes(3);
+  expect(fetcher).toHaveBeenCalledTimes(4);
   await act(async () => { finish(saved({ ...original, version: '2' })); });
   expect(await screen.findByText('Details saved')).toBeVisible();
 });
@@ -124,13 +150,14 @@ it.each(['conflict', 'network', 'malformed'])('preserves an unsaved draft after 
   expect(saveButton()).toBeDisabled();
   expect(screen.queryByText('Details saved')).toBeNull();
   await fireEvent.press(saveButton());
-  expect(fetcher).toHaveBeenCalledTimes(3);
-  fetcher.mockResolvedValueOnce(saved({ ...original, displayName: 'Latest Fixture', version: '3' }));
+  expect(fetcher).toHaveBeenCalledTimes(4);
+  fetcher.mockResolvedValueOnce(saved({ ...original, displayName: 'Latest Fixture', version: '3' }))
+    .mockResolvedValueOnce(missing());
   await user.press(screen.getByRole('button', { name: 'Reload saved details' }));
   expect(screen.getByLabelText('Display name')).toHaveDisplayValue('Latest Fixture');
   expect(saveButton()).toBeEnabled();
-  expect(fetcher.mock.calls[3][1]?.method).toBe('GET');
-  expect(fetcher).toHaveBeenCalledTimes(4);
+  expect(fetcher.mock.calls[4][1]?.method).toBe('GET');
+  expect(fetcher).toHaveBeenCalledTimes(6);
 });
 
 it('retains correctable invalid text and clears private fields on access denial', async () => {
@@ -154,7 +181,7 @@ it.each(['account', 'session'])('clears the draft on %s change and ignores a lat
   let finish!: (value: Awaited<ReturnType<typeof expoFetch>>) => void;
   fetcher.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
   await user.press(saveButton());
-  const signal = fetcher.mock.calls[2][1]?.signal;
+  const signal = fetcher.mock.calls[3][1]?.signal;
   await act(async () => { setIdentity(change === 'account' ? { userId: 'fixture_user_b', sessionId: 'fixture_session_b' } : { sessionId: 'fixture_session_new' }); });
   expect(signal?.aborted).toBe(true);
   expect(screen.queryByLabelText('Display name')).toBeNull();

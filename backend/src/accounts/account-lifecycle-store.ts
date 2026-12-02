@@ -37,10 +37,15 @@ function cycle(row: Row): DeletionCycle {
  * cross-store retry orchestration exist. No erasure happens here.
  */
 export class AccountLifecycleStore {
-  async beginDeactivation(identity: LifecycleIdentity): Promise<DeletionCycle> {
+  async beginDeactivation(identity: LifecycleIdentity, requestErasure = false): Promise<DeletionCycle> {
     return accountTransaction(async (client) => {
       const row = await locked(client, identity);
-      if (row.state === "deactivating" || row.state === "deactivated") return cycle(row);
+      if (row.state === "deactivating" || row.state === "deactivated") {
+        const job = await client.query("SELECT 1 FROM account_erasure_jobs WHERE account_id = $1 AND cycle_id = $2",
+          [row.id, row.deletion_cycle_id]);
+        if (Boolean(job.rowCount) !== requestErasure) throw new ConflictException("Account lifecycle is unavailable");
+        return cycle(row);
+      }
       if (row.state !== "active") throw new ConflictException("Account lifecycle is unavailable");
       const updated = await client.query<Row>(`
         WITH accepted_at AS (SELECT clock_timestamp() AS value)
@@ -50,7 +55,11 @@ export class AccountLifecycleStore {
         FROM accepted_at WHERE id = $1
         RETURNING id, state, deletion_cycle_id, deletion_requested_at, recovery_until
       `, [row.id]);
-      return cycle(updated.rows[0]);
+      const accepted = cycle(updated.rows[0]);
+      if (requestErasure) await client.query(`INSERT INTO account_erasure_jobs
+        (account_id, cycle_id, requested_at, due_at) VALUES ($1, $2, $3, $4)`,
+      [accepted.accountId, accepted.cycleId, accepted.requestedAt, accepted.recoveryUntil]);
+      return accepted;
     });
   }
 
@@ -109,6 +118,7 @@ export class AccountLifecycleStore {
       if (!["recovering", "active"].includes(row.state) || row.deletion_cycle_id !== cycleId) {
         throw new ConflictException("Recovery is unavailable");
       }
+      await client.query("DELETE FROM account_erasure_jobs WHERE account_id = $1 AND cycle_id = $2", [row.id, cycleId]);
       await client.query(`UPDATE accounts SET state = 'active', deletion_cycle_id = NULL,
         deletion_requested_at = NULL, recovery_until = NULL WHERE id = $1`, [row.id]);
     });
@@ -136,6 +146,7 @@ export class AccountLifecycleStore {
         return "closed";
       }
       if (outcome === "completed") {
+        await client.query("DELETE FROM account_erasure_jobs WHERE account_id = $1 AND cycle_id = $2", [row.id, cycleId]);
         await client.query(`UPDATE accounts SET state = 'active', deletion_cycle_id = NULL,
           deletion_requested_at = NULL, recovery_until = NULL WHERE id = $1`, [row.id]);
       } else if (outcome === "closed") {
@@ -156,6 +167,7 @@ export class AccountLifecycleStore {
       if (!row) return false; // A new Mongo account has no PostgreSQL mapping yet.
       if (!["active", "recovering"].includes(row.state)) throw new ForbiddenException("Account access is not allowed");
       if (!row.deletion_cycle_id) return false;
+      await client.query("DELETE FROM account_erasure_jobs WHERE account_id = $1 AND cycle_id = $2", [row.id, row.deletion_cycle_id]);
       await client.query(`UPDATE accounts SET state = 'active', deletion_cycle_id = NULL,
         deletion_requested_at = NULL, recovery_until = NULL WHERE id = $1`, [row.id]);
       return true;

@@ -112,3 +112,8 @@ export async function openChatQueue(identityKey: string, communityId: string, ri
     },
   });
 }
+
+export async function clearChatQueueForIdentity(identityKey: string): Promise<void> {
+  if (!identityKey) throw new Error("Chat queue identity is unavailable");
+  await (await connection()).runAsync("DELETE FROM pending_ride_chat WHERE identity_key = ?", [identityKey]);
+}

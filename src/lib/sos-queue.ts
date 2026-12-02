@@ -5,3 +5,4 @@ import type { SosQueue } from "./sos-queue-types";
 export async function openSosQueue(_identityKey: string, _communityId: string, _rideId: string): Promise<SosQueue> {
   throw new Error("Encrypted SOS storage is unavailable on this platform.");
 }
+export async function clearSosQueueForIdentity(_identityKey: string): Promise<void> {}

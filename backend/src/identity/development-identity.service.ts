@@ -12,7 +12,7 @@ const sourceWindowMs = 5 * 60 * 1000;
 const sourceLimit = 30;
 const usernameWindowMs = 15 * 60 * 1000;
 const usernameLimit = 10;
-type Pending = { challengeId: string; purpose: "register" | "login" | "deactivate" | "recover";
+type Pending = { challengeId: string; purpose: "register" | "login" | "deactivate" | "delete" | "recover";
   expiresAt: Date; attempts: number; sessionId?: string; cycleId?: string };
 type Account = { _id: string; username: string; displayName: string; passwordHash: string;
   verified: boolean; active: boolean; pending?: Pending; createdAt: Date;
@@ -23,7 +23,7 @@ type RateBucket = { _id: string; count: number; expiresAt: Date };
 export type VerifiedExternalIdentity = Readonly<{ provider: string; issuer: string; subject: string; sessionId: string }>;
 export type AuthAccount = Readonly<{ accountId: string; username: string; displayName: string }>;
 export type LifecycleProof = Readonly<{ provider: "groupify"; issuer: "mongodb-local"; subject: string;
-  challengeId: string; purpose: "deactivate" | "recover"; sessionId?: string; cycleId?: string }>;
+  challengeId: string; purpose: "deactivate" | "delete" | "recover"; sessionId?: string; cycleId?: string }>;
 export type LifecycleCycle = Readonly<{ accountId: string; cycleId: string; requestedAt: string; recoveryUntil: string }>;
 
 function config(): { uri: string; database: string } {
@@ -266,6 +266,15 @@ export class DevelopmentIdentityService implements OnApplicationShutdown {
 
   /** Internal proof half of the development lifecycle. No public route calls this yet. */
   async startDeactivationChallenge(authorization: unknown, suppliedPassword: unknown, sourceAddress = "internal") {
+    return this.startAccountClosureChallenge(authorization, suppliedPassword, "deactivate", sourceAddress);
+  }
+
+  async startDeletionChallenge(authorization: unknown, suppliedPassword: unknown, sourceAddress = "internal") {
+    return this.startAccountClosureChallenge(authorization, suppliedPassword, "delete", sourceAddress);
+  }
+
+  private async startAccountClosureChallenge(authorization: unknown, suppliedPassword: unknown,
+    purpose: "deactivate" | "delete", sourceAddress: string) {
     const selectedPassword = password(suppliedPassword);
     const { account, session } = await this.session(authorization);
     const db = await this.db();
@@ -273,7 +282,7 @@ export class DevelopmentIdentityService implements OnApplicationShutdown {
     if (!(await matchesPassword(selectedPassword, account.passwordHash))) {
       throw new UnauthorizedException("Account proof is invalid");
     }
-    const pending: Pending = { challengeId: randomUUID(), purpose: "deactivate", sessionId: session._id,
+    const pending: Pending = { challengeId: randomUUID(), purpose, sessionId: session._id,
       expiresAt: new Date(Date.now() + challengeLifetimeMs), attempts: 0 };
     try {
       const updated = await db.collection<Account>("accounts").updateOne({ _id: account._id, active: true }, { $set: { pending } });
@@ -285,12 +294,22 @@ export class DevelopmentIdentityService implements OnApplicationShutdown {
 
   async checkDeactivationChallenge(authorization: unknown, suppliedId: unknown, suppliedCode: unknown,
     sourceAddress = "internal"): Promise<LifecycleProof> {
+    return this.checkAccountClosureChallenge(authorization, suppliedId, suppliedCode, "deactivate", sourceAddress);
+  }
+
+  async checkDeletionChallenge(authorization: unknown, suppliedId: unknown, suppliedCode: unknown,
+    sourceAddress = "internal"): Promise<LifecycleProof> {
+    return this.checkAccountClosureChallenge(authorization, suppliedId, suppliedCode, "delete", sourceAddress);
+  }
+
+  private async checkAccountClosureChallenge(authorization: unknown, suppliedId: unknown, suppliedCode: unknown,
+    purpose: "deactivate" | "delete", sourceAddress: string): Promise<LifecycleProof> {
     const selectedId = challengeId(suppliedId), code = otpCode(suppliedCode);
     const { account, session } = await this.session(authorization);
     const db = await this.db();
     await this.limitRequest(db, sourceAddress);
     const filter = { _id: account._id, active: true, "pending.challengeId": selectedId,
-      "pending.purpose": "deactivate", "pending.sessionId": session._id,
+      "pending.purpose": purpose, "pending.sessionId": session._id,
       "pending.expiresAt": { $gt: new Date() }, "pending.attempts": { $lt: 5 } };
     if (code !== testOtp) {
       try { await db.collection<Account>("accounts").updateOne(filter, { $inc: { "pending.attempts": 1 } }); }
@@ -301,11 +320,11 @@ export class DevelopmentIdentityService implements OnApplicationShutdown {
     catch (error) { if (error instanceof UnauthorizedException) throw error;
       throw new ServiceUnavailableException("Account database is unavailable"); }
     return Object.freeze({ provider: "groupify", issuer: "mongodb-local", subject: account._id,
-      challengeId: selectedId, purpose: "deactivate", sessionId: session._id });
+      challengeId: selectedId, purpose, sessionId: session._id });
   }
 
   async finishDeactivation(proof: LifecycleProof, cycle: LifecycleCycle): Promise<void> {
-    if (proof.purpose !== "deactivate" || !proof.sessionId) {
+    if (!["deactivate", "delete"].includes(proof.purpose) || !proof.sessionId) {
       throw new BadRequestException("Account proof is invalid");
     }
     const dates = validCycle(cycle), db = await this.db();
@@ -313,7 +332,7 @@ export class DevelopmentIdentityService implements OnApplicationShutdown {
       const accounts = db.collection<Account>("accounts");
       if (await accounts.findOne({ _id: proof.subject, active: false, deletionCycleId: cycle.cycleId })) return;
       const eligible = () => ({ _id: proof.subject, active: true,
-        "pending.challengeId": proof.challengeId, "pending.purpose": "deactivate",
+        "pending.challengeId": proof.challengeId, "pending.purpose": proof.purpose,
         "pending.sessionId": proof.sessionId, "pending.expiresAt": { $gt: new Date() },
         "pending.attempts": { $lt: 5 } });
       if (!await accounts.findOne(eligible())) throw new UnauthorizedException("Account proof is invalid");
@@ -445,5 +464,26 @@ export class DevelopmentIdentityService implements OnApplicationShutdown {
       throw new ConflictException("Recovery settlement is unavailable");
     } catch (error) { if (error instanceof ConflictException) throw error;
       throw new ServiceUnavailableException("Account database is unavailable"); }
+  }
+
+  /** Only the due, SQL-locked erasure worker may call this. Mongo deletion is
+   * retryable: a later call also removes sessions if the account is absent. */
+  async eraseAcceptedAccount(subject: string, cycleId: string): Promise<void> {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(subject) ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cycleId)) {
+      throw new BadRequestException("Erasure cycle is invalid");
+    }
+    const db = await this.db();
+    try {
+      const accounts = db.collection<Account>("accounts");
+      const removed = await accounts.findOneAndDelete({ _id: subject, active: false, deletionCycleId: cycleId });
+      if (!removed && await accounts.findOne({ _id: subject })) throw new ConflictException("Erasure cycle is unavailable");
+      await db.collection<Session>("sessions").deleteMany({ accountId: subject });
+      if (removed) await db.collection<RateBucket>("auth_rate_buckets")
+        .deleteOne({ _id: digest(`username:${removed.username}`) });
+    } catch (error) {
+      if (error instanceof ConflictException) throw error;
+      throw new ServiceUnavailableException("Account database is unavailable");
+    }
   }
 }
