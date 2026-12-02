@@ -9,7 +9,7 @@ export function configureDevelopmentCors(app: INestApplication) {
       throw new Error("Development web origins are invalid");
     }
   }
-  app.enableCors({ origin: origins, credentials: false, methods: ["GET", "POST", "PATCH", "PUT", "OPTIONS"],
+  app.enableCors({ origin: origins, credentials: false, methods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
     allowedHeaders: ["Authorization", "Content-Type", "Cache-Control", "Idempotency-Key", "If-Match", "If-None-Match"],
     exposedHeaders: ["X-Request-Id", "ETag", "Cache-Control"], maxAge: 300 });
 }

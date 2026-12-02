@@ -31,7 +31,8 @@ export class CommunityAuthorizationService {
       }
       const result = await client.query<{ community_id: string; role: CommunityRole }>(`
         SELECT m.community_id, m.role FROM community_memberships m
-        WHERE m.community_id = $1 AND m.account_id = $2 FOR SHARE OF m
+        JOIN communities c ON c.id = m.community_id
+        WHERE m.community_id = $1 AND m.account_id = $2 AND c.archived_at IS NULL FOR SHARE OF m, c
       `, [communityId, account.id]);
       const member = result.rows[0];
       if (!member) throw new ForbiddenException("Community access is not allowed");

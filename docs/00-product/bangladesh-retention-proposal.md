@@ -1,11 +1,12 @@
-# Bangladesh account-deletion retention proposal
+# Bangladesh account-deletion retention policy
 
-**Status: product proposal, not an approved retention schedule or legal finding.**
-The owner identified Bangladesh as the applicable jurisdiction and asked for
-category-specific rules. The official Bangladesh legal sources could not be
-reached from this environment (proxy CONNECT 403 on 2026-12-01), so no statutory
-minimum or exception is asserted here. Review this schedule against the current
-law and any actual legal hold before enabling permanent erasure in production.
+**Status: owner-approved product schedule on 2026-12-01; legal validation and
+production enforcement remain pending.** The owner identified Bangladesh and
+approved category-specific rules while retaining the development OTP `222222`.
+Official Bangladesh legal sources could not be reached from this environment
+(proxy CONNECT 403 on 2026-12-01), so these periods are product choices, not
+claimed statutory requirements. Check current law and any actual legal hold
+before production erasure is enabled.
 
 The approved product baseline is immediate deactivation, 30 days to recover,
 then deletion of personal data subject to valid legal retention. Deactivation
@@ -15,7 +16,7 @@ fixed code `222222` remains development-only. `30 days` below means 720 hours
 from a server database timestamp; recovery must finish strictly before that
 deadline. A request retry cannot restart the clock.
 
-| Category | Proposed rule after an account-deletion request | Clock / completion evidence |
+| Category | Approved product rule after an account-deletion request | Clock / completion evidence |
 | --- | --- | --- |
 | MongoDB account, password hash, OTP state and sessions | Revoke every session immediately. Retain only what is necessary for explicit recovery, then remove account credentials and challenges at the recovery deadline. | Original request timestamp + 720 hours; confirm Mongo deletion and session invalidation. |
 | Own text profile, vehicle details and future photo/variants | Hide immediately. Erase owned text and every media copy at the recovery deadline. | Same deadline; require storage-provider deletion receipts, not just local row removal. |
@@ -26,11 +27,33 @@ deadline. A request retry cannot restart the clock.
 | SOS/emergency events | Keep the fact, status and resolution of a shared event for **12 months after resolution** for participants' safety history; erase detailed location on its separate 30-day clock and remove the departing rider's identity at account erasure. An actual legal hold can extend the specific affected record only. | Resolution timestamp; separate hold authorization, expiry and release evidence. Unresolved events need a clock rule before deletion. |
 | Application/security logs, backup copies and erasure ledger | Avoid raw tokens/passwords in logs; purge identifiable ordinary logs after **30 days**. Rotate encrypted backups within **30 days** and replay a minimal deletion ledger before any restored data becomes accessible. Keep ledger identifiers only as long as this replay need exists, then remove them. | Event/backup creation timestamps; restore drill proving erased accounts cannot reappear. An approved legal hold must name its category and end condition. |
 
-The bold periods are **proposed product limits**, not Bangladesh statutory
-periods. They require owner approval and legal review. The following behavior
-still needs a decision before an erasure worker can be correct: sole-Leader
-succession, open rides, unresolved SOS, legal-hold authority, and whether
-redacting a shared chat message is acceptable to its other participants.
+The bold periods are **product limits**, not Bangladesh statutory periods.
+Implementation defaults for shared-record cases are:
+
+- **Leadership:** promote the longest-serving active Co-leader; otherwise the
+  longest-serving active Member. Ties use the immutable account ID. If no
+  eligible member remains, archive the community and deny new rides or grants.
+- **Open rides:** remove the departing rider's current participation and
+  pending work. Rides with another eligible Leader/Co-leader continue. A ride
+  without one is closed as a system action before the community is archived.
+  Draft rides without an eligible manager are archived, not surfaced as open.
+- **Unresolved SOS:** keep the location-free event until resolution. An
+  unresolved event requires a reviewed incident hold and must be revisited at
+  least every 30 days; no indefinite implicit hold. The 12-month clock starts
+  when it is resolved. Detailed GPS still follows its separate 30-day clock.
+- **Legal holds:** only a designated operator may create a scoped hold with a
+  case reference, category, reason, start, review date and expiry. A hold never
+  restores access or suspends location-sample minimization unless its recorded
+  authority specifically requires it. Expired holds stop blocking erasure;
+  renewal is an audited new decision.
+- **Chat:** other participants may see a deletion marker in place of the
+  departing rider's message body and label. Receipt rows belonging to that
+  rider are removed.
+
+These defaults are implementation choices following the owner's category
+approval. They require validation against the deployed product and applicable
+law before permanent deletion is switched on. They do not authorize a worker
+to delete shared data while an unresolved legal hold exists.
 
 Implementation must record each step's success or retryable failure. A 202
 response to deactivation means the account is inactive and erasure is pending;

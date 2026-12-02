@@ -20,6 +20,12 @@ function lifecycleEnabled() {
     throw new ServiceUnavailableException("Development account lifecycle is unavailable");
   }
 }
+function deletionEnabled() {
+  lifecycleEnabled();
+  if (process.env.GROUPIFY_DEV_ACCOUNT_ERASURE_ENABLED !== "true") {
+    throw new ServiceUnavailableException("Development account deletion is unavailable");
+  }
+}
 function sourceAddress(request: IncomingMessage): string {
   const address = request.socket.remoteAddress;
   if (!address || !isIP(address)) throw new BadRequestException("Request source is invalid");
@@ -93,6 +99,27 @@ export class AuthController {
     const cycle = await new AccountLifecycleCoordinator(this.identity).confirmDeactivation(
       request.headers.authorization, value.challengeId, value.code, sourceAddress(request));
     noStore(response); return { deactivated: true, recoveryUntil: cycle.recoveryUntil };
+  }
+
+  @Post("deletion/challenge")
+  @HttpCode(200)
+  async deletionChallenge(@Body() body: unknown, @Req() request: IncomingMessage,
+    @Res({ passthrough: true }) response: ServerResponse) {
+    deletionEnabled();
+    const value = input(request, body, "password");
+    const result = await this.identity.startDeletionChallenge(request.headers.authorization, value.password, sourceAddress(request));
+    noStore(response); return result;
+  }
+
+  @Post("deletion/confirm")
+  @HttpCode(202)
+  async deletionConfirm(@Body() body: unknown, @Req() request: IncomingMessage,
+    @Res({ passthrough: true }) response: ServerResponse) {
+    deletionEnabled();
+    const value = input(request, body, "challengeId,code");
+    const cycle = await new AccountLifecycleCoordinator(this.identity).confirmDeletionRequest(
+      request.headers.authorization, value.challengeId, value.code, sourceAddress(request));
+    noStore(response); return { deactivated: true, erasurePending: true, recoveryUntil: cycle.recoveryUntil };
   }
 
   @Post("recovery/challenge")

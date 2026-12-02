@@ -332,6 +332,7 @@ test('opt-in HTTP deactivation retains data and recovery requires fresh proof an
   const identity = app.get(DevelopmentIdentityService);
   const sql = new pg.Client({ connectionString: process.env.DATABASE_URL });
   const savedFlag = process.env.GROUPIFY_DEV_ACCOUNT_LIFECYCLE_ENABLED;
+  const savedErasureFlag = process.env.GROUPIFY_DEV_ACCOUNT_ERASURE_ENABLED;
   let mongoId, accountId;
   await sql.connect();
   try {
@@ -380,10 +381,31 @@ test('opt-in HTTP deactivation retains data and recovery requires fresh proof an
     assert.equal((await fetch(`${base}/v1/accounts/bootstrap`, {
       method: 'POST', headers: { Authorization: `Bearer ${fresh.accessToken}` },
     })).status, 200);
+    assert.equal((await post('deletion/challenge', { password }, fresh.accessToken)).status, 503,
+      'deletion requires its own explicit development opt-in');
+    process.env.GROUPIFY_DEV_ACCOUNT_ERASURE_ENABLED = 'true';
+    const ordinary = await post('deactivation/challenge', { password }, fresh.accessToken);
+    const { challengeId: ordinaryId } = await ordinary.json();
+    assert.equal((await post('deletion/confirm', { challengeId: ordinaryId, code: '222222' }, fresh.accessToken)).status, 401,
+      'an ordinary deactivation challenge cannot request erasure');
+    const deletion = await post('deletion/challenge', { password }, fresh.accessToken);
+    assert.equal(deletion.status, 200);
+    const { challengeId: deletionId } = await assertDocumentedResponse(deletion, '/v1/auth/deletion/challenge', 'post');
+    assert.equal((await post('deactivation/confirm', { challengeId: deletionId, code: '222222' }, fresh.accessToken)).status, 401,
+      'a deletion challenge cannot be silently downgraded');
+    const queued = await post('deletion/confirm', { challengeId: deletionId, code: '222222' }, fresh.accessToken);
+    assert.equal(queued.status, 202);
+    const pending = await assertDocumentedResponse(queued, '/v1/auth/deletion/confirm', 'post');
+    assert.equal(pending.deactivated, true);
+    assert.equal(pending.erasurePending, true);
+    assert.equal((await sql.query('SELECT status FROM account_erasure_jobs WHERE account_id = $1', [accountId])).rows[0].status, 'pending');
   } finally {
     if (savedFlag === undefined) delete process.env.GROUPIFY_DEV_ACCOUNT_LIFECYCLE_ENABLED;
     else process.env.GROUPIFY_DEV_ACCOUNT_LIFECYCLE_ENABLED = savedFlag;
+    if (savedErasureFlag === undefined) delete process.env.GROUPIFY_DEV_ACCOUNT_ERASURE_ENABLED;
+    else process.env.GROUPIFY_DEV_ACCOUNT_ERASURE_ENABLED = savedErasureFlag;
     if (accountId) {
+      await sql.query('DELETE FROM account_erasure_jobs WHERE account_id = $1', [accountId]);
       await sql.query('DELETE FROM external_identities WHERE account_id = $1', [accountId]);
       await sql.query('DELETE FROM accounts WHERE id = $1', [accountId]);
     }
@@ -395,6 +417,9 @@ test('opt-in HTTP deactivation retains data and recovery requires fresh proof an
     await db.collection('auth_rate_buckets').deleteMany({ _id: { $in: [
       'source:http-cycle-setup', 'source:http-cycle-login', `username:${selectedUsername}`,
     ].map((value) => createHash('sha256').update(value).digest('hex')) } });
+    await db.collection('auth_rate_buckets').updateOne(
+      { _id: createHash('sha256').update('source:127.0.0.1').digest('hex') },
+      { $set: { expiresAt: new Date(0) } });
   }
 });
 

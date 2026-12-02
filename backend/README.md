@@ -4,16 +4,20 @@ This is the beginning of the approved NestJS modular monolith. It provides healt
 
 An internal [account authorization transaction](../docs/02-database/account-authorization-foundation.md)
 now maps verified external identity to active accounts under database row locks.
-It backs explicit development bootstrap and active-self text; lifecycle endpoints remain absent. The account/link migration
+It backs explicit development bootstrap and active-self text; lifecycle endpoints are opt-in for development. The account/link migration
 refuses a destructive downgrade when either table contains data.
 An [internal recovery-cycle store](../docs/02-database/account-lifecycle-store.md)
 now records a fixed PostgreSQL deadline and blocks account access after a
 deactivation transition. [Development-only Mongo proof methods](../docs/02-database/development-lifecycle-proof.md)
 now check password and purpose-bound OTP and handle inactive-account/session
 state. An [internal coordinator](../docs/02-database/account-lifecycle-coordinator.md)
-sequences them and proves in-process retries, but there is no public API or
-durable crash recovery.
-Do not use them as a complete deletion flow.
+sequences them with bounded crash reconciliation. The default-off development
+lifecycle API requires fresh password and purpose-bound test OTP proof.
+The [erasure control foundation](../docs/02-database/account-erasure-controls.md)
+records deletion intent, a fixed deadline, scoped legal holds and a due erasure
+job. The default-off development deletion route reports pending erasure;
+`account:maintenance` runs reconciliation and local erasure. Deployment backup
+and restore suppression remains unproven; see the [Phase 5 status](../docs/05-development/phase5-completion.md).
 After a verified Mongo login, account bootstrap also finalizes a blocked
 PostgreSQL `recovering` row left by a completed Mongo recovery. It never
 reactivates a `deactivated` row;
@@ -28,8 +32,9 @@ delete accounts or shared records.
 `npm run account:reconcile-deactivation` similarly finishes up to 100
 PostgreSQL-accepted `deactivating` cycles per run, including when the original
 OTP challenge has expired. Both commands require development/test identity
-mode and report only counts; schedule and monitor them before enabling the
-development lifecycle routes.
+mode and report only counts. `npm run account:maintenance` repeats both,
+due erasure, detailed location purge and shared-record retention with
+structured cycle results. Supervise it separately from the web server.
 For manual development testing, set `GROUPIFY_DEV_ACCOUNT_LIFECYCLE_ENABLED=true`
 alongside the MongoDB auth variables. The password/test-OTP deactivation and
 recovery endpoints in the [authentication guide](../docs/authentication-backend.md)
@@ -138,14 +143,14 @@ hook emits `http_shutdown_complete` after Nest disposes HTTP. No production shut
 deadline or persistent/media drain is claimed. See [scope and reproduction](../docs/06-testing/backend-process-lifecycle.md).
 
 
-## Active-self profile text
+## Active-self profile
 
 Protected development GET/POST/PATCH `/v1/me/profile` reads/creates/edits only the
 current active caller's text attributes. A strong profile-identity/version ETag
 prevents lost updates and cross-representation stale edits. Missing/stale conditions
-are safe 428/412. There is no picture field/upload, other-rider lookup, lifecycle
-operation or profile-complete claim. The app integrates text editing; required
-pictures and live/native proof remain unfinished. See [actual contract and open policy](../docs/03-api/self-profile-text.md).
+are safe 428/412. GET/PUT/DELETE `/v1/me/profile/photo` reads, replaces or removes
+that caller's sanitized PNG photo. The app integrates text and photo editing;
+physical Android proof remains outstanding. See [the text contract](../docs/03-api/self-profile-text.md).
 
 ## Controlled community creation preview
 

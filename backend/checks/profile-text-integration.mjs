@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { UnauthorizedException } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import pg from "pg";
+import sharp from "sharp";
 import { assertDocumentedResponse, assertSharedErrorResponse } from "./api-contract.mjs";
 import { rawGet } from "./raw-get.mjs";
 
@@ -83,6 +84,45 @@ test("profile creation/read normalizes text and leaves optional vehicle informat
   const value = await create({ displayName: "  Cafe\u0301 rider  ", riderType: "bicycle" });
   assert.deepEqual(value, { profileId: value.profileId, displayName: "Café rider", riderType: "bicycle", vehicleDescription: null, version: "1" });
   assert.deepEqual(await get(), value);
+});
+
+test("owned profile photo is normalized, isolated, removable and erased with its profile", async () => {
+  const photoPath = `${url}${path}/photo`;
+  const jpeg = await sharp({ create: { width: 32, height: 24, channels: 3, background: "#2670fa" } })
+    .jpeg().toBuffer();
+  assert.equal((await fetch(photoPath, { headers: { Authorization: first } })).status, 404);
+  assert.equal((await fetch(photoPath, { method: "PUT", headers: { Authorization: first,
+    "Content-Type": "image/jpeg" }, body: jpeg })).status, 404, "a text profile is required");
+  await create();
+  const saved = await fetch(photoPath, { method: "PUT", headers: { Authorization: first,
+    "Content-Type": "image/jpeg" }, body: jpeg });
+  assert.equal(saved.status, 200);
+  const receipt = await assertDocumentedResponse(saved, `${path}/photo`, "put");
+  assert.equal(receipt.updated, true);
+  const own = await fetch(photoPath, { headers: { Authorization: first } });
+  assert.equal(own.status, 200);
+  assert.equal(own.headers.get("content-type"), "image/png");
+  assert.equal(own.headers.get("cache-control"), "no-store");
+  const normalized = Buffer.from(await own.arrayBuffer());
+  const metadata = await sharp(normalized).metadata();
+  assert.deepEqual([metadata.width, metadata.height, metadata.format], [512, 512, "png"]);
+  assert.equal(metadata.exif, undefined);
+  assert.equal((await fetch(photoPath, { headers: { Authorization: second } })).status, 404);
+  const bad = await fetch(photoPath, { method: "PUT", headers: { Authorization: first,
+    "Content-Type": "image/jpeg" }, body: Buffer.from("invalid image data") });
+  assert.equal(bad.status, 400);
+  const oversize = await fetch(photoPath, { method: "PUT", headers: { Authorization: first,
+    "Content-Type": "image/jpeg" }, body: Buffer.alloc(3_000_001, 1) });
+  assert.equal(oversize.status, 413);
+  assert.equal((await admin.query("SELECT digest FROM rider_profile_photos WHERE account_id = $1",
+    [accountIds[0]])).rows[0].digest, receipt.digest);
+  const removed = await fetch(photoPath, { method: "DELETE", headers: { Authorization: first } });
+  assert.equal(removed.status, 204);
+  assert.equal((await fetch(photoPath, { headers: { Authorization: first } })).status, 404);
+  await fetch(photoPath, { method: "PUT", headers: { Authorization: first, "Content-Type": "image/jpeg" }, body: jpeg });
+  await admin.query("DELETE FROM rider_profiles WHERE account_id = $1", [accountIds[0]]);
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM rider_profile_photos WHERE account_id = $1",
+    [accountIds[0]])).rows[0].n, 0);
 });
 
 test("two actors can read/edit only their own profile; identity selectors cannot redirect ownership", async () => {

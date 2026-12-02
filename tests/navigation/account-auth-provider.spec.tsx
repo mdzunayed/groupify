@@ -19,7 +19,8 @@ const response = (status: number, body: object) => ({ ok: status < 400, status, 
 const originalFetch = globalThis.fetch;
 beforeEach(() => {
   process.env.EXPO_PUBLIC_GROUPIFY_API_URL = 'https://api.groupify.example.test';
-  jest.mocked(SecureStore.getItemAsync).mockReset().mockResolvedValue(token);
+  jest.mocked(SecureStore.getItemAsync).mockReset().mockImplementation(async (key) =>
+    key === 'groupify_account_session_v1' ? token : null);
   jest.mocked(SecureStore.deleteItemAsync).mockReset().mockResolvedValue();
   globalThis.fetch = jest.fn();
 });
@@ -42,7 +43,8 @@ it('clears a stored token after a confirmed unauthorized session response', asyn
   jest.mocked(globalThis.fetch).mockResolvedValue(response(401, {}) as unknown as Response);
   const view = await render(<AccountAuthProvider><Probe /></AccountAuthProvider>);
   await waitFor(() => expect(view.getByText('signed out')).toBeTruthy());
-  expect(SecureStore.deleteItemAsync).toHaveBeenCalledTimes(1);
+  expect(SecureStore.deleteItemAsync).toHaveBeenCalledWith('groupify_account_session_v1');
+  expect(SecureStore.deleteItemAsync).toHaveBeenCalledWith('groupify_account_identity_v1');
 });
 
 it('shows a fixed wait message for an authentication rate limit', async () => {

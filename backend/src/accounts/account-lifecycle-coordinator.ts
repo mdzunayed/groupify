@@ -4,7 +4,7 @@ import type { DevelopmentIdentityService } from "../identity/development-identit
 import { AccountLifecycleStore, type LifecycleIdentity } from "./account-lifecycle-store";
 
 type ProofService = Pick<DevelopmentIdentityService,
-  "checkDeactivationChallenge" | "finishDeactivation" | "checkRecoveryChallenge" | "finishRecovery" |
+  "checkDeactivationChallenge" | "checkDeletionChallenge" | "finishDeactivation" | "checkRecoveryChallenge" | "finishRecovery" |
   "closeExpiredRecovery" | "completeAcceptedDeactivation">;
 
 /** Internal sequence only. A public route also needs durable crash recovery,
@@ -15,6 +15,16 @@ export class AccountLifecycleCoordinator {
   async confirmDeactivation(authorization: unknown, challengeId: unknown, code: unknown, sourceAddress = "internal") {
     const proof = await this.identity.checkDeactivationChallenge(authorization, challengeId, code, sourceAddress);
     const cycle = await this.store.beginDeactivation(proof);
+    await this.identity.finishDeactivation(proof, cycle);
+    await this.store.finalizeDeactivation(proof, cycle.cycleId);
+    return cycle;
+  }
+
+  /** Internal deletion intent. The separate erasure job is created atomically
+   * with SQL deactivation; no public route may claim completion yet. */
+  async confirmDeletionRequest(authorization: unknown, challengeId: unknown, code: unknown, sourceAddress = "internal") {
+    const proof = await this.identity.checkDeletionChallenge(authorization, challengeId, code, sourceAddress);
+    const cycle = await this.store.beginDeactivation(proof, true);
     await this.identity.finishDeactivation(proof, cycle);
     await this.store.finalizeDeactivation(proof, cycle.cycleId);
     return cycle;

@@ -33,6 +33,14 @@
         }
       ],
       "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Groupify lets you choose a picture for your rider profile.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ],
       "expo-status-bar",
       "@maplibre/maplibre-react-native",
       [

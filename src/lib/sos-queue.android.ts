@@ -88,3 +88,8 @@ export async function openSosQueue(identityKey: string, communityId: string, rid
     },
   });
 }
+
+export async function clearSosQueueForIdentity(identityKey: string): Promise<void> {
+  if (!uuid.test(identityKey)) throw new Error("SOS queue identity is invalid");
+  await (await connection()).runAsync("DELETE FROM pending_ride_sos WHERE identity_key = ?", [identityKey]);
+}
