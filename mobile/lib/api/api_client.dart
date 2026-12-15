@@ -168,11 +168,29 @@ class ApiClient {
     return _parse(() => (role: parseRole(data['role']), ride: Ride.fromJson(data['ride'] as Map<String, dynamic>)));
   }
 
-  /// Creates a draft ride. `scheduledFor` null means an immediate ride. The key makes a retry return the same ride.
-  Future<String> createRide(String communityId, DateTime? scheduledFor, String key) async {
-    final body = scheduledFor == null ? {'mode': 'immediate'} : {'mode': 'scheduled', 'scheduledFor': scheduledFor.toUtc().toIso8601String()};
+  /// Creates a draft ride. `scheduledFor` null means an immediate ride. The key makes a retry return the same ride,
+  /// so a retry must send the same title, type and time.
+  Future<String> createRide(String communityId, {DateTime? scheduledFor, String? title, RiderType? vehicleType, required String key}) async {
+    final body = <String, Object>{
+      'mode': scheduledFor == null ? 'immediate' : 'scheduled',
+      if (scheduledFor != null) 'scheduledFor': canonicalInstant(scheduledFor),
+      'title': ?title,
+      if (vehicleType != null) 'vehicleType': vehicleType.name,
+    };
     final data = await _json('POST', '/v1/communities/$communityId/rides', body: body, extra: {'Idempotency-Key': key});
     return _parse(() => data['id'] as String);
+  }
+
+  /// Replaces a planned ride's whole route. `expectedRevision` must match the saved route, or the server answers with a conflict.
+  Future<RoutePlan> saveRoute(String communityId, String rideId,
+      {required int expectedRevision, required RidePoint? destination, required List<RidePoint> breakpoints}) async {
+    Map<String, double> point(RidePoint p) => {'latitude': p.latitude, 'longitude': p.longitude};
+    final data = await _json('PUT', '/v1/communities/$communityId/rides/$rideId/route', body: {
+      'expectedRevision': expectedRevision,
+      'destination': destination == null ? null : point(destination),
+      'breakpoints': [for (final p in breakpoints) point(p)],
+    });
+    return _parse(() => RoutePlan.fromJson(data as Map<String, dynamic>));
   }
 
   Future<void> rideCommand(String communityId, String rideId, String action) =>
@@ -241,4 +259,10 @@ String newRequestKey() {
   bytes[8] = (bytes[8] & 0x3f) | 0x80;
   final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
   return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+}
+
+/// UTC instant with exactly millisecond precision ("2099-01-01T07:00:00.000Z"), the only form the backend accepts.
+String canonicalInstant(DateTime time) {
+  final utc = time.toUtc();
+  return DateTime.utc(utc.year, utc.month, utc.day, utc.hour, utc.minute, utc.second, utc.millisecond).toIso8601String();
 }

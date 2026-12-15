@@ -10,3 +10,14 @@ String get apiBaseUrl {
   final value = _configured.isNotEmpty ? _configured : (kReleaseMode ? '' : 'http://127.0.0.1:3000');
   return value.endsWith('/') ? value.substring(0, value.length - 1) : value;
 }
+
+/// Optional raster map tiles for route planning, as an XYZ template such as https://tiles.example.com/{z}/{x}/{y}.png.
+/// There is no default provider (ADR-005, ADR-029): without this define the planner draws a plain coordinate canvas
+/// and makes no tile request. Only configure a provider whose terms, attribution and Bangladesh coverage were approved,
+/// and never put a private key in it because the value ships inside the app.
+const mapTileUrl = String.fromEnvironment('GROUPIFY_MAP_TILE_URL');
+
+/// Attribution text the configured tile provider requires, shown on the map.
+const mapAttribution = String.fromEnvironment('GROUPIFY_MAP_ATTRIBUTION');
+
+bool get hasMapTiles => mapTileUrl.startsWith('https://') || (!kReleaseMode && mapTileUrl.startsWith('http://'));

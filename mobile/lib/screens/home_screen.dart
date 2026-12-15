@@ -6,7 +6,7 @@ import '../api/overview.dart';
 import '../main.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
-import 'community_screen.dart';
+import 'create_ride_screen.dart';
 import 'ride_screen.dart';
 import 'rides_screen.dart';
 import 'shell.dart';
@@ -47,12 +47,17 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _createRide() async {
     final leads = _overview?.communities.where((c) => c.role.canManage).toList() ?? [];
-    if (leads.length == 1) {
-      await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => CommunityScreen(community: leads.first, startCreating: true)));
-      if (mounted) _load();
-    } else {
+    if (leads.isEmpty) {
+      // Only Leaders and Co-leaders plan rides; Groups is where a rider creates or finds a community.
       ShellScope.of(context).select(AppTab.groups);
+      return;
     }
+    final created = await Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<CreatedRide>(
+      builder: (_) => CreateRideScreen(communities: leads, initial: leads.first)));
+    if (created == null || !mounted) return;
+    await Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<void>(
+      builder: (_) => RideScreen(community: created.community, rideId: created.rideId)));
+    if (mounted) _load();
   }
 
   @override

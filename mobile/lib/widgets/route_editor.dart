@@ -1,0 +1,351 @@
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../api/models.dart';
+import '../config.dart';
+import '../theme.dart';
+import 'common.dart';
+import 'route_preview.dart';
+
+/// A route being edited: breakpoints in riding order and an optional destination.
+/// The backend stores exactly this (no start point, no names, no road geometry).
+class RouteDraft extends ChangeNotifier {
+  RouteDraft({RidePoint? destination, List<RidePoint> breakpoints = const []}) : _breakpoints = [...breakpoints] {
+    _destination = destination;
+  }
+
+  factory RouteDraft.from(RoutePlan plan) => RouteDraft(destination: plan.destination, breakpoints: plan.breakpoints);
+
+  /// A practical cap for a group ride; the backend sets none.
+  static const maxBreakpoints = 20;
+
+  RidePoint? _destination;
+  final List<RidePoint> _breakpoints;
+
+  RidePoint? get destination => _destination;
+  List<RidePoint> get breakpoints => List.unmodifiable(_breakpoints);
+  bool get isEmpty => _destination == null && _breakpoints.isEmpty;
+  bool get canAddBreakpoint => _breakpoints.length < maxBreakpoints;
+  List<RidePoint> get stops => [..._breakpoints, ?_destination];
+  RoutePlan get plan => RoutePlan(revision: 0, destination: _destination, breakpoints: breakpoints);
+
+  /// Straight-line kilometres from the first stop through each stop in order.
+  double get directKmTotal {
+    final points = stops;
+    var total = 0.0;
+    for (var i = 1; i < points.length; i++) {
+      total += directKm(points[i - 1].latitude, points[i - 1].longitude, points[i].latitude, points[i].longitude);
+    }
+    return total;
+  }
+
+  bool sameAs(RoutePlan plan) {
+    bool same(RidePoint? a, RidePoint? b) => a == null || b == null ? a == b : a.latitude == b.latitude && a.longitude == b.longitude;
+    if (!same(_destination, plan.destination) || _breakpoints.length != plan.breakpoints.length) return false;
+    for (var i = 0; i < _breakpoints.length; i++) {
+      if (!same(_breakpoints[i], plan.breakpoints[i])) return false;
+    }
+    return true;
+  }
+
+  void addBreakpoint(RidePoint point) {
+    if (!canAddBreakpoint) return;
+    _breakpoints.add(point);
+    notifyListeners();
+  }
+
+  void setDestination(RidePoint? point) {
+    _destination = point;
+    notifyListeners();
+  }
+
+  void removeBreakpoint(int index) {
+    _breakpoints.removeAt(index);
+    notifyListeners();
+  }
+
+  void moveBreakpoint(int from, int to) {
+    if (to < 0 || to >= _breakpoints.length) return;
+    _breakpoints.insert(to, _breakpoints.removeAt(from));
+    notifyListeners();
+  }
+}
+
+enum RouteTarget { breakpoint, destination }
+
+/// Reads "23.8103, 90.4125", "23.8103 90.4125" or a maps link that contains "@23.8103,90.4125".
+RidePoint? parseCoordinates(String input) {
+  final match = RegExp(r'(-?\d{1,3}(?:\.\d+)?)\s*[,\s]\s*(-?\d{1,3}(?:\.\d+)?)').firstMatch(input.trim());
+  if (match == null) return null;
+  final latitude = double.tryParse(match.group(1)!), longitude = double.tryParse(match.group(2)!);
+  if (latitude == null || longitude == null || latitude.abs() > 90 || longitude.abs() > 180) return null;
+  return roundedPoint(latitude, longitude);
+}
+
+/// Six decimal places (about 0.1 m) is far finer than a meeting point needs and keeps saved routes tidy.
+RidePoint roundedPoint(double latitude, double longitude) {
+  double round(double value) => (value * 1e6).roundToDouble() / 1e6;
+  return RidePoint(round(latitude), round(longitude));
+}
+
+String coordinates(RidePoint point) => '${point.latitude.toStringAsFixed(4)}, ${point.longitude.toStringAsFixed(4)}';
+
+/// Route planning body: what a map tap adds, the map (or a plain canvas when no tile provider is set up),
+/// coordinate entry and the ordered stop list.
+class RoutePlanner extends StatefulWidget {
+  const RoutePlanner({super.key, required this.draft, this.enabled = true, this.initialTarget = RouteTarget.destination});
+  final RouteDraft draft;
+  final bool enabled;
+  final RouteTarget initialTarget;
+
+  @override
+  State<RoutePlanner> createState() => RoutePlannerState();
+}
+
+class RoutePlannerState extends State<RoutePlanner> {
+  late RouteTarget _target = widget.initialTarget;
+
+  set target(RouteTarget value) => setState(() => _target = value);
+
+  void _place(RidePoint point) {
+    if (!widget.enabled) return;
+    final draft = widget.draft;
+    if (_target == RouteTarget.destination) {
+      draft.setDestination(point);
+      // After the destination, further taps most likely add stops on the way.
+      if (draft.canAddBreakpoint) setState(() => _target = RouteTarget.breakpoint);
+    } else if (draft.canAddBreakpoint) {
+      draft.addBreakpoint(point);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('A ride can have up to ${RouteDraft.maxBreakpoints} breakpoints.')));
+    }
+  }
+
+  Future<void> enterCoordinates() async {
+    final point = await showModalBottomSheet<RidePoint>(context: context, isScrollControlled: true, showDragHandle: true,
+      backgroundColor: AppColors.surface, builder: (_) => _CoordinateSheet(target: _target));
+    if (point != null && mounted) _place(point);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(listenable: widget.draft, builder: (context, _) {
+      final draft = widget.draft;
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(hasMapTiles ? 'Tap the map to add' : 'Add by coordinates', style: AppText.label),
+        const SizedBox(height: Space.sm),
+        Wrap(spacing: Space.sm, runSpacing: Space.sm, children: [
+          for (final (target, label, icon) in [
+            (RouteTarget.destination, 'Destination', Icons.flag_outlined),
+            (RouteTarget.breakpoint, 'Breakpoint', Icons.add_location_alt_outlined),
+          ])
+            ChoiceChip(
+              selected: _target == target,
+              onSelected: widget.enabled && (target == RouteTarget.destination || draft.canAddBreakpoint) ? (_) => setState(() => _target = target) : null,
+              avatar: Icon(icon, size: 18, color: _target == target ? AppColors.onBrand : AppColors.brand),
+              label: Text(label),
+              showCheckmark: false,
+              selectedColor: AppColors.brand,
+              backgroundColor: AppColors.accentSoft,
+              side: BorderSide.none,
+              labelStyle: TextStyle(fontFamily: 'Montserrat', fontWeight: FontWeight.w700,
+                color: _target == target ? AppColors.onBrand : AppColors.brand),
+            ),
+        ]),
+        const SizedBox(height: Space.md),
+        if (hasMapTiles)
+          _TileMap(draft: draft, onTap: _place)
+        else
+          RoutePreview(plan: draft.plan, height: 240),
+        const SizedBox(height: Space.sm),
+        Text(hasMapTiles
+            ? 'Stops are joined by straight lines in order. Road directions are not part of planning yet.'
+            : 'Map imagery is not set up in this build, so the canvas only shows your stops. Copy coordinates from any maps app, '
+              'for example 23.8103, 90.4125.',
+          style: AppText.caption),
+        const SizedBox(height: Space.md),
+        OutlinedButton.icon(onPressed: widget.enabled ? enterCoordinates : null, icon: const Icon(Icons.edit_location_alt_outlined),
+          label: Text(_target == RouteTarget.destination ? 'Enter destination coordinates' : 'Enter breakpoint coordinates')),
+        const SizedBox(height: Space.xl),
+        RouteStopList(draft: draft, enabled: widget.enabled),
+      ]);
+    });
+  }
+}
+
+/// Breakpoints in order with move and remove controls, then the destination.
+class RouteStopList extends StatelessWidget {
+  const RouteStopList({super.key, required this.draft, this.enabled = true});
+  final RouteDraft draft;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final stops = draft.stops;
+    String leg(int i) => i == 0 ? '' : '\n${km(directKm(stops[i - 1].latitude, stops[i - 1].longitude, stops[i].latitude, stops[i].longitude))} from stop $i';
+    final breakpoints = draft.breakpoints;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(children: [
+        Expanded(child: SubHeading('Stops (${stops.length})')),
+        if (stops.length > 1) Text('${km(draft.directKmTotal)} straight-line', style: AppText.muted),
+      ]),
+      const SizedBox(height: Space.sm),
+      if (stops.isEmpty) const Text('No stops yet. Set where the ride ends, then add breakpoints on the way.', style: AppText.muted),
+      for (var i = 0; i < breakpoints.length; i++) _StopRow(
+        badge: Text('${i + 1}', style: const TextStyle(fontFamily: 'Montserrat', fontWeight: FontWeight.w700, color: Colors.white)),
+        color: AppColors.brand,
+        title: 'Breakpoint ${i + 1}',
+        detail: '${coordinates(breakpoints[i])}${leg(i)}',
+        actions: [
+          IconButton(tooltip: 'Move breakpoint ${i + 1} earlier', onPressed: enabled && i > 0 ? () => draft.moveBreakpoint(i, i - 1) : null,
+            icon: const Icon(Icons.arrow_upward)),
+          IconButton(tooltip: 'Move breakpoint ${i + 1} later', onPressed: enabled && i < breakpoints.length - 1 ? () => draft.moveBreakpoint(i, i + 1) : null,
+            icon: const Icon(Icons.arrow_downward)),
+          IconButton(tooltip: 'Remove breakpoint ${i + 1}', onPressed: enabled ? () => draft.removeBreakpoint(i) : null,
+            icon: const Icon(Icons.close)),
+        ],
+      ),
+      if (draft.destination != null) _StopRow(
+        badge: const Icon(Icons.flag, size: 16, color: Colors.white),
+        color: AppColors.text,
+        title: 'Destination',
+        detail: '${coordinates(draft.destination!)}${leg(stops.length - 1)}',
+        actions: [
+          IconButton(tooltip: 'Remove destination', onPressed: enabled ? () => draft.setDestination(null) : null, icon: const Icon(Icons.close)),
+        ],
+      ),
+      if (stops.length > 1) const Padding(padding: EdgeInsets.only(top: Space.sm),
+        child: Text('Distances are straight lines between stops, not road distances.', style: AppText.caption)),
+    ]);
+  }
+}
+
+class _StopRow extends StatelessWidget {
+  const _StopRow({required this.badge, required this.color, required this.title, required this.detail, required this.actions});
+  final Widget badge;
+  final Color color;
+  final String title;
+  final String detail;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) => Padding(padding: const EdgeInsets.symmetric(vertical: Space.xs), child: Row(children: [
+    Container(width: 30, height: 30, alignment: Alignment.center, decoration: BoxDecoration(color: color, shape: BoxShape.circle), child: badge),
+    const SizedBox(width: Space.md),
+    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(title, style: AppText.label),
+      Text(detail, style: AppText.caption),
+    ])),
+    ...actions,
+  ]));
+}
+
+/// Interactive map, only built when a tile provider is configured for this build.
+class _TileMap extends StatelessWidget {
+  const _TileMap({required this.draft, required this.onTap});
+  final RouteDraft draft;
+  final ValueChanged<RidePoint> onTap;
+
+  // Dhaka, the launch market, when there is nothing to centre on.
+  static const _fallbackCenter = LatLng(23.8103, 90.4125);
+
+  @override
+  Widget build(BuildContext context) {
+    LatLng at(RidePoint p) => LatLng(p.latitude, p.longitude);
+    final stops = draft.stops.map(at).toList();
+    final breakpoints = draft.breakpoints;
+    // A tap here needs a position, which assistive technology cannot give: screen reader users add stops with
+    // "Enter coordinates" instead, so the map itself is left out of the semantics tree.
+    return Semantics(
+      label: 'Route map with ${draft.breakpoints.length} breakpoints${draft.destination == null ? '' : ' and a destination'}. '
+          'Use Enter coordinates to add a stop.',
+      child: ClipRRect(borderRadius: BorderRadius.circular(Radii.xl), child: SizedBox(height: 320, child: ExcludeSemantics(child: FlutterMap(
+        options: MapOptions(
+          initialCenter: stops.isEmpty ? _fallbackCenter : stops.first,
+          initialZoom: stops.isEmpty ? 7 : 11,
+          minZoom: 3,
+          maxZoom: 18,
+          // The cap keeps stops that sit on top of each other from zooming in without limit.
+          initialCameraFit: stops.length > 1 ? CameraFit.coordinates(coordinates: stops, padding: const EdgeInsets.all(48), maxZoom: 15) : null,
+          backgroundColor: AppColors.canvas,
+          interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
+          onTap: (_, point) => onTap(roundedPoint(point.latitude, point.longitude)),
+        ),
+        children: [
+          TileLayer(urlTemplate: mapTileUrl, userAgentPackageName: 'com.groupify.groupify'),
+          if (stops.length > 1) PolylineLayer(polylines: [
+            Polyline(points: stops, color: AppColors.brand, strokeWidth: 4, pattern: StrokePattern.dotted(spacingFactor: 2)),
+          ]),
+          MarkerLayer(markers: [
+            for (var i = 0; i < breakpoints.length; i++) Marker(point: at(breakpoints[i]), width: 32, height: 32, child: _Pin(
+              color: AppColors.brand,
+              child: Text('${i + 1}', style: const TextStyle(fontFamily: 'Montserrat', fontSize: 13, fontWeight: FontWeight.w700, color: Colors.white)))),
+            if (draft.destination != null) Marker(point: at(draft.destination!), width: 32, height: 32,
+              child: const _Pin(color: AppColors.text, child: Icon(Icons.flag, size: 16, color: Colors.white))),
+          ]),
+          if (mapAttribution.isNotEmpty) SimpleAttributionLayer.singleLink(text: mapAttribution, backgroundColor: Colors.white.withValues(alpha: 0.85)),
+        ],
+      )))),
+    );
+  }
+}
+
+class _Pin extends StatelessWidget {
+  const _Pin({required this.color, required this.child});
+  final Color color;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Container(alignment: Alignment.center,
+    decoration: BoxDecoration(color: color, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 3),
+      boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 6, offset: Offset(0, 2))]),
+    child: child);
+}
+
+class _CoordinateSheet extends StatefulWidget {
+  const _CoordinateSheet({required this.target});
+  final RouteTarget target;
+
+  @override
+  State<_CoordinateSheet> createState() => _CoordinateSheetState();
+}
+
+class _CoordinateSheetState extends State<_CoordinateSheet> {
+  final _input = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _input.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final point = parseCoordinates(_input.text);
+    if (point == null) {
+      setState(() => _error = 'Enter latitude and longitude, for example 23.8103, 90.4125.');
+      return;
+    }
+    Navigator.of(context).pop(point);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final destination = widget.target == RouteTarget.destination;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.xl + MediaQuery.viewInsetsOf(context).bottom),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Semantics(header: true, child: Text(destination ? 'Destination' : 'Breakpoint', style: AppText.section)),
+        const SizedBox(height: Space.xs),
+        const Text('Paste coordinates or a maps link that contains them.', style: AppText.muted),
+        const SizedBox(height: Space.lg),
+        TextField(controller: _input, autofocus: true, autocorrect: false,
+          textInputAction: TextInputAction.done, onSubmitted: (_) => _submit(),
+          decoration: InputDecoration(labelText: 'Latitude, longitude', hintText: '23.8103, 90.4125', errorText: _error)),
+        const SizedBox(height: Space.xl),
+        FilledButton(onPressed: _submit, child: Text(destination ? 'Set destination' : 'Add breakpoint')),
+      ]),
+    );
+  }
+}

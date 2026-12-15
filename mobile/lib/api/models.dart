@@ -46,12 +46,16 @@ class Community {
 enum RideState { draft, active, completed }
 
 class Ride {
-  Ride({required this.id, required this.communityId, required this.scheduled, required this.scheduledFor, required this.state,
-    required this.createdAt, required this.startedAt, required this.endedAt, required this.joined});
+  Ride({required this.id, required this.communityId, required this.scheduled, required this.scheduledFor, this.name, this.vehicleType,
+    required this.state, required this.createdAt, required this.startedAt, required this.endedAt, required this.joined});
   final String id;
   final String communityId;
   final bool scheduled;
   final DateTime? scheduledFor;
+
+  /// The title the leader gave the ride, or null for rides created without one.
+  final String? name;
+  final RiderType? vehicleType;
   final RideState state;
   final DateTime createdAt;
   final DateTime? startedAt;
@@ -65,6 +69,8 @@ class Ride {
       communityId: json['communityId'] as String,
       scheduled: json['mode'] == 'scheduled',
       scheduledFor: time(json['scheduledFor']),
+      name: json['title'] as String?,
+      vehicleType: parseVehicleType(json['vehicleType']),
       state: switch (json['state']) { 'draft' => RideState.draft, 'active' => RideState.active, 'completed' => RideState.completed,
         _ => throw const FormatException('state') },
       createdAt: time(json['createdAt'])!,
@@ -74,8 +80,8 @@ class Ride {
     );
   }
 
-  /// Rides have no name yet, so the title describes the ride itself.
-  String get title => state == RideState.active ? 'Live ride' : scheduled ? 'Scheduled ride' : 'Immediate ride';
+  /// The leader's title; rides created before titles existed describe themselves instead.
+  String get title => name ?? (state == RideState.active ? 'Live ride' : scheduled ? 'Scheduled ride' : 'Immediate ride');
 
   /// The instant the ride is about: when it started, else when it is planned, else when it was created.
   DateTime get instant => startedAt ?? scheduledFor ?? createdAt;
@@ -100,7 +106,20 @@ class RideStatistics {
   final int totalDurationSeconds;
 }
 
-enum RiderType { motorcycle, bicycle }
+enum RiderType {
+  motorcycle('Motorcycle'),
+  bicycle('Bicycle');
+
+  const RiderType(this.label);
+  final String label;
+}
+
+RiderType? parseVehicleType(Object? value) => switch (value) {
+  null => null,
+  'motorcycle' => RiderType.motorcycle,
+  'bicycle' => RiderType.bicycle,
+  _ => throw const FormatException('vehicleType'),
+};
 
 class Profile {
   Profile({required this.displayName, required this.riderType, required this.vehicleDescription, required this.etag});

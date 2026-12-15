@@ -23,8 +23,9 @@ void main() {
         '/v1/me/communities' => json({'communities': [{'id': community, 'name': 'Mountain Riders', 'role': 'Leader'}], 'nextCursor': null}),
         '/v1/communities/$community/rides' => json({'role': 'Leader', 'nextCursor': null, 'rides': [
           {'id': 'r1', 'communityId': community, 'mode': 'scheduled', 'scheduledFor': '2030-01-26T07:00:00.000Z', 'state': 'draft',
+           'title': 'Sunday Hills Ride', 'vehicleType': 'motorcycle',
            'createdAt': '2026-12-01T00:00:00.000Z', 'startedAt': null, 'endedAt': null, 'joined': false},
-          {'id': 'r2', 'communityId': community, 'mode': 'immediate', 'scheduledFor': null, 'state': 'active',
+          {'id': 'r2', 'communityId': community, 'mode': 'immediate', 'scheduledFor': null, 'state': 'active', 'title': null, 'vehicleType': null,
            'createdAt': '2026-12-01T00:00:00.000Z', 'startedAt': '2026-12-01T01:00:00.000Z', 'endedAt': null, 'joined': true},
         ]}),
         _ => json({}, 404),
@@ -35,6 +36,8 @@ void main() {
     expect(overview.communities.single.role, CommunityRole.leader);
     expect(overview.upcoming.map((r) => r.ride.id), ['r2', 'r1']);
     expect(overview.upcoming.first.ride.title, 'Live ride');
+    expect(overview.upcoming.last.ride.title, 'Sunday Hills Ride');
+    expect(overview.upcoming.last.ride.vehicleType, RiderType.motorcycle);
     expect(overview.partial, isFalse);
   });
 
@@ -65,5 +68,35 @@ void main() {
     expect(rideWhen(DateTime(2026, 1, 26, 7)), 'Mon, Jan 26 · 7:00 AM');
     expect(timeAgo(DateTime(2026, 1, 1, 10, 0), DateTime(2026, 1, 1, 10, 12)), '12m ago');
     expect(newRequestKey(), matches(RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')));
+  });
+
+  test('creates a titled ride with a canonical UTC time, then replaces its route at the read revision', () async {
+    final sent = <String, Object?>{};
+    final api = ApiClient(baseUrl: 'https://api.test', tokenProvider: () => 'token', client: MockClient((request) async {
+      sent['${request.method} ${request.url.path}'] = request.body.isEmpty ? null : jsonDecode(request.body);
+      sent['key'] ??= request.headers['Idempotency-Key'];
+      return switch (request.method) {
+        'POST' => json({'id': 'r1', 'communityId': community, 'mode': 'scheduled', 'scheduledFor': '2099-01-26T07:00:00.000Z',
+          'title': 'Valley Explorer Ride', 'vehicleType': 'bicycle', 'state': 'draft'}, 201),
+        _ => json({'id': 'r1', 'communityId': community, 'revision': 1, 'destination': {'latitude': 24.3636, 'longitude': 91.7558}, 'breakpoints': []}),
+      };
+    }));
+    final id = await api.createRide(community, scheduledFor: DateTime.utc(2099, 1, 26, 7, 0, 0, 0, 123), title: 'Valley Explorer Ride',
+      vehicleType: RiderType.bicycle, key: 'k-1');
+    expect(id, 'r1');
+    expect(sent['key'], 'k-1');
+    expect(sent['POST /v1/communities/$community/rides'], {'mode': 'scheduled', 'scheduledFor': '2099-01-26T07:00:00.000Z',
+      'title': 'Valley Explorer Ride', 'vehicleType': 'bicycle'});
+    await api.createRide(community, key: 'k-2');
+    expect(sent['POST /v1/communities/$community/rides'], {'mode': 'immediate'});
+    final saved = await api.saveRoute(community, 'r1', expectedRevision: 0, destination: const RidePoint(24.3636, 91.7558), breakpoints: const []);
+    expect(saved.revision, 1);
+    expect(sent['PUT /v1/communities/$community/rides/r1/route'], {'expectedRevision': 0,
+      'destination': {'latitude': 24.3636, 'longitude': 91.7558}, 'breakpoints': []});
+  });
+
+  test('canonical instants always carry exactly milliseconds in UTC', () {
+    expect(canonicalInstant(DateTime.utc(2099, 1, 1)), '2099-01-01T00:00:00.000Z');
+    expect(canonicalInstant(DateTime.utc(2099, 1, 1, 0, 0, 0, 5, 999)), '2099-01-01T00:00:00.005Z');
   });
 }

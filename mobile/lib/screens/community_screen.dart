@@ -5,6 +5,7 @@ import '../api/models.dart';
 import '../main.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import 'create_ride_screen.dart';
 import 'ride_screen.dart';
 
 enum _CommunityTab { overview, rides, past }
@@ -94,9 +95,10 @@ class _CommunityScreenState extends State<CommunityScreen> {
   }
 
   Future<void> _createRide() async {
-    final id = await showModalBottomSheet<String>(context: context, useRootNavigator: true, isScrollControlled: true, showDragHandle: true,
-      backgroundColor: AppColors.surface, builder: (_) => CreateRideSheet(community: _community));
-    if (id != null && mounted) await _openRide(id);
+    // Create Ride is full screen (design 08 has no tab bar).
+    final created = await Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<CreatedRide>(
+      builder: (_) => CreateRideScreen(communities: [_community], initial: _community)));
+    if (created != null && mounted) await _openRide(created.rideId);
   }
 
   @override
@@ -317,74 +319,5 @@ class RideStatusPill extends StatelessWidget {
     return Container(padding: const EdgeInsets.symmetric(horizontal: Space.sm, vertical: 2),
       decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(999)),
       child: Text(label, style: TextStyle(fontFamily: 'Montserrat', fontSize: 12, fontWeight: FontWeight.w700, color: fg)));
-  }
-}
-
-/// Quick ride creation (start now or scheduled). Route planning (design 08) replaces this in the next step.
-class CreateRideSheet extends StatefulWidget {
-  const CreateRideSheet({super.key, required this.community});
-  final Community community;
-
-  @override
-  State<CreateRideSheet> createState() => _CreateRideSheetState();
-}
-
-class _CreateRideSheetState extends State<CreateRideSheet> {
-  bool _scheduled = false;
-  DateTime? _when;
-  String? _key;
-  bool _busy = false;
-  String? _error;
-
-  Future<void> _pick() async {
-    final now = DateTime.now();
-    final date = await showDatePicker(context: context, firstDate: now, lastDate: now.add(const Duration(days: 365)), initialDate: _when ?? now);
-    if (date == null || !mounted) return;
-    final time = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(_when ?? now.add(const Duration(hours: 1))));
-    if (time == null) return;
-    setState(() => _when = DateTime(date.year, date.month, date.day, time.hour, time.minute));
-  }
-
-  Future<void> _submit() async {
-    if (_scheduled && (_when == null || !_when!.isAfter(DateTime.now()))) {
-      setState(() => _error = 'Choose a date and time in the future.');
-      return;
-    }
-    final navigator = Navigator.of(context);
-    final api = AuthScope.read(context).api;
-    _key ??= newRequestKey();
-    setState(() { _busy = true; _error = null; });
-    try {
-      final id = await api.createRide(widget.community.id, _scheduled ? _when : null, _key!);
-      navigator.pop(id);
-    } on ApiException catch (error) {
-      if (!mounted) return;
-      if (error.kind == ApiFailure.invalid) _key = null;
-      setState(() { _busy = false; _error = error.kind == ApiFailure.invalid ? 'Choose a date and time in the future.' : error.message; });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.xl),
-      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Semantics(header: true, child: const Text('Create Ride', style: AppText.section)),
-        const SizedBox(height: Space.xs),
-        Text('In ${widget.community.name}', style: AppText.muted),
-        const SizedBox(height: Space.lg),
-        SegmentTabs<bool>(value: _scheduled, onChanged: _key != null || _busy ? (_) {} : (value) => setState(() => _scheduled = value),
-          options: const [(false, 'Start now'), (true, 'Schedule')]),
-        if (_scheduled) ...[
-          const SizedBox(height: Space.md),
-          OutlinedButton.icon(onPressed: _busy || _key != null ? null : _pick, icon: const Icon(Icons.calendar_today_outlined),
-            label: Text(_when == null ? 'Choose date & time' : rideWhen(_when!))),
-        ],
-        if (_error != null) Padding(padding: const EdgeInsets.only(top: Space.md),
-          child: Text(_error!, style: AppText.muted.copyWith(color: AppColors.dangerText))),
-        const SizedBox(height: Space.xl),
-        FilledButton(onPressed: _busy ? null : _submit, child: Text(_busy ? 'Creating…' : _key != null ? 'Retry' : 'Create Ride')),
-      ]),
-    );
   }
 }

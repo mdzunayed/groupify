@@ -6,6 +6,7 @@ import '../main.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/route_preview.dart';
+import 'route_edit_screen.dart';
 
 enum _RideTab { overview, route, activity }
 
@@ -63,6 +64,19 @@ class _RideScreenState extends State<RideScreen> {
         if (mounted) setState(() => _emergenciesUnavailable = true);
       }
     }
+  }
+
+  bool get _canEditRoute => _ride?.state == RideState.draft && (_role ?? widget.community.role).canManage && _route != null;
+
+  Future<void> _editRoute() async {
+    final saved = await Navigator.of(context).push(MaterialPageRoute<RoutePlan>(
+      builder: (_) => RouteEditScreen(community: widget.community, rideId: widget.rideId, plan: _route!)));
+    if (!mounted) return;
+    if (saved != null) {
+      setState(() => _route = saved);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Route saved.')));
+    }
+    await _load();
   }
 
   Future<void> _command(String action) async {
@@ -130,7 +144,10 @@ class _RideScreenState extends State<RideScreen> {
     return [
       Semantics(header: true, child: Text(ride.title, style: AppText.display.copyWith(fontSize: 30))),
       const SizedBox(height: Space.xs),
-      Text(rideWhen(ride.instant), style: AppText.body.copyWith(color: AppColors.textMuted)),
+      Text([
+        if (ride.state == RideState.draft && !ride.scheduled) 'Starts when the group is ready' else rideWhen(ride.instant),
+        if (ride.vehicleType != null) '${ride.vehicleType!.label} ride',
+      ].join(' · '), style: AppText.body.copyWith(color: AppColors.textMuted)),
       const SizedBox(height: Space.xs),
       Row(children: [
         Container(width: 10, height: 10, decoration: BoxDecoration(color: statusColor == AppColors.successText ? const Color(0xFF22C55E) : statusColor,
@@ -198,8 +215,10 @@ class _RideScreenState extends State<RideScreen> {
               ].join(' · '), style: AppText.body)),
       ]),
       if (route != null && route.isEmpty) Padding(padding: const EdgeInsets.only(top: Space.xs), child: Text(
-        role.canManage && ride.state == RideState.draft ? 'Add a destination and breakpoints before you start.' : 'The leader has not set a route.',
+        _canEditRoute ? 'Add a destination and breakpoints before you start.' : 'The leader has not set a route.',
         style: AppText.muted)),
+      if (_canEditRoute) Padding(padding: const EdgeInsets.only(top: Space.md), child: OutlinedButton.icon(onPressed: _busy ? null : _editRoute,
+        icon: const Icon(Icons.edit_location_alt_outlined), label: Text(route!.isEmpty ? 'Set the route' : 'Edit the route'))),
       if (route != null && route.stops.isNotEmpty) ...[
         const Padding(padding: EdgeInsets.symmetric(vertical: Space.lg), child: Divider(height: 1, color: AppColors.border)),
         SubHeading('Breakpoints (${route.breakpoints.length})'),
@@ -230,6 +249,8 @@ class _RideScreenState extends State<RideScreen> {
         const SizedBox(height: Space.sm),
         const Text('Stops in saved order, joined by straight lines. Map imagery and road directions come later.', style: AppText.caption),
       ],
+      if (_canEditRoute) Padding(padding: const EdgeInsets.only(top: Space.lg), child: OutlinedButton.icon(onPressed: _busy ? null : _editRoute,
+        icon: const Icon(Icons.edit_location_alt_outlined), label: Text(route!.isEmpty ? 'Set the route' : 'Edit the route'))),
     ];
   }
 
