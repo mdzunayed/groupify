@@ -7,6 +7,7 @@ import '../main.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import 'create_ride_screen.dart';
+import 'live_ride_screen.dart';
 import 'ride_screen.dart';
 import 'rides_screen.dart';
 import 'shell.dart';
@@ -42,6 +43,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _openRide(CommunityRide item) async {
     await Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<void>(builder: (_) => RideScreen(community: item.community, rideId: item.ride.id)));
+    if (mounted) _load();
+  }
+
+  Future<void> _openLive(CommunityRide item) async {
+    await Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<LiveRideExit>(
+      builder: (_) => LiveRideScreen(community: item.community, rideId: item.ride.id)));
     if (mounted) _load();
   }
 
@@ -85,15 +92,15 @@ class _HomeScreenState extends State<HomeScreen> {
           const SizedBox(width: Space.md),
           _QuickAction(icon: Icons.route_outlined, label: 'Join Ride', onTap: () => shell.select(AppTab.rides, rides: RidesFilter.upcoming)),
           const SizedBox(width: Space.md),
-          _QuickAction(icon: Icons.sensors, label: 'PTT', onTap: live == null ? null : () => _openRide(live)),
+          _QuickAction(icon: Icons.sensors, label: 'PTT', onTap: live == null ? null : () => _openLive(live)),
           const SizedBox(width: Space.md),
-          _QuickAction(icon: Icons.warning_amber_rounded, label: 'SOS', danger: true, onTap: live == null ? null : () => _openRide(live)),
+          _QuickAction(icon: Icons.warning_amber_rounded, label: 'SOS', danger: true, onTap: live == null ? null : () => _openLive(live)),
         ]),
         if (live == null && overview != null) Padding(padding: const EdgeInsets.only(top: Space.sm),
           child: Text('PTT and SOS turn on when you join a live ride.', style: AppText.caption.copyWith(fontWeight: FontWeight.w400))),
       ]),
 
-      _MapCard(live: live != null, onTap: live == null ? () => shell.select(AppTab.rides) : () => _openRide(live)),
+      _MapCard(live: live != null, onTap: live == null ? () => shell.select(AppTab.rides) : () => _openLive(live)),
 
       Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Semantics(header: true, child: const Text('Upcoming Ride', style: AppText.section)),

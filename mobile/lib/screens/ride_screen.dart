@@ -6,6 +6,7 @@ import '../main.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/route_preview.dart';
+import 'live_ride_screen.dart';
 import 'route_edit_screen.dart';
 
 enum _RideTab { overview, route, activity }
@@ -79,7 +80,28 @@ class _RideScreenState extends State<RideScreen> {
     await _load();
   }
 
+  Future<void> _openLive() async {
+    final exit = await Navigator.of(context).push(MaterialPageRoute<LiveRideExit>(
+      builder: (_) => LiveRideScreen(community: widget.community, rideId: widget.rideId)));
+    if (!mounted) return;
+    if (exit != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(exit == LiveRideExit.left ? 'You left the ride.' : 'The ride has ended.')));
+    }
+    await _load();
+  }
+
   Future<void> _command(String action) async {
+    if (action == 'leave') {
+      final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+        title: const Text('Leave this ride?'),
+        content: const Text('You can join again while it is live.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Stay')),
+          TextButton(onPressed: () => Navigator.pop(context, true), style: TextButton.styleFrom(foregroundColor: AppColors.dangerText),
+            child: const Text('Leave ride')),
+        ]));
+      if (confirmed != true || !mounted) return;
+    }
     if (action == 'end') {
       final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
         title: const Text('End this ride?'),
@@ -94,14 +116,18 @@ class _RideScreenState extends State<RideScreen> {
     final api = AuthScope.read(context).api;
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _busy = true);
+    var done = false;
     try {
       await api.rideCommand(widget.community.id, widget.rideId, action);
+      done = true;
     } on ApiException catch (error) {
       messenger.showSnackBar(SnackBar(content: Text('${error.message} The ride was refreshed to show its current state.')));
     }
     if (!mounted) return;
     await _load();
     if (mounted) setState(() => _busy = false);
+    // Joining a live ride goes straight to the live screen.
+    if (mounted && done && action == 'join' && _ride?.state == RideState.active && _ride!.joined) await _openLive();
   }
 
   @override
@@ -114,9 +140,10 @@ class _RideScreenState extends State<RideScreen> {
           tooltip: 'More',
           icon: const Icon(Icons.more_vert, color: AppColors.text),
           style: IconButton.styleFrom(backgroundColor: Colors.white.withValues(alpha: 0.85), minimumSize: const Size(48, 48)),
-          onSelected: (value) => value == 'end' ? _command('end') : _load(),
+          onSelected: (value) => value == 'refresh' ? _load() : _command(value),
           itemBuilder: (_) => [
             const PopupMenuItem(value: 'refresh', child: Text('Refresh')),
+            if (ride?.state == RideState.active && ride!.joined) const PopupMenuItem(value: 'leave', child: Text('Leave ride')),
             if (ride?.state == RideState.active && role.canManage) const PopupMenuItem(value: 'end', child: Text('End ride')),
           ],
         )),
@@ -288,7 +315,8 @@ class _RideScreenState extends State<RideScreen> {
       RideState.draft when role.canManage => FilledButton(onPressed: _busy ? null : () => _command('start'), child: const Text('Start Ride')),
       RideState.draft => const FilledButton(onPressed: null, child: Text('Waiting for the leader to start')),
       RideState.active when !ride.joined => FilledButton(onPressed: _busy ? null : () => _command('join'), child: const Text('Join Ride')),
-      RideState.active => OutlinedButton(onPressed: _busy ? null : () => _command('leave'), child: const Text('Leave Ride')),
+      RideState.active => FilledButton.icon(onPressed: _busy ? null : _openLive, icon: const Icon(Icons.navigation_outlined),
+        label: const Text('Open Live Ride')),
       RideState.completed => const OutlinedButton(onPressed: null, child: Text('This ride has finished')),
     };
   }

@@ -1,0 +1,195 @@
+import 'dart:math' as math;
+
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../api/models.dart';
+import '../config.dart';
+import '../live/location_sharing.dart';
+import '../theme.dart';
+
+/// Colours of the dark live map.
+class LiveMapColors {
+  static const background = Color(0xFF151A22);
+  static const control = Color(0xFF232A35);
+  static const controlBorder = Color(0xFF323B49);
+  static const grid = Color(0x10FFFFFF);
+  static const route = Color(0xFF3B82F6);
+  static const stale = Color(0xFF9AA3B2);
+}
+
+LatLng latLng(RidePoint p) => LatLng(p.latitude, p.longitude);
+
+/// The live ride map: the planned route as dotted straight legs, the rider's own shared trail as a solid line, other
+/// riders who share their location, and this phone's latest reading. Without an approved map imagery provider it
+/// draws a coordinate grid and a scale bar on a dark background instead of streets.
+class LiveMap extends StatelessWidget {
+  const LiveMap({super.key, required this.controller, required this.route, required this.me, required this.trails,
+    required this.riders, required this.isLive, required this.vehicle, required this.onRiderTap, required this.onGesture,
+    required this.onReady, required this.padding, required this.summary});
+
+  final MapController controller;
+  final RoutePlan? route;
+  final Fix? me;
+  final List<List<RidePoint>> trails;
+  final List<RiderLocation> riders;
+  final bool Function(RiderLocation) isLive;
+  final RiderType? vehicle;
+  final ValueChanged<RiderLocation> onRiderTap;
+  final VoidCallback onGesture;
+  final VoidCallback onReady;
+
+  /// Space the overlays cover, kept clear when the map fits its content.
+  final EdgeInsets padding;
+
+  /// What the map shows, for screen readers (the map itself is not navigable without sight).
+  final String summary;
+
+  // Dhaka, the launch market, when there is nothing to centre on.
+  static const fallbackCenter = LatLng(23.8103, 90.4125);
+
+  /// Everything worth fitting on screen.
+  static List<LatLng> content(RoutePlan? route, Fix? me, List<RiderLocation> riders) => [
+    ...?route?.stops.map(latLng),
+    if (me != null) LatLng(me.latitude, me.longitude),
+    for (final rider in riders) latLng(rider.point),
+  ];
+
+  static CameraFit? fitFor(List<LatLng> points, EdgeInsets padding) {
+    if (points.isEmpty) return null;
+    if (points.length == 1) {
+      // Pad a single point into a small box, so it gets a sensible zoom instead of the maximum.
+      final p = points.single;
+      return CameraFit.bounds(bounds: LatLngBounds(LatLng(p.latitude - 0.01, p.longitude - 0.01),
+        LatLng(p.latitude + 0.01, p.longitude + 0.01)), padding: padding, maxZoom: 16);
+    }
+    return CameraFit.coordinates(coordinates: points, padding: padding, maxZoom: 16);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final stops = route?.stops ?? const <RidePoint>[];
+    final breakpoints = route?.breakpoints ?? const <RidePoint>[];
+    final destination = route?.destination;
+    final fit = fitFor(content(route, me, riders), padding);
+    final here = me;
+    return Semantics(label: summary, child: ExcludeSemantics(child: FlutterMap(
+      mapController: controller,
+      options: MapOptions(
+        initialCenter: fallbackCenter,
+        initialZoom: 7,
+        initialCameraFit: fit,
+        minZoom: 3,
+        maxZoom: 18,
+        backgroundColor: LiveMapColors.background,
+        interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
+        onPositionChanged: (_, hasGesture) { if (hasGesture) onGesture(); },
+        onMapReady: onReady,
+      ),
+      children: [
+        if (hasMapTiles)
+          TileLayer(urlTemplate: mapTileUrl, userAgentPackageName: 'com.groupify.groupify',
+            tileBuilder: darkModeTileBuilder)
+        else
+          const _Graticule(),
+        if (stops.length > 1) PolylineLayer(polylines: [
+          Polyline(points: stops.map(latLng).toList(), color: LiveMapColors.route.withValues(alpha: 0.9), strokeWidth: 4,
+            pattern: StrokePattern.dotted(spacingFactor: 2)),
+        ]),
+        if (trails.any((t) => t.length > 1)) PolylineLayer(polylines: [
+          for (final trail in trails) if (trail.length > 1)
+            Polyline(points: trail.map(latLng).toList(), color: LiveMapColors.route, strokeWidth: 7,
+              borderColor: const Color(0x663B82F6), borderStrokeWidth: 4, strokeCap: StrokeCap.round, strokeJoin: StrokeJoin.round),
+        ]),
+        if (here != null) CircleLayer(circles: [
+          CircleMarker(point: LatLng(here.latitude, here.longitude), radius: here.accuracyM, useRadiusInMeter: true,
+            color: AppColors.brand.withValues(alpha: 0.14), borderColor: AppColors.brand.withValues(alpha: 0.4), borderStrokeWidth: 1),
+        ]),
+        MarkerLayer(markers: [
+          for (var i = 0; i < breakpoints.length; i++) Marker(point: latLng(breakpoints[i]), width: 30, height: 30,
+            child: _Dot(color: LiveMapColors.route, child: Text('${i + 1}', style: const TextStyle(fontFamily: 'Montserrat',
+              fontSize: 12, fontWeight: FontWeight.w700, color: Colors.white)))),
+          if (destination != null) Marker(point: latLng(destination), width: 48, height: 48, alignment: Alignment.topCenter,
+            child: const Icon(Icons.location_on, size: 48, color: Color(0xFFEF4444),
+              shadows: [Shadow(color: Color(0x66000000), blurRadius: 8, offset: Offset(0, 2))])),
+          for (final rider in riders) Marker(point: latLng(rider.point), width: 44, height: 44, child: GestureDetector(
+            onTap: () => onRiderTap(rider),
+            child: _RiderMarker(live: isLive(rider), vehicle: vehicle))),
+          if (here != null) Marker(point: LatLng(here.latitude, here.longitude), width: 64, height: 64, child: const _MeMarker()),
+        ]),
+        // Bottom left, just above the riders button (the map runs 28 px under the sheet).
+        if (!hasMapTiles) const Scalebar(alignment: Alignment.bottomLeft, padding: EdgeInsets.fromLTRB(20, 20, 20, 130),
+          textStyle: TextStyle(fontFamily: 'Montserrat', color: Color(0xCCFFFFFF), fontSize: 12, fontWeight: FontWeight.w600),
+          lineColor: Color(0xCCFFFFFF), strokeWidth: 2, length: ScalebarLength.s),
+        if (hasMapTiles && mapAttribution.isNotEmpty)
+          SimpleAttributionLayer.singleLink(text: mapAttribution, backgroundColor: Colors.black.withValues(alpha: 0.5)),
+      ],
+    )));
+  }
+}
+
+class _Dot extends StatelessWidget {
+  const _Dot({required this.color, required this.child});
+  final Color color;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Container(alignment: Alignment.center,
+    decoration: BoxDecoration(color: color, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2.5),
+      boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 6, offset: Offset(0, 2))]),
+    child: child);
+}
+
+class _RiderMarker extends StatelessWidget {
+  const _RiderMarker({required this.live, required this.vehicle});
+  final bool live;
+  final RiderType? vehicle;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    decoration: BoxDecoration(color: live ? Colors.white : LiveMapColors.stale, shape: BoxShape.circle,
+      border: Border.all(color: LiveMapColors.background, width: 3),
+      boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 8, offset: Offset(0, 2))]),
+    child: Icon(vehicle == RiderType.bicycle ? Icons.pedal_bike : Icons.two_wheeler, size: 22, color: AppColors.ink),
+  );
+}
+
+class _MeMarker extends StatelessWidget {
+  const _MeMarker();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    decoration: BoxDecoration(color: AppColors.brand.withValues(alpha: 0.28), shape: BoxShape.circle),
+    alignment: Alignment.center,
+    child: Container(width: 38, height: 38,
+      decoration: BoxDecoration(color: AppColors.brand, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 3),
+        boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 8, offset: Offset(0, 2))]),
+      child: const Icon(Icons.navigation, size: 18, color: Colors.white)),
+  );
+}
+
+/// Faint latitude and longitude lines, so panning and zooming read as movement on a map with no imagery.
+class _Graticule extends StatelessWidget {
+  const _Graticule();
+
+  static const _steps = [0.0005, 0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0];
+
+  @override
+  Widget build(BuildContext context) {
+    final camera = MapCamera.of(context);
+    final pixelsPerDegree = 256 * math.pow(2, camera.zoom) / 360;
+    final step = _steps.firstWhere((s) => s * pixelsPerDegree >= 110, orElse: () => _steps.last);
+    final bounds = camera.visibleBounds;
+    final south = math.max(-85.0, bounds.south - step), north = math.min(85.0, bounds.north + step);
+    final west = math.max(-180.0, bounds.west - step), east = math.min(180.0, bounds.east + step);
+    final lines = <Polyline>[];
+    for (var lat = (south / step).floor() * step; lat <= north && lines.length < 80; lat += step) {
+      lines.add(Polyline(points: [LatLng(lat, west), LatLng(lat, east)], color: LiveMapColors.grid, strokeWidth: 1));
+    }
+    for (var lng = math.max(-180.0, (west / step).floor() * step); lng <= east && lines.length < 160; lng += step) {
+      lines.add(Polyline(points: [LatLng(south, lng), LatLng(north, lng)], color: LiveMapColors.grid, strokeWidth: 1));
+    }
+    return PolylineLayer(polylines: lines, simplificationTolerance: 0);
+  }
+}
