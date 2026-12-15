@@ -2,15 +2,15 @@
 
 ## Direction and status
 
-> **2026-12-15:** the owner approved the per-page designs in `design/Groupify app screens-page by page/` and **Montserrat** in place of Inter (D1 in the [design implementation plan](../05-development/design-implementation-plan.md)). Where this page still mentions Inter or the older references, the new designs and `src/theme/tokens.ts` take precedence. A full rewrite of this page is part of plan step A2.
+> **2026-12-15:** the owner approved the per-page designs in `design/Groupify app screens-page by page/` and **Montserrat** in place of Inter (D1 in the [design implementation plan](../05-development/design-implementation-plan.md)). Where this page still mentions Inter or the older references, the new designs and the Flutter theme ([`mobile/lib/theme.dart`](../../mobile/lib/theme.dart)) take precedence. A full rewrite of this page is part of plan step A2.
 
 The owner selected the helmet-and-road identity and Inter typography from the checked-in [design-system reference](../../design/design-system-ref.png). The [app reference](../../design/app-design-ref.png) remains a screen-layout reference where it agrees with approved product behavior; it does not override the tap-again PTT interaction or active-ride location boundaries.
 
-The [vector mark](../../assets/brand/groupify-mark.svg) and [light-theme tokens](../../src/theme/tokens.ts) are implemented increments in review. The app renders the vector through Expo Image and uses its exact [launch exports](../../assets/brand/README.md). Bundled Inter weights (300–800) load with Expo Font before the authenticated navigator mounts; startup exposes loading and font-error states. Named font families are used explicitly because platform font-weight resolution differs. Shared buttons/fields/notices, protected navigation, home and text-profile editing are integrated; remaining component coverage and device accessibility still need work. The app and JavaScript intro use the approved light direction; the photo onboarding keeps contrasting white copy. No app dark mode is implemented or approved.
+The [vector mark](../../assets/brand/groupify-mark.svg) and its exact [launch exports](../../assets/brand/README.md) are the Flutter app's launcher icons, and the [Flutter theme](../../mobile/lib/theme.dart) holds the colours, spacing and Montserrat text styles. The rest of this paragraph describes the Expo app, which was removed ([ADR-066](../01-architecture/architecture-decisions/ADR-066-remove-expo-app.md)). Bundled Inter weights (300–800) load with Expo Font before the authenticated navigator mounts; startup exposes loading and font-error states. Named font families are used explicitly because platform font-weight resolution differs. Shared buttons/fields/notices, protected navigation, home and text-profile editing are integrated; remaining component coverage and device accessibility still need work. The app and JavaScript intro use the approved light direction; the photo onboarding keeps contrasting white copy. No app dark mode is implemented or approved.
 
 ## Light-theme tokens
 
-The token file is the source of truth for the brand blue, text, surfaces, borders, feedback colors, spacing, corner radii, and typography scale. Feedback colors use readable text/surface pairs rather than relying on color alone. The automated contrast check covers the listed normal-text pairs at a minimum 4.5:1 ratio; component-level contrast, focus, screen-reader labels, touch targets, and dynamic text still need verification when components are built.
+The Flutter theme file is the source of truth for the brand blue, text, surfaces, borders, feedback colors, spacing, corner radii, and typography scale. Feedback colors use readable text/surface pairs rather than relying on color alone. The automated contrast check (`mobile/test/theme_test.dart`) covers the listed normal-text pairs at a minimum 4.5:1 ratio; component-level contrast, focus, screen-reader labels, touch targets, and dynamic text still need verification when components are built.
 
 Spacing follows 4, 8, 12, 16, 24, 32, and 40 points. Heading sizes are 32/40, 24/32, and 20/28; body sizes are 16/24 and 14/20; caption is 12/16. Values are font-size/line-height in points. Use meaningful labels and text alongside status color or icons.
 
@@ -22,6 +22,11 @@ Spacing follows 4, 8, 12, 16, 24, 32, and 40 points. Heading sizes are 32/40, 24
 - Record the approved navigation, native implementation, and any later dark-mode decision before relying on them.
 
 ## Shared button
+
+> This section and the next describe components of the Expo app, which was removed
+> ([ADR-066](../01-architecture/architecture-decisions/ADR-066-remove-expo-app.md)). The Flutter app uses Material buttons and
+> fields styled by `buildTheme()` in [`mobile/lib/theme.dart`](../../mobile/lib/theme.dart), and shared widgets in
+> [`mobile/lib/widgets/common.dart`](../../mobile/lib/widgets/common.dart).
 
 `src/components/Button.tsx` provides primary and text variants. Pass a visible `label`, an `onPress` handler and optional `disabled`, `loading`, `loadingLabel` and layout `style`. Loading disables interaction and reports busy/disabled accessibility states while keeping a readable label beside the spinner. The component uses Inter and theme colors, has a minimum 48-point target and grows vertically with text. Callers own request deduplication, errors and authorization; the component does not infer request success. Send OTP, verify OTP and sign-out use this component. Native focus, TalkBack announcements and enlarged text remain device checks.
 

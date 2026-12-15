@@ -4,7 +4,7 @@ Records labeled **Proposed** are recommendations for evaluation, not selections 
 
 | Record | Status | Decision area |
 | --- | --- | --- |
-| [ADR-001](ADR-001-client-stack.md) | Approved | Expo/React Native application direction and retained native directions |
+| [ADR-001](ADR-001-client-stack.md) | Superseded by ADR-066 | Expo/React Native application direction and retained native directions; the owner chose Flutter on 2026-12-15 |
 | [ADR-002](ADR-002-backend.md) | Approved | TypeScript/NestJS modular-monolith direction |
 | [ADR-003](ADR-003-hosting.md) | Proposed | Hosting and deployment topology |
 | [ADR-004](ADR-004-otp-identity.md) | Partially approved | Clerk for development; production OTP and identity remain open |
@@ -70,5 +70,6 @@ Records labeled **Proposed** are recommendations for evaluation, not selections 
 | [ADR-063](ADR-063-ptt-floor-control-http.md) | In review | Push-to-talk floor control over HTTP without voice: who has the floor, claim and release; Flutter PTT screen as a development preview |
 | [ADR-064](ADR-064-flutter-location-outage-and-battery.md) | In review | Flutter location sharing: encrypted persist-before-send rows, a 5-minute paused retry during an outage before sharing carries on, and the battery-saving watch profile |
 | [ADR-065](ADR-065-flutter-chat-drafts.md) | In review | Flutter ride chat: encrypted persist-before-send messages sent oldest first, bounded foreground retry, refused messages held for the rider, deleted when the ride closes |
+| [ADR-066](ADR-066-remove-expo-app.md) | In review | The Flutter app replaces the Expo app: Expo code removed after the Flutter app covered it, brand icons and launch screen moved to Flutter, CI runs Flutter checks |
 
 The [system architecture](../system-architecture.md), [flows](../flows-and-security.md), [operations](../operations-and-testing.md), and [research/cost model](../research-cost-capacity.md) use these records as their decision register. The owner requested work through the roadmap on separate phase branches for review; that request does not itself approve the proposed decisions.

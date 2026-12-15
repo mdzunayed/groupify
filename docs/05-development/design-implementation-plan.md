@@ -3,6 +3,14 @@
 Source designs: [`design/Groupify app screens-page by page/`](../../design/Groupify%20app%20screens-page%20by%20page/) (01–13 screens, 14 design system).
 Written 2026-12-15 against `main` at `c7f6c6b` plus the uncommitted redesign work in the working tree.
 
+> **Later on 2026-12-15:** the owner chose Flutter on the existing backend. The screens are built in the Flutter app in
+> [`mobile/`](../../mobile/README.md), and the Expo app was removed
+> ([ADR-066](../01-architecture/architecture-decisions/ADR-066-remove-expo-app.md)). The owner decisions (D1–D10), screen
+> steps and backend items below still apply; the Expo implementation notes (Expo SDK docs, `src/app` routes,
+> `src/theme/tokens.ts`, `npm run check`, `app.json`) are history. Their Flutter counterparts are `mobile/lib/screens`,
+> `mobile/lib/theme.dart`, `flutter analyze` with `flutter test`, and the native projects in `mobile/android` and
+> `mobile/ios`.
+
 This plan brings every screen to the design without breaking the rules already in
 [open decisions](../00-product/open-decisions.md), [business rules](../00-product/business-rules.md)
 and the [implementation status](implementation-status.md). Where a design shows

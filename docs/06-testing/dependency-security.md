@@ -1,5 +1,9 @@
 # Dependency security snapshot — 2026-11-14
 
+> History only: the root lockfile this snapshot audits belonged to the Expo app, which was removed
+> ([ADR-066](../01-architecture/architecture-decisions/ADR-066-remove-expo-app.md)). The backend keeps its own lockfile, and
+> the Flutter app's packages are pinned in `mobile/pubspec.lock`.
+
 Status: maintenance increment in review, not P2 acceptance or a complete security
 review. Use Node 26.13.0 and the root lockfile. No Expo SDK major, React Native,
 Clerk, Jest, backend dependency or runtime source is changed in this increment.

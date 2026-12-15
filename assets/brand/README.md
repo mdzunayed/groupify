@@ -46,3 +46,6 @@ The launch screens show the lockup on the splash screen's ink colour (`#0B0B0D`)
 without a white flash. On Android 12 and later the system splash shows the app icon on that colour. The adaptive icon XML,
 colours and launch theme live in `mobile/android/app/src/main/res`; the iOS launch colour is in `LaunchScreen.storyboard`.
 Launcher masks, themed icons and the Android 12 splash still need checks on physical devices.
+
+These exports were first used by the Expo app, which was removed once the Flutter app covered it
+([ADR-066](../../docs/01-architecture/architecture-decisions/ADR-066-remove-expo-app.md)).

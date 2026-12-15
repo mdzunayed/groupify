@@ -1,5 +1,12 @@
 # Development foundation
 
+> **2026-12-15:** the Expo/React Native app this page describes was removed once the Flutter app in `mobile/` covered it
+> ([ADR-066](../01-architecture/architecture-decisions/ADR-066-remove-expo-app.md)). The app is now checked with Flutter
+> 3.50.3 (`flutter analyze`, `flutter test`, and in CI also a web build and an Android debug APK); see the
+> [Flutter app guide](../../mobile/README.md). The Node pin, backend commands, secrets boundaries and review standards
+> below still apply. The Expo commands, the root `package-lock.json`, `EXPO_PUBLIC_` variables, EAS and the navigation test
+> runner are kept here as history.
+
 This document covers the authorized Phase 2 repository foundation. It does not select a backend, hosting provider, production OTP/SMS provider, database schema, or application feature. [Phase 1 decisions](../01-architecture/architecture-decisions/README.md) remain proposed unless explicitly approved.
 
 ## Repository and commands
@@ -46,5 +53,5 @@ References: [Expo environment variables](https://docs.expo.dev/guides/environmen
 `npm run test:navigation` runs the committed Jest/Expo Router integration suite.
 `npm test` runs both, so the existing CI `npm run check` step includes navigation
 coverage. Test fixtures are outside `src/app` and do not configure or bypass
-production authentication. See [navigation test scope](../../tests/navigation/README.md)
-for mocked dependencies and validation limits.
+production authentication. The navigation test scope (`tests/navigation/README.md`) was removed with the Expo app and
+remains in the git history.

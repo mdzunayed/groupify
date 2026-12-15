@@ -29,6 +29,19 @@ See the newest dated entry for `task/p5-retention-policy-contract` and the
 historical commit snapshots; later recorded hosted results supersede their earlier
 pending CI statements. Implementations remain in review; acceptance belongs to the owner.
 
+## 2026-12-15 — Expo app removed; Flutter checks in CI
+
+The owner chose Flutter on the existing NestJS backend and asked for the Expo app to be removed once the Flutter app
+covered it ([ADR-066](../01-architecture/architecture-decisions/ADR-066-remove-expo-app.md)). The five Expo-only features
+were built in Flutter first (profile picture, account tools, locations that wait out short outages, battery-saving
+location updates, and chat messages kept until the server confirms them), and three smaller ones moved over with the
+removal: the Groupify launcher icons and dark
+launch screen, the web session kept to its browser tab, and the HTTPS rule for the API address. The Expo source, root
+package files, Expo tests and Expo-only images were deleted. CI now runs the backend tests, image smoke test and
+integration suite, and for the Flutter app `flutter analyze`, `flutter test`, a web build and an Android debug APK build
+with Flutter 3.50.3. Entries below this one that name `src/`, `tests/`, `npm run check` or Expo packages describe the
+removed app; its files remain in the git history. Physical-device validation of the Flutter app is still open.
+
 ## 2026-12-02 — Phase 5 local erasure and profile photo
 
 Working branch `task/p5-retention-policy-contract` adds a separate deletion

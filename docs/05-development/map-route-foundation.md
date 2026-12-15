@@ -1,5 +1,10 @@
 # Phase 8 map and route foundation
 
+> The Expo MapLibre preview this page describes was removed
+> ([ADR-066](../01-architecture/architecture-decisions/ADR-066-remove-expo-app.md)). The Flutter app draws saved routes
+> with `flutter_map` and keeps the same default: a plain coordinate canvas with no tile or geocoding request. See
+> [Map imagery](../../mobile/README.md#map-imagery) in the Flutter app guide.
+
 Status: first P8 increment in review. See [ADR-029](../01-architecture/architecture-decisions/ADR-029-map-renderer-foundation.md), [ADR-005](../01-architecture/architecture-decisions/ADR-005-mapping.md), and the [roadmap checklist](project-roadmap.md#p8--maps-and-route-planning).
 
 The Android development build renders saved route waypoints with MapLibre. The default background is a local coordinate canvas and makes no tile or geocoding request. Breakpoints appear in saved order and connect to the destination with a dotted straight line. This is not a road route. Current community members see the saved preview; managers may select a map point for a draft destination or append a breakpoint, then use the existing revision-checked Save route command. Text coordinates remain readable if map rendering is unavailable.

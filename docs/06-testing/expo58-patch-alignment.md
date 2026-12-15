@@ -1,5 +1,9 @@
 # Expo SDK 58 alignment — 2026-11-14
 
+> History only: the Expo app was removed
+> ([ADR-066](../01-architecture/architecture-decisions/ADR-066-remove-expo-app.md)), so none of these packages are installed
+> any more.
+
 Status: maintenance increment in review, not P2 acceptance. The SDK compatibility
 check on the preceding security branch reported eleven available SDK 58 package
 updates. The supported `expo install --fix --npm` installer aligned them without
