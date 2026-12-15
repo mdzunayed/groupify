@@ -18,7 +18,8 @@ Screens follow [`design/Groupify app screens-page by page`](../design/Groupify%2
 | 08 Create Ride, route planning | Done: title, ride type, date and time or "when the group is ready", destination and breakpoints |
 | 09 Ride details | Done: overview, route, activity, join / leave / start / end; leaders can edit the route before the start |
 | 10 Live ride | Done: dark map with the route, your shared trail and riders who share; location sharing you switch on; rider positions you choose to see; ride chat; leave and end. See [Live ride](#live-ride) |
-| 11 PTT, 12 SOS | Next. Their buttons on the live ride say they are not available yet |
+| 12 SOS | Done: confirm step, SOS Activated screen with confirmed status only, red banner and map marker on the live ride, Resolve for Leaders and Co-leaders. See [SOS](#sos) |
+| 11 PTT | Next. Its button on the live ride says it is not available yet |
 
 Values the backend does not provide yet (member counts, participant counts, distance) are shown as missing, never invented.
 When the backend cannot be reached, each section shows a small inline notice with Retry and the page keeps its layout.
@@ -77,6 +78,29 @@ to [ADR-033](../docs/01-architecture/architecture-decisions/ADR-033-ride-scoped-
   "read" is sent only from "Mark displayed messages as read". An unclear send keeps the same key and text for Retry, so it cannot
   arrive twice. Leaders can post announcements.
 - The screen stays awake while it is open. Android declares foreground location only; iOS asks "when in use" only.
+
+### SOS
+
+SOS follows the SOS ADRs ([ADR-053](../docs/01-architecture/architecture-decisions/ADR-053-active-sos-status-read.md) to
+[ADR-058](../docs/01-architecture/architecture-decisions/ADR-058-android-sos-queue.md),
+[ADR-060](../docs/01-architecture/architecture-decisions/ADR-060-sos-foreground-receipt-summary.md)) and
+[ADR-062](../docs/01-architecture/architecture-decisions/ADR-062-flutter-sos-flow.md) for this app:
+
+- **The SOS button asks first.** The sheet says who sees it, whether a location will be attached, and that it is not an emergency
+  call. The Home screen's SOS tile opens the live ride and asks the same question.
+- **Saved before it is sent.** The request key is written to encrypted storage (Android Keystore, iOS Keychain on this device only)
+  and removed once the server records it. A try without a clear answer repeats with the same key every 10 s while the live ride
+  is open, and again when it reopens, so the server records one SOS. A refusal stops automatic tries; the rider can try again or
+  stop sending. If the phone cannot save it, nothing is sent and the screen says so. In the web app the key is kept in memory
+  only, so the screen asks the rider to keep the page open.
+- **The SOS Activated screen (12) shows confirmed status only:** recorded by the server (with the time), "Shown on N of M riders'
+  apps" from the app acknowledgement counts (checked every 10 s while the screen is open), and whether a last shared location was
+  attached. There is no "Ride leader alerted" line, because the API cannot report a Leader's acknowledgement. The bottom button
+  reads **Close** (D7): the SOS stays active until a Leader or Co-leader resolves it.
+- **On the live ride**, unresolved SOS are checked every 10 s while the screen is open and cleared when the app leaves the
+  foreground or a check fails. A red banner above the sheet shows them; another rider's SOS also appears on the map at its
+  last-known point. The app acknowledges an SOS meant for this rider once it shows it. Leaders and Co-leaders can resolve an SOS
+  after a confirmation; if the result is unclear, the SOS is checked again before another try.
 
 ## Check
 

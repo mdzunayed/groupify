@@ -46,9 +46,9 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) _load();
   }
 
-  Future<void> _openLive(CommunityRide item) async {
+  Future<void> _openLive(CommunityRide item, {bool sos = false}) async {
     await Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<LiveRideExit>(
-      builder: (_) => LiveRideScreen(community: item.community, rideId: item.ride.id)));
+      builder: (_) => LiveRideScreen(community: item.community, rideId: item.ride.id, openSos: sos)));
     if (mounted) _load();
   }
 
@@ -94,7 +94,8 @@ class _HomeScreenState extends State<HomeScreen> {
           const SizedBox(width: Space.md),
           _QuickAction(icon: Icons.sensors, label: 'PTT', onTap: live == null ? null : () => _openLive(live)),
           const SizedBox(width: Space.md),
-          _QuickAction(icon: Icons.warning_amber_rounded, label: 'SOS', danger: true, onTap: live == null ? null : () => _openLive(live)),
+          _QuickAction(icon: Icons.warning_amber_rounded, label: 'SOS', danger: true,
+            onTap: live == null ? null : () => _openLive(live, sos: true)),
         ]),
         if (live == null && overview != null) Padding(padding: const EdgeInsets.only(top: Space.sm),
           child: Text('PTT and SOS turn on when you join a live ride.', style: AppText.caption.copyWith(fontWeight: FontWeight.w400))),

@@ -46,9 +46,9 @@ const arrivalKm = 0.15;
   return (math.sqrt(cx * cx + cy * cy), clamped);
 }
 
-/// "Breakpoint 2" or "Destination" for stop [index] of [route].
+/// "Breakpoint 2" or "Destination" for stop [index] of [route]. A non-breaking space keeps the number with its word.
 String stopName(RoutePlan route, int index) =>
-    route.destination != null && index == route.stops.length - 1 ? 'Destination' : 'Breakpoint ${index + 1}';
+    route.destination != null && index == route.stops.length - 1 ? 'Destination' : 'Breakpoint\u00A0${index + 1}';
 
 /// "8 s ago", "2 min ago", "1 h ago": short relative times for live data.
 String agoShort(DateTime time, [DateTime? now]) {

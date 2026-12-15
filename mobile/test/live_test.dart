@@ -343,7 +343,7 @@ void main() {
 
     test('names stops and formats live times', () {
       final route = RoutePlan(revision: 1, destination: stops.last, breakpoints: stops.sublist(0, 2));
-      expect(stopName(route, 1), 'Breakpoint 2');
+      expect(stopName(route, 1), 'Breakpoint\u00A02');
       expect(stopName(route, 2), 'Destination');
       final now = DateTime(2026, 12, 15, 10);
       expect(agoShort(now.subtract(const Duration(seconds: 3)), now), 'just now');

@@ -22,12 +22,13 @@ class LiveMapColors {
 LatLng latLng(RidePoint p) => LatLng(p.latitude, p.longitude);
 
 /// The live ride map: the planned route as dotted straight legs, the rider's own shared trail as a solid line, other
-/// riders who share their location, and this phone's latest reading. Without an approved map imagery provider it
-/// draws a coordinate grid and a scale bar on a dark background instead of streets.
+/// riders who share their location, other riders' SOS at their last-known points, and this phone's latest reading.
+/// Without an approved map imagery provider it draws a coordinate grid and a scale bar on a dark background instead
+/// of streets.
 class LiveMap extends StatelessWidget {
   const LiveMap({super.key, required this.controller, required this.route, required this.me, required this.trails,
     required this.riders, required this.isLive, required this.vehicle, required this.onRiderTap, required this.onGesture,
-    required this.onReady, required this.padding, required this.summary});
+    required this.onReady, required this.padding, required this.summary, this.sos = const [], this.onSosTap});
 
   final MapController controller;
   final RoutePlan? route;
@@ -37,6 +38,10 @@ class LiveMap extends StatelessWidget {
   final bool Function(RiderLocation) isLive;
   final RiderType? vehicle;
   final ValueChanged<RiderLocation> onRiderTap;
+
+  /// Active SOS records with a last-known point.
+  final List<EmergencyRecord> sos;
+  final ValueChanged<EmergencyRecord>? onSosTap;
   final VoidCallback onGesture;
   final VoidCallback onReady;
 
@@ -50,10 +55,11 @@ class LiveMap extends StatelessWidget {
   static const fallbackCenter = LatLng(23.8103, 90.4125);
 
   /// Everything worth fitting on screen.
-  static List<LatLng> content(RoutePlan? route, Fix? me, List<RiderLocation> riders) => [
+  static List<LatLng> content(RoutePlan? route, Fix? me, List<RiderLocation> riders, [List<EmergencyRecord> sos = const []]) => [
     ...?route?.stops.map(latLng),
     if (me != null) LatLng(me.latitude, me.longitude),
     for (final rider in riders) latLng(rider.point),
+    for (final record in sos) if (record.location != null) latLng(record.location!.point),
   ];
 
   static CameraFit? fitFor(List<LatLng> points, EdgeInsets padding) {
@@ -72,7 +78,8 @@ class LiveMap extends StatelessWidget {
     final stops = route?.stops ?? const <RidePoint>[];
     final breakpoints = route?.breakpoints ?? const <RidePoint>[];
     final destination = route?.destination;
-    final fit = fitFor(content(route, me, riders), padding);
+    final fit = fitFor(content(route, me, riders, sos), padding);
+    final alerts = [for (final record in sos) if (record.location != null) record];
     final here = me;
     return Semantics(label: summary, child: ExcludeSemantics(child: FlutterMap(
       mapController: controller,
@@ -102,8 +109,10 @@ class LiveMap extends StatelessWidget {
             Polyline(points: trail.map(latLng).toList(), color: LiveMapColors.route, strokeWidth: 7,
               borderColor: const Color(0x663B82F6), borderStrokeWidth: 4, strokeCap: StrokeCap.round, strokeJoin: StrokeJoin.round),
         ]),
-        if (here != null) CircleLayer(circles: [
-          CircleMarker(point: LatLng(here.latitude, here.longitude), radius: here.accuracyM, useRadiusInMeter: true,
+        if (here != null || alerts.isNotEmpty) CircleLayer(circles: [
+          for (final record in alerts) CircleMarker(point: latLng(record.location!.point), radius: record.location!.accuracyM,
+            useRadiusInMeter: true, color: const Color(0x26EF4444), borderColor: const Color(0x80EF4444), borderStrokeWidth: 1),
+          if (here != null) CircleMarker(point: LatLng(here.latitude, here.longitude), radius: here.accuracyM, useRadiusInMeter: true,
             color: AppColors.brand.withValues(alpha: 0.14), borderColor: AppColors.brand.withValues(alpha: 0.4), borderStrokeWidth: 1),
         ]),
         MarkerLayer(markers: [
@@ -117,6 +126,8 @@ class LiveMap extends StatelessWidget {
             onTap: () => onRiderTap(rider),
             child: _RiderMarker(live: isLive(rider), vehicle: vehicle))),
           if (here != null) Marker(point: LatLng(here.latitude, here.longitude), width: 64, height: 64, child: const _MeMarker()),
+          for (final record in alerts) Marker(point: latLng(record.location!.point), width: 64, height: 64, child: GestureDetector(
+            onTap: onSosTap == null ? null : () => onSosTap!(record), child: const _SosMarker())),
         ]),
         // Bottom left, just above the riders button (the map runs 28 px under the sheet).
         if (!hasMapTiles) const Scalebar(alignment: Alignment.bottomLeft, padding: EdgeInsets.fromLTRB(20, 20, 20, 130),
@@ -152,6 +163,21 @@ class _RiderMarker extends StatelessWidget {
       border: Border.all(color: LiveMapColors.background, width: 3),
       boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 8, offset: Offset(0, 2))]),
     child: Icon(vehicle == RiderType.bicycle ? Icons.pedal_bike : Icons.two_wheeler, size: 22, color: AppColors.ink),
+  );
+}
+
+/// Another rider's SOS at the last point they shared before sending it.
+class _SosMarker extends StatelessWidget {
+  const _SosMarker();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    decoration: const BoxDecoration(color: Color(0x47EF4444), shape: BoxShape.circle),
+    alignment: Alignment.center,
+    child: Container(width: 42, height: 42, alignment: Alignment.center,
+      decoration: BoxDecoration(color: const Color(0xFFEF4444), shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 3),
+        boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 8, offset: Offset(0, 2))]),
+      child: const Text('SOS', style: TextStyle(fontFamily: 'Montserrat', fontSize: 11, fontWeight: FontWeight.w800, color: Colors.white))),
   );
 }
 

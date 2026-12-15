@@ -8,6 +8,7 @@ import 'package:groupify/auth/auth_controller.dart';
 import 'package:groupify/live/location_sharing.dart';
 import 'package:groupify/main.dart';
 import 'package:groupify/live/ride_chat.dart';
+import 'package:groupify/live/sos.dart';
 import 'package:groupify/screens/live_ride_screen.dart';
 import 'package:groupify/screens/ride_chat_screen.dart';
 import 'package:groupify/theme.dart';
@@ -42,12 +43,17 @@ Map<String, Object?> rideJson() => {'role': 'Member', 'ride': {'id': r, 'communi
   'title': 'Sunday Hills Ride', 'vehicleType': 'motorcycle', 'state': 'active', 'createdAt': '2026-12-15T08:00:00.000Z',
   'startedAt': '2026-12-15T09:00:00.000Z', 'endedAt': null, 'joined': true}};
 
-Future<void> openLive(WidgetTester tester, ApiClient api, FakeSource source) async {
+/// No SOS is active on the ride.
+http.Response noSos() => json({'rideId': r, 'emergencies': [], 'nextCursor': null});
+
+Future<void> openLive(WidgetTester tester, ApiClient api, FakeSource source, {Community? at, SosStore? store}) async {
   await tester.binding.setSurfaceSize(const Size(430, 932));
-  await tester.pumpWidget(AuthScope(auth: AuthController(api: api), child: MaterialApp(theme: buildTheme(), home: Builder(
-    builder: (context) => Scaffold(body: Center(child: TextButton(child: const Text('Open'), onPressed: () =>
-      Navigator.of(context).push(MaterialPageRoute<LiveRideExit>(
-        builder: (_) => LiveRideScreen(community: community, rideId: r, positionSource: source))))))))));
+  await tester.pumpWidget(AuthScope(auth: AuthController(api: api), child: MaterialApp(theme: buildTheme(),
+    // The SOS pulse honours "reduce motion"; with it on, frames settle.
+    builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(disableAnimations: true), child: child!),
+    home: Builder(builder: (context) => Scaffold(body: Center(child: TextButton(child: const Text('Open'), onPressed: () =>
+      Navigator.of(context).push(MaterialPageRoute<LiveRideExit>(builder: (_) => LiveRideScreen(community: at ?? community,
+        rideId: r, positionSource: source, sosStore: store ?? MemorySosStore()))))))))));
   await tester.tap(find.text('Open'));
   await tester.pumpAndSettle();
 }
@@ -62,6 +68,7 @@ void main() {
         ('GET', base) => json(rideJson()),
         ('GET', '$base/route') => json({'id': r, 'communityId': c, 'revision': 0, 'destination': null, 'breakpoints': []}),
         ('PUT', '$base/location-consent') => json({'rideId': r, 'communityId': c, 'consented': (jsonDecode(request.body) as Map)['consented']}),
+        ('GET', '$base/emergencies/active') => noSos(),
         _ => json({'statusCode': 404}, 404),
       };
     }));
@@ -156,6 +163,7 @@ void main() {
             'capturedAt': DateTime.now().toUtc().toIso8601String(), 'receivedAt': DateTime.now().toUtc().toIso8601String()},
         ]}),
         ('POST', '$base/leave') => json({}),
+        ('GET', '$base/emergencies/active') => noSos(),
         _ => json({'statusCode': 404}, 404),
       };
     }));
@@ -165,7 +173,7 @@ void main() {
     await tester.pumpWidget(AuthScope(auth: AuthController(api: api), child: MaterialApp(theme: buildTheme(), home: Builder(
       builder: (context) => Scaffold(body: Center(child: TextButton(child: const Text('Open'), onPressed: () async {
         exit = await Navigator.of(context).push(MaterialPageRoute<LiveRideExit>(
-          builder: (_) => LiveRideScreen(community: community, rideId: r, positionSource: source)));
+          builder: (_) => LiveRideScreen(community: community, rideId: r, positionSource: source, sosStore: MemorySosStore())));
       })))))));
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
@@ -185,7 +193,7 @@ void main() {
     source.fixes.add(Fix(latitude: 23.80, longitude: 90.40, accuracyM: 6, capturedAt: DateTime.now().add(const Duration(seconds: 3))));
     await tester.pumpAndSettle();
     expect(calls.last, startsWith('POST $base/location-samples'));
-    expect(find.text('5.6 km to Breakpoint 1'), findsOneWidget);
+    expect(find.text('5.6 km to Breakpoint\u00A01'), findsOneWidget);
     expect(find.textContaining('Straight line · your point reached the server'), findsOneWidget);
     expect(find.text('22 km'), findsOneWidget);
 
@@ -215,6 +223,123 @@ void main() {
     expect(calls.indexOf('POST $base/leave {}'), greaterThan(withdraw));
     expect(exit, LiveRideExit.left);
     expect(find.text('Active Ride'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('SOS asks first, then shows only confirmed status, and stays active after Close', (tester) async {
+    const sosId = '66666666-6666-4666-8666-666666666666';
+    final calls = <String>[];
+    var recorded = false;
+    Map<String, Object?> sos({String? relation}) => {'id': sosId, 'rideId': r, 'triggeredBy': me,
+      'triggeredAt': DateTime.now().toUtc().toIso8601String(), 'state': 'active', 'resolvedBy': null, 'resolvedAt': null,
+      if (relation != null) ...{'viewerRelation': relation, 'location': null}};
+    final api = ApiClient(baseUrl: 'https://api.test', tokenProvider: () => 'token', client: MockClient((request) async {
+      calls.add('${request.method} ${request.url.path}${request.body.isEmpty ? '' : ' ${request.body}'}');
+      switch ((request.method, request.url.path)) {
+        case ('POST', '/v1/accounts/bootstrap'): return json({'accountId': me});
+        case ('GET', base): return json(rideJson());
+        case ('GET', '$base/route'): return json({'id': r, 'communityId': c, 'revision': 0, 'destination': null, 'breakpoints': []});
+        case ('GET', '$base/emergencies/active'):
+          return json({'rideId': r, 'emergencies': [if (recorded) sos(relation: 'trigger')], 'nextCursor': null});
+        case ('POST', '$base/emergencies'):
+          recorded = true;
+          return json({'emergency': sos(), 'deliveryStatus': 'unconfirmed'});
+        case ('GET', '$base/emergencies/$sosId/receipts'):
+          return json({'emergencyId': sosId, 'intendedRecipients': 3, 'foregroundAcknowledgedRecipients': 1});
+      }
+      return json({'statusCode': 404}, 404);
+    }));
+    final store = MemorySosStore();
+    await openLive(tester, api, FakeSource(), store: store);
+
+    await tester.tap(find.text('SOS'));
+    await tester.pumpAndSettle();
+    expect(find.text('Send an SOS to this ride?'), findsOneWidget);
+    expect(find.textContaining('You are not sharing your location'), findsOneWidget);
+    expect(calls.where((call) => call.startsWith('POST $base/emergencies')), isEmpty, reason: 'nothing is sent before confirming');
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Send SOS'));
+    await tester.pumpAndSettle();
+    final send = calls.singleWhere((call) => call.startsWith('POST $base/emergencies '));
+    expect(send, matches(RegExp(r'\{"requestKey":"[0-9a-f-]{36}"\}$')));
+    expect(await store.read('$me.$c.$r'), isNull, reason: 'the saved SOS is cleared once the server records it');
+
+    expect(find.text('SOS Activated'), findsOneWidget);
+    expect(find.text('Recorded by the server'), findsOneWidget);
+    expect(find.text("Shown on 1 of 3 riders' apps"), findsOneWidget);
+    expect(find.text('Location unavailable'), findsOneWidget);
+    expect(find.widgetWithText(OutlinedButton, 'Share my location'), findsOneWidget);
+    expect(find.textContaining('Your SOS stays active until a ride Leader or Co-leader resolves it.'), findsOneWidget);
+    expect(find.textContaining('call your local emergency number'), findsOneWidget);
+    expect(find.textContaining('has been shared'), findsNothing);
+    expect(find.textContaining('leader alerted'), findsNothing);
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Close'));
+    await tester.pumpAndSettle();
+    expect(find.text('Active Ride'), findsOneWidget);
+    expect(find.text('Your SOS is active'), findsOneWidget);
+
+    // The SOS button now opens the active SOS instead of sending another.
+    await tester.tap(find.text('SOS'));
+    await tester.pumpAndSettle();
+    expect(find.text('Send an SOS to this ride?'), findsNothing);
+    expect(find.text('SOS Activated'), findsOneWidget);
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    expect(calls.where((call) => call.startsWith('POST $base/emergencies ')), hasLength(1));
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets("another rider's SOS shows as a banner and a map marker, is acknowledged, and a Leader can resolve it", (tester) async {
+    const sosId = '77777777-7777-4777-8777-777777777777';
+    final calls = <String>[];
+    var resolved = false;
+    final api = ApiClient(baseUrl: 'https://api.test', tokenProvider: () => 'token', client: MockClient((request) async {
+      calls.add('${request.method} ${request.url.path}${request.body.isEmpty ? '' : ' ${request.body}'}');
+      switch ((request.method, request.url.path)) {
+        case ('POST', '/v1/accounts/bootstrap'): return json({'accountId': me});
+        case ('GET', base): return json({...rideJson(), 'role': 'Leader'});
+        case ('GET', '$base/route'): return json({'id': r, 'communityId': c, 'revision': 0, 'destination': null, 'breakpoints': []});
+        case ('GET', '$base/emergencies/active'):
+          return json({'rideId': r, 'nextCursor': null, 'emergencies': [
+            if (!resolved) {'id': sosId, 'rideId': r, 'triggeredBy': rider, 'triggeredAt': DateTime.now().toUtc().toIso8601String(),
+              'state': 'active', 'resolvedBy': null, 'resolvedAt': null, 'viewerRelation': 'recipient',
+              'location': {'latitude': 23.81, 'longitude': 90.41, 'accuracyM': 12, 'capturedAt': DateTime.now().toUtc().toIso8601String()}},
+          ]});
+        case ('POST', '$base/emergencies/receipts'): return json({'emergencyIds': [sosId]});
+        case ('POST', '$base/emergencies/$sosId/resolve'):
+          resolved = true;
+          return json({'id': sosId, 'rideId': r, 'triggeredBy': rider, 'triggeredAt': '2026-12-15T10:00:00.000Z', 'state': 'resolved',
+            'resolvedBy': me, 'resolvedAt': DateTime.now().toUtc().toIso8601String()});
+      }
+      return json({'statusCode': 404}, 404);
+    }));
+    await openLive(tester, api, FakeSource(), at: Community(id: c, name: 'Mountain Riders', role: CommunityRole.leader));
+
+    expect(find.text('SOS from Rider ·abcd'), findsOneWidget);
+    expect(find.textContaining('last known point ±12'), findsOneWidget);
+    expect(calls, contains('POST $base/emergencies/receipts {"emergencyIds":["$sosId"]}'));
+    expect(find.text('SOS', skipOffstage: false), findsNWidgets(2), reason: 'the SOS button and the map marker');
+
+    await tester.tap(find.text('SOS from Rider ·abcd'));
+    await tester.pumpAndSettle();
+    expect(find.text('Active SOS'), findsOneWidget);
+    expect(find.widgetWithText(TextButton, 'Show on map'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, 'Resolve'));
+    await tester.pumpAndSettle();
+    expect(find.text('Resolve this SOS?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, 'Resolve').last);
+    await tester.pumpAndSettle();
+    expect(calls, contains('POST $base/emergencies/$sosId/resolve {}'));
+    expect(find.text('No SOS is active on this ride.'), findsOneWidget);
+
+    await tester.tapAt(const Offset(200, 60));
+    await tester.pumpAndSettle();
+    expect(find.text('SOS from Rider ·abcd'), findsNothing);
 
     await tester.pumpWidget(const SizedBox());
     await tester.pumpAndSettle();

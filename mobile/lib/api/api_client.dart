@@ -288,6 +288,65 @@ class ApiClient {
       data['nextCursor'] as String?));
   }
 
+  // ---- SOS on an active ride ----
+
+  /// Records an SOS from this rider. Sending the same key again returns the same record, so a retry cannot create a
+  /// second SOS. The answer means the server stored it; it never says that any rider was alerted.
+  Future<EmergencyRecord> activateEmergency(String communityId, String rideId, String requestKey) async {
+    final data = await _json('POST', '${_ride(communityId, rideId)}/emergencies', body: {'requestKey': requestKey});
+    return _parse(() {
+      if (data['deliveryStatus'] != 'unconfirmed') throw const FormatException('deliveryStatus');
+      final record = EmergencyRecord.fromJson(data['emergency'] as Map<String, dynamic>);
+      if (record.rideId.toLowerCase() != rideId.toLowerCase()) throw const FormatException('rideId');
+      return record;
+    });
+  }
+
+  /// Every unresolved SOS on the ride, newest first, with how the caller relates to each and any attached last-known
+  /// point. Pages are drained up to [maxPages]; a longer list fails instead of being shown as complete.
+  Future<List<EmergencyRecord>> activeEmergencies(String communityId, String rideId, {int maxPages = 20}) async {
+    final all = <EmergencyRecord>[];
+    String? after;
+    for (var page = 0; page < maxPages; page++) {
+      final data = await _json('GET', '${_ride(communityId, rideId)}/emergencies/active${_cursor(after)}');
+      final next = _parse(() {
+        for (final item in data['emergencies'] as List) {
+          final record = EmergencyRecord.fromJson(item as Map<String, dynamic>);
+          if (record.relation == null || record.resolved) throw const FormatException('emergency');
+          all.add(record);
+        }
+        return data['nextCursor'] as String?;
+      });
+      if (next == null) return all;
+      after = next;
+    }
+    throw ApiException(ApiFailure.protocol);
+  }
+
+  /// Reports that this app showed SOS records it was meant to receive. It does not say a person saw them.
+  Future<void> acknowledgeEmergencies(String communityId, String rideId, List<String> emergencyIds) =>
+      _json('POST', '${_ride(communityId, rideId)}/emergencies/receipts', body: {'emergencyIds': emergencyIds});
+
+  /// For the rider who sent the SOS only, while they are on the active ride.
+  Future<EmergencyReceipts> emergencyReceipts(String communityId, String rideId, String emergencyId) async {
+    final data = await _json('GET', '${_ride(communityId, rideId)}/emergencies/$emergencyId/receipts');
+    return _parse(() {
+      final intended = data['intendedRecipients'] as int, acknowledged = data['foregroundAcknowledgedRecipients'] as int;
+      if (intended < 0 || acknowledged < 0 || acknowledged > intended) throw const FormatException('receipts');
+      return EmergencyReceipts(intended: intended, acknowledged: acknowledged);
+    });
+  }
+
+  /// Marks an SOS resolved. Only a Leader or Co-leader may; repeating it returns the first resolution.
+  Future<EmergencyRecord> resolveEmergency(String communityId, String rideId, String emergencyId) async {
+    final data = await _json('POST', '${_ride(communityId, rideId)}/emergencies/$emergencyId/resolve', body: const {});
+    return _parse(() {
+      final record = EmergencyRecord.fromJson(data as Map<String, dynamic>);
+      if (record.id.toLowerCase() != emergencyId.toLowerCase() || !record.resolved) throw const FormatException('resolve');
+      return record;
+    });
+  }
+
   // ---- Profile ----
 
   Future<Profile?> profile() async {

@@ -162,17 +162,67 @@ class RoutePlan {
   bool get isEmpty => destination == null && breakpoints.isEmpty;
 }
 
+/// How the viewer relates to an SOS: they sent it, they were on the ride when it was sent, or they joined later.
+enum EmergencyRelation { trigger, recipient, other }
+
+/// The sender's last shared point that the server attached to an SOS when it was recorded. It is not a live position.
+class EmergencyLocation {
+  EmergencyLocation({required this.point, required this.accuracyM, required this.capturedAt});
+  final RidePoint point;
+  final double accuracyM;
+  final DateTime capturedAt;
+}
+
+/// An SOS on a ride. The active status read adds [relation] and [location]; activation receipts and history have
+/// neither.
 class EmergencyRecord {
-  EmergencyRecord({required this.id, required this.triggeredAt, required this.resolvedAt});
+  EmergencyRecord({required this.id, required this.rideId, required this.triggeredBy, required this.triggeredAt,
+    required this.resolvedAt, this.resolvedBy, this.relation, this.location});
   final String id;
+  final String rideId;
+  final String triggeredBy;
   final DateTime triggeredAt;
   final DateTime? resolvedAt;
+  final String? resolvedBy;
+  final EmergencyRelation? relation;
+  final EmergencyLocation? location;
 
-  factory EmergencyRecord.fromJson(Map<String, dynamic> json) => EmergencyRecord(
-    id: json['id'] as String,
-    triggeredAt: DateTime.parse(json['triggeredAt'] as String).toLocal(),
-    resolvedAt: json['resolvedAt'] == null ? null : DateTime.parse(json['resolvedAt'] as String).toLocal(),
-  );
+  bool get resolved => resolvedAt != null;
+
+  factory EmergencyRecord.fromJson(Map<String, dynamic> json) {
+    final resolvedAt = json['resolvedAt'] == null ? null : DateTime.parse(json['resolvedAt'] as String).toLocal();
+    final state = json['state'];
+    if (state != (resolvedAt == null ? 'active' : 'resolved')) throw const FormatException('state');
+    final location = json['location'] as Map<String, dynamic>?;
+    return EmergencyRecord(
+      id: json['id'] as String,
+      rideId: json['rideId'] as String,
+      triggeredBy: json['triggeredBy'] as String,
+      triggeredAt: DateTime.parse(json['triggeredAt'] as String).toLocal(),
+      resolvedAt: resolvedAt,
+      resolvedBy: json['resolvedBy'] as String?,
+      relation: switch (json['viewerRelation']) {
+        null => null,
+        'trigger' => EmergencyRelation.trigger,
+        'recipient' => EmergencyRelation.recipient,
+        'other' => EmergencyRelation.other,
+        _ => throw const FormatException('viewerRelation'),
+      },
+      location: location == null ? null : EmergencyLocation(
+        point: RidePoint((location['latitude'] as num).toDouble(), (location['longitude'] as num).toDouble()),
+        accuracyM: (location['accuracyM'] as num).toDouble(),
+        capturedAt: DateTime.parse(location['capturedAt'] as String).toLocal(),
+      ),
+    );
+  }
+}
+
+/// For the rider who sent an SOS: how many riders it was meant for (the riders on the ride when it was sent) and how
+/// many of their apps reported showing it. Neither number says a person read it.
+class EmergencyReceipts {
+  EmergencyReceipts({required this.intended, required this.acknowledged});
+  final int intended;
+  final int acknowledged;
 }
 
 /// A rider's recent position on an active ride. The API exposes no name, only the account id.

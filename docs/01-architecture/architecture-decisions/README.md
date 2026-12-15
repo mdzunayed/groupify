@@ -66,5 +66,6 @@ Records labeled **Proposed** are recommendations for evaluation, not selections 
 | [ADR-059](ADR-059-completed-sos-history.md) | In review | Joined-rider access to paged completed-ride SOS history without location or delivery data |
 | [ADR-060](ADR-060-sos-foreground-receipt-summary.md) | In review | Triggerer-only aggregate foreground SOS app acknowledgement counts |
 | [ADR-061](ADR-061-ride-title-and-type.md) | In review | Optional normalized ride title and motorcycle/bicycle type stored with the draft and part of the keyed creation intention |
+| [ADR-062](ADR-062-flutter-sos-flow.md) | In review | Flutter SOS: encrypted persist-before-send key (memory only on the web preview), confirmed-status SOS screen, live ride SOS banner and resolution |
 
 The [system architecture](../system-architecture.md), [flows](../flows-and-security.md), [operations](../operations-and-testing.md), and [research/cost model](../research-cost-capacity.md) use these records as their decision register. The owner requested work through the roadmap on separate phase branches for review; that request does not itself approve the proposed decisions.

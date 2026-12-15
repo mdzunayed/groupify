@@ -13,11 +13,13 @@ import '../live/location_sharing.dart';
 import '../live/navigation.dart';
 import '../live/ride_chat.dart';
 import '../live/rider_positions.dart';
+import '../live/sos.dart';
 import '../main.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/live_map.dart';
 import 'ride_chat_screen.dart';
+import 'sos_screen.dart';
 
 enum _LiveTab { navigation, participants, info }
 
@@ -25,15 +27,22 @@ enum _LiveTab { navigation, participants, info }
 enum LiveRideExit { left, ended }
 
 /// 10 · Active Ride: the live map with the route, this phone's shared position and, when the rider chooses, other
-/// riders' positions; location sharing; ride chat; and leaving or ending the ride. Sharing, rider positions and chat
-/// stop when the screen closes or the app leaves the foreground.
+/// riders' positions; location sharing; ride chat; SOS; and leaving or ending the ride. Sharing, rider positions, chat
+/// and SOS status stop when the screen closes or the app leaves the foreground.
 class LiveRideScreen extends StatefulWidget {
-  const LiveRideScreen({super.key, required this.community, required this.rideId, this.positionSource});
+  const LiveRideScreen({super.key, required this.community, required this.rideId, this.positionSource, this.sosStore,
+    this.openSos = false});
   final Community community;
   final String rideId;
 
   /// Where this phone's readings come from: the device, unless a test supplies a source.
   final PositionSource? positionSource;
+
+  /// Where a pending SOS is kept until the server records it: this platform's store, unless a test supplies one.
+  final SosStore? sosStore;
+
+  /// Ask to send an SOS as soon as the ride has loaded (the Home screen's SOS button).
+  final bool openSos;
 
   @override
   State<LiveRideScreen> createState() => _LiveRideScreenState();
@@ -44,6 +53,9 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
   late LocationSharing _sharing;
   late RiderPositions _riders;
   late RideChat _chat;
+  late SosController _sos;
+  String? _signedIn;
+  bool _sosAsked = false;
   AppLifecycleListener? _lifecycle;
   final _map = MapController();
   Timer? _poll;
@@ -80,6 +92,10 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
       ..addListener(_onSharing);
     _riders = RiderPositions(api: _api, communityId: _c, rideId: _r)..addListener(_changed);
     _chat = RideChat(api: _api, communityId: _c, rideId: _r)..addListener(_changed);
+    _sos = SosController(api: _api, communityId: _c, rideId: _r, store: widget.sosStore ?? SosStore.platform())..addListener(_changed);
+    // The pending SOS is kept per signed-in rider, so it can be read before the network answers.
+    _signedIn = AuthScope.read(context).account?.accountId;
+    if (_signedIn != null) unawaited(_sos.start(_signedIn!));
     _lifecycle = AppLifecycleListener(onHide: _onHide, onShow: _onShow);
     _keepAwake(true);
     // Refreshes "12 s ago" style times.
@@ -134,6 +150,8 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
     setState(() => _error = null);
     try {
       if (_api.appAccountId == null) await _api.bootstrap();
+      // Without a signed-in account record, the ride account scopes the pending SOS instead.
+      if (_signedIn == null) await _sos.start(_api.appAccountId!);
       final result = await _api.ride(_c, _r);
       if (!mounted) return;
       setState(() { _ride = result.ride; _role = result.role; });
@@ -142,6 +160,10 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
       return;
     }
     _checkOpen();
+    if (widget.openSos && !_sosAsked && _closed == null) {
+      _sosAsked = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _onSos(); });
+    }
     try {
       final route = await _api.route(_c, _r);
       if (!mounted) return;
@@ -182,6 +204,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
     unawaited(_sharing.stop());
     _riders.hide();
     _chat.shutDown(reason);
+    _sos.stop(reason);
     setState(() => _closed = reason);
   }
 
@@ -191,6 +214,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
     unawaited(_sharing.stop());
     _riders.hide();
     _chat.close();
+    _sos.pause();
     _poll?.cancel();
     _keepAwake(false);
     if (!mounted || (!wasSharing && !wasShowing)) return;
@@ -205,6 +229,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
     if (_closed != null) return;
     _keepAwake(true);
     _startPolling();
+    _sos.resume();
     unawaited(_refreshRide());
   }
 
@@ -218,6 +243,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
     _sharing.dispose();
     _riders.dispose();
     _chat.dispose();
+    _sos.dispose();
     _keepAwake(false);
     _map.dispose();
     super.dispose();
@@ -233,9 +259,13 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
 
   Fix? get _me => _sharing.active ? _sharing.lastFix : null;
 
+  /// Other riders' active SOS records that have a last-known point.
+  List<EmergencyRecord> get _sosOnMap => _closed != null ? const []
+      : [for (final e in _sos.others) if (e.location != null) e];
+
   void _fitContent() {
     if (!_mapReady) return;
-    final fit = LiveMap.fitFor(LiveMap.content(_route, _me, _others), _fitPadding(context));
+    final fit = LiveMap.fitFor(LiveMap.content(_route, _me, _others, _sosOnMap), _fitPadding(context));
     if (fit != null) _map.fitCamera(fit);
   }
 
@@ -291,13 +321,216 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
       rideTitle: _ride?.title ?? 'Live ride', canAnnounce: _myRole == CommunityRole.leader)));
   }
 
+  // ---------- SOS ----------
+
+  String _sosLeaveNote() => _sos.unsent ? ' Your SOS has not reached the server and is not sent after you leave.'
+      : _sos.myActive ? ' Your SOS stays active until a Leader or Co-leader resolves it.' : '';
+
+  String _sosEndNote() {
+    final count = _sos.emergencies.length;
+    return count == 0 ? '' : ' $count active SOS ${count == 1 ? 'stays' : 'stay'} unresolved in the ride history.';
+  }
+
+  Future<void> _onSos() async {
+    if (_closed != null) {
+      _soon('This ride is no longer open here, so an SOS cannot be sent from it. In an emergency, call your local emergency number.');
+      return;
+    }
+    final sos = _sos;
+    if (sos.phase == SosPhase.loading) {
+      _soon('SOS is getting ready. Try again in a moment. In an emergency, call your local emergency number.');
+      return;
+    }
+    if (sos.phase == SosPhase.unavailable) {
+      await showDialog<void>(context: context, builder: (context) => AlertDialog(
+        title: const Text('SOS unavailable on this phone'),
+        content: const Text('This phone could not open its secure storage, so it cannot keep an SOS safe until it is sent. '
+            'If you need help now, call your local emergency number.'),
+        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('OK'))]));
+      return;
+    }
+    if (sos.unsent || sos.myActive) {
+      final mine = sos.mine;
+      if (!sos.unsent && mine.isNotEmpty && !mine.any((e) => e.id == sos.focusId)) sos.focus(mine.first.id);
+      await _openSosScreen();
+      return;
+    }
+    final confirmed = await _confirmSos();
+    if (confirmed != true || !mounted || _closed != null) return;
+    unawaited(sos.activate());
+    await _openSosScreen();
+  }
+
+  Future<void> _openSosScreen() => Navigator.of(context).push(MaterialPageRoute<void>(fullscreenDialog: true,
+    builder: (_) => SosScreen(sos: _sos, sharing: _sharing)));
+
+  /// The deliberate step before an SOS: what it does and does not do.
+  Future<bool?> _confirmSos() {
+    final location = switch (_sharing.phase) {
+      SharingPhase.sharing => (Icons.my_location, 'Your last shared point (sent ${agoShort(_sharing.lastReceivedAt!)}) is attached.'),
+      SharingPhase.waitingForFix => (Icons.location_searching,
+        'Your location has not reached the server yet, so the SOS may say "Location unavailable".'),
+      _ => (Icons.location_off_outlined, 'You are not sharing your location, so the SOS will say "Location unavailable". '
+        'You can start sharing from the SOS screen.'),
+    };
+    return showModalBottomSheet<bool>(context: context, isScrollControlled: true, showDragHandle: true,
+      builder: (context) => SafeArea(child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.lg),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            Container(width: 48, height: 48, decoration: const BoxDecoration(color: AppColors.danger, shape: BoxShape.circle),
+              child: const Icon(Icons.warning_amber_rounded, color: Colors.white, size: 26)),
+            const SizedBox(width: Space.md),
+            const Expanded(child: Text('Send an SOS to this ride?', style: AppText.section)),
+          ]),
+          const SizedBox(height: Space.lg),
+          const _Bullet(icon: Icons.groups_outlined, text: 'Riders on this ride see it when Groupify is open on their phone. '
+            'It stays active until a Leader or Co-leader resolves it.'),
+          _Bullet(icon: location.$1, text: location.$2),
+          const _Bullet(icon: Icons.call_outlined, text: 'It is not a call to emergency services. For urgent help, call your local '
+            'emergency number.'),
+          if (!_sos.persistent) const _Bullet(icon: Icons.public, text: 'In the web app, keep this page open until the SOS is sent.'),
+          const SizedBox(height: Space.lg),
+          FilledButton.icon(
+            onPressed: () => Navigator.pop(context, true),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.danger, minimumSize: const Size.fromHeight(56)),
+            icon: const Icon(Icons.warning_amber_rounded),
+            label: const Text('Send SOS')),
+          const SizedBox(height: Space.sm),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+        ]))));
+  }
+
+  void _showSosOnMap(EmergencyRecord sos) {
+    final location = sos.location;
+    if (location == null || !_mapReady) return;
+    setState(() => _follow = false);
+    _map.move(latLng(location.point), math.max(_map.camera.zoom, 15));
+  }
+
+  Future<void> _resolveSos(EmergencyRecord sos) async {
+    final mine = sos.relation == EmergencyRelation.trigger;
+    final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      title: Text(mine ? 'Resolve your SOS?' : 'Resolve this SOS?'),
+      content: Text('${mine ? 'Resolve it once you are safe.' : 'Resolve it once the rider is safe or getting help.'} '
+          'It closes the SOS for every rider on this ride. The record stays in the ride history.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Keep active')),
+        TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Resolve')),
+      ]));
+    if (confirmed == true) await _sos.resolve(sos.id);
+  }
+
+  /// Every active SOS on the ride, with what is known about each.
+  void _showSosList() {
+    showModalBottomSheet<void>(context: context, isScrollControlled: true, showDragHandle: true, builder: (sheet) => ListenableBuilder(
+      listenable: _sos,
+      builder: (sheet, _) {
+        final sos = _sos;
+        final manager = _myRole.canManage;
+        final mine = [
+          if (sos.unsent) null,
+          ...sos.mine,
+          if (!sos.unsent && sos.mine.isEmpty && sos.myActive) sos.receipt,
+        ];
+        return ConstrainedBox(constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(sheet).height * 0.75), child: SafeArea(
+          child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.lg), children: [
+            const Text('Active SOS', style: AppText.section),
+            const SizedBox(height: Space.xs),
+            Text(sos.statusError != null ? 'Status could not be checked. ${sos.statusError!.message}'
+                : sos.checkedAt == null ? 'Checking…' : 'Checked ${agoShort(sos.checkedAt!)} · every ${sos.interval.inSeconds} s while this screen is open',
+              style: AppText.muted),
+            const SizedBox(height: Space.md),
+            for (final record in mine) _SosItem(
+              title: 'Your SOS',
+              lines: [
+                if (record == null) switch (sos.phase) {
+                  SosPhase.saving || SosPhase.sending => 'Sending…',
+                  SosPhase.waiting => 'Not sent yet · trying again every ${sos.interval.inSeconds} s',
+                  SosPhase.refused => 'Not accepted by the server',
+                  _ => 'Not sent',
+                } else 'Active since ${clockTime(record.triggeredAt)} (${agoShort(record.triggeredAt)})',
+              ],
+              actions: [
+                TextButton(onPressed: () { Navigator.pop(sheet); _openSosScreen(); }, child: const Text('Open')),
+                if (record != null && manager && sos.mine.any((e) => e.id == record.id)) _resolveButton(record),
+              ]),
+            for (final record in sos.others) _SosItem(
+              title: 'SOS from ${riderLabel(record.triggeredBy)}',
+              lines: [
+                'Sent at ${clockTime(record.triggeredAt)} (${agoShort(record.triggeredAt)})',
+                if (record.location != null) 'Last known point ${accuracy(record.location!.accuracyM)}, from '
+                    '${agoShort(record.location!.capturedAt)}. Not live.'
+                else 'Location unavailable',
+                if (record.relation == EmergencyRelation.other) 'Sent before you joined the ride.',
+              ],
+              actions: [
+                if (record.location != null) TextButton(onPressed: () { Navigator.pop(sheet); _showSosOnMap(record); },
+                  child: const Text('Show on map')),
+                if (manager) _resolveButton(record),
+              ]),
+            if (mine.isEmpty && sos.others.isEmpty && sos.statusError == null && sos.checkedAt != null)
+              Text('No SOS is active on this ride.', style: AppText.body),
+            if (sos.resolveProblem != null) Padding(padding: const EdgeInsets.only(bottom: Space.md), child: Text(sos.resolveProblem!,
+              style: AppText.muted.copyWith(color: AppColors.dangerText))),
+            if (sos.acknowledgeProblem) Padding(padding: const EdgeInsets.only(bottom: Space.md), child: Text(
+              'This phone could not confirm to the server that it showed an SOS. It tries again with the next check.',
+              style: AppText.muted)),
+            Text('Seeing an SOS here does not mean anyone is helping yet. Check on the rider directly, and call your local '
+              'emergency number if someone needs urgent help.', style: AppText.caption.copyWith(fontWeight: FontWeight.w400, height: 1.4)),
+            if (sos.statusError != null) Padding(padding: const EdgeInsets.only(top: Space.md), child: OutlinedButton(
+              onPressed: sos.refreshStatus, child: const Text('Check again'))),
+          ])));
+      }));
+  }
+
+  Widget _resolveButton(EmergencyRecord record) => _sos.resolving == record.id
+      ? const Padding(padding: EdgeInsets.all(Space.md), child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)))
+      : TextButton(onPressed: _sos.canResolve(record.id) ? () => _resolveSos(record) : null,
+          style: TextButton.styleFrom(foregroundColor: AppColors.dangerText), child: const Text('Resolve'));
+
+  /// The red banner at the top of the sheet while any SOS is active or this rider's SOS is on its way.
+  Widget? _sosBanner() {
+    if (_closed != null) return null;
+    final sos = _sos;
+    final others = sos.others;
+    final more = others.isEmpty ? null : '${others.length} SOS from other ${others.length == 1 ? 'rider' : 'riders'} · tap to see all';
+    if (sos.unsent) {
+      return _SosBanner(
+        title: switch (sos.phase) {
+          SosPhase.saving || SosPhase.sending => 'Sending your SOS…',
+          SosPhase.waiting => 'Your SOS is not sent yet',
+          SosPhase.refused => 'Your SOS was not accepted',
+          _ => 'Your SOS was not sent',
+        },
+        subtitle: more ?? (sos.phase == SosPhase.waiting ? 'Trying again every ${sos.interval.inSeconds} s · tap for details' : 'Tap for details'),
+        onTap: others.isEmpty ? _openSosScreen : _showSosList);
+    }
+    if (sos.myActive) {
+      return _SosBanner(title: 'Your SOS is active', subtitle: more ?? 'Until a Leader or Co-leader resolves it · tap for status',
+        onTap: others.isEmpty ? _openSosScreen : _showSosList);
+    }
+    if (others.isNotEmpty) {
+      final latest = others.first;
+      return _SosBanner(
+        title: others.length == 1 ? 'SOS from ${riderLabel(latest.triggeredBy)}' : '${others.length} riders sent an SOS',
+        subtitle: '${others.length == 1 ? 'Sent' : 'Latest'} ${agoShort(latest.triggeredAt)} · '
+            '${latest.location == null ? 'location unavailable' : 'last known point ${accuracy(latest.location!.accuracyM)}'}',
+        onTap: _showSosList);
+    }
+    if (sos.statusError != null) {
+      return _SosBanner(warning: true, title: 'SOS status not checked', subtitle: '${sos.statusError!.message} Tap to try again.',
+        onTap: sos.refreshStatus);
+    }
+    return null;
+  }
+
   Future<void> _command(String action) async {
     final leaving = action == 'leave';
     final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
       title: Text(leaving ? 'Leave this ride?' : 'End this ride for everyone?'),
       content: Text(leaving
-          ? 'Your location sharing stops and you leave the ride. You can join again while it is live.'
-          : 'Ending the ride stops it for every rider, closes ride chat and adds it to ride history.'),
+          ? 'Your location sharing stops and you leave the ride. You can join again while it is live.${_sosLeaveNote()}'
+          : 'Ending the ride stops it for every rider, closes ride chat and adds it to ride history.${_sosEndNote()}'),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, false), child: Text(leaving ? 'Stay' : 'Keep riding')),
         TextButton(onPressed: () => Navigator.pop(context, true), style: TextButton.styleFrom(foregroundColor: AppColors.dangerText),
@@ -335,6 +568,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
         '${route.breakpoints.length} breakpoints${route.destination == null ? '' : ' and a destination'}.',
       if (me != null) 'Your position is shown.',
       if (_riders.visible) '${others.length} other riders shown; the Participants tab lists them.',
+      if (_sosOnMap.isNotEmpty) '${_sosOnMap.length} SOS ${_sosOnMap.length == 1 ? 'location' : 'locations'} shown; the SOS banner lists them.',
     ].join(' ');
 
     return AnnotatedRegion<SystemUiOverlayStyle>(value: SystemUiOverlayStyle.light, child: Scaffold(
@@ -344,6 +578,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
           Positioned(left: 0, right: 0, top: 0, bottom: -28, child: LiveMap(
             controller: _map, route: route, me: me, trails: _sharing.trails, riders: others, isLive: _riders.isLive,
             vehicle: _ride?.vehicleType, onRiderTap: _showRider, padding: _fitPadding(context), summary: summary,
+            sos: _sosOnMap, onSosTap: (_) => _showSosList(),
             onGesture: () { if (_follow) setState(() => _follow = false); },
             onReady: () {
               _mapReady = true;
@@ -389,8 +624,8 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
             const Spacer(),
             _PttButton(onPressed: () => _soon('Push-to-talk is the next screen being built. It is not available yet.')),
             const Spacer(),
-            Padding(padding: const EdgeInsets.only(bottom: Space.sm), child: _SosButton(onPressed: () => _soon(
-              'SOS is not in this version of the app yet. In an emergency, call your local emergency number.'))),
+            Padding(padding: const EdgeInsets.only(bottom: Space.sm), child: _SosButton(
+              active: _sos.unsent || _sos.myActive, onPressed: _onSos)),
           ])),
         ])),
         _sheet(context, media),
@@ -406,7 +641,8 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
   }
 
   /// The sheet's height, estimated before layout from its maximum share of the screen.
-  double _sheetHeight(MediaQueryData media) => math.min(media.size.height * (_expanded ? 0.45 : 0.3), _expanded ? 300 : 170);
+  double _sheetHeight(MediaQueryData media) => math.min(media.size.height * (_expanded ? 0.45 : 0.3),
+      (_expanded ? 300 : 170) + (_sosBanner() == null ? 0 : 76));
 
   Widget _menu() => PopupMenuButton<String>(
     tooltip: 'More',
@@ -440,12 +676,16 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
 
   Widget _sheet(BuildContext context, MediaQueryData media) {
     final ride = _ride;
+    final banner = _sosBanner();
     return Container(
       constraints: BoxConstraints(maxHeight: media.size.height * (_expanded ? 0.45 : 0.3)),
       decoration: const BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
         boxShadow: [BoxShadow(color: Color(0x40000000), blurRadius: 24, offset: Offset(0, -4))]),
-      child: SafeArea(top: false, child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(Space.xl, Space.lg + 4, Space.xl, Space.lg),
+      child: SafeArea(top: false, child: Column(mainAxisSize: MainAxisSize.min, children: [
+        if (banner != null) Padding(padding: const EdgeInsets.fromLTRB(Space.lg, Space.md, Space.lg, 0),
+          child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 592), child: banner))),
+        Flexible(child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(Space.xl, banner == null ? Space.lg + 4 : Space.md, Space.xl, Space.lg),
         child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560), child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             if (ride == null && _error == null) const InlineState(kind: StateKind.loading, title: 'Loading the ride…'),
@@ -468,6 +708,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
             ],
           ]))),
       )),
+      ])),
     );
   }
 
@@ -752,14 +993,18 @@ class _PttButton extends StatelessWidget {
 }
 
 class _SosButton extends StatelessWidget {
-  const _SosButton({required this.onPressed});
+  const _SosButton({required this.onPressed, required this.active});
   final VoidCallback onPressed;
 
+  /// This rider's SOS is active or on its way: the button opens its status.
+  final bool active;
+
   @override
-  Widget build(BuildContext context) => Semantics(button: true, label: 'SOS, not available yet', excludeSemantics: true,
+  Widget build(BuildContext context) => Semantics(button: true, label: active ? 'SOS status' : 'Send SOS', excludeSemantics: true,
     child: Container(
       width: 80, height: 80, alignment: Alignment.center,
-      decoration: BoxDecoration(color: AppColors.danger.withValues(alpha: 0.25), shape: BoxShape.circle),
+      decoration: BoxDecoration(color: AppColors.danger.withValues(alpha: active ? 0.5 : 0.25), shape: BoxShape.circle,
+        border: active ? Border.all(color: Colors.white, width: 2) : null),
       child: Material(
         color: const Color(0xFFEF4444),
         shape: const CircleBorder(),
@@ -943,4 +1188,76 @@ class _InfoRow extends StatelessWidget {
       SizedBox(width: 96, child: Text(label, style: AppText.muted)),
       Expanded(child: Text(value, style: AppText.label)),
     ]));
+}
+
+class _Bullet extends StatelessWidget {
+  const _Bullet({required this.icon, required this.text});
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(padding: const EdgeInsets.only(bottom: Space.md), child: Row(
+    crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Icon(icon, size: 22, color: AppColors.textMuted),
+      const SizedBox(width: Space.md),
+      Expanded(child: Text(text, style: AppText.body.copyWith(fontSize: 15, height: 1.4))),
+    ]));
+}
+
+/// A red bar for active SOS, or an amber one when the SOS status could not be checked.
+class _SosBanner extends StatelessWidget {
+  const _SosBanner({required this.title, required this.subtitle, required this.onTap, this.warning = false});
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+  final bool warning;
+
+  @override
+  Widget build(BuildContext context) {
+    final foreground = warning ? const Color(0xFF7C2D12) : Colors.white;
+    return Semantics(button: true, liveRegion: true, label: '$title. $subtitle', excludeSemantics: true, child: Material(
+      color: warning ? const Color(0xFFFFF4E5) : AppColors.danger,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.lg),
+        side: warning ? const BorderSide(color: Color(0xFFF59E0B)) : BorderSide.none),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(onTap: onTap, child: Padding(padding: const EdgeInsets.fromLTRB(Space.md, Space.sm + 2, Space.sm, Space.sm + 2),
+        child: Row(children: [
+          Container(width: 38, height: 38, decoration: BoxDecoration(color: foreground.withValues(alpha: 0.16), shape: BoxShape.circle),
+            child: Icon(warning ? Icons.sync_problem : Icons.warning_amber_rounded, color: foreground, size: 22)),
+          const SizedBox(width: Space.md),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: 'Montserrat', fontSize: 15,
+              fontWeight: FontWeight.w700, color: foreground)),
+            Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: 'Montserrat', fontSize: 12.5,
+              height: 1.3, color: foreground.withValues(alpha: 0.9))),
+          ])),
+          Icon(Icons.chevron_right, color: foreground),
+        ]))),
+    ));
+  }
+}
+
+class _SosItem extends StatelessWidget {
+  const _SosItem({required this.title, required this.lines, required this.actions});
+  final String title;
+  final List<String> lines;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.only(bottom: Space.md),
+    padding: const EdgeInsets.fromLTRB(Space.lg, Space.md, Space.sm, Space.xs),
+    decoration: BoxDecoration(color: AppColors.dangerBackground, borderRadius: BorderRadius.circular(Radii.lg),
+      border: Border.all(color: AppColors.dangerBorder)),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        const Icon(Icons.warning_amber_rounded, color: AppColors.danger, size: 22),
+        const SizedBox(width: Space.sm),
+        Expanded(child: Text(title, style: AppText.label)),
+      ]),
+      const SizedBox(height: Space.xs),
+      for (final line in lines) Padding(padding: const EdgeInsets.only(left: 30, top: 2), child: Text(line, style: AppText.muted)),
+      if (actions.isNotEmpty) Align(alignment: Alignment.centerRight, child: Wrap(spacing: Space.xs, children: actions)),
+    ]),
+  );
 }

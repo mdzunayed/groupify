@@ -10,10 +10,12 @@ const _days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /// "Sun, Jan 26 · 7:00 AM" in the device timezone.
-String rideWhen(DateTime time) {
+String rideWhen(DateTime time) => '${_days[time.weekday - 1]}, ${_months[time.month - 1]} ${time.day} · ${clockTime(time)}';
+
+/// "7:05 AM" in the device timezone.
+String clockTime(DateTime time) {
   final hour = time.hour % 12 == 0 ? 12 : time.hour % 12;
-  final minute = time.minute.toString().padLeft(2, '0');
-  return '${_days[time.weekday - 1]}, ${_months[time.month - 1]} ${time.day} · $hour:$minute ${time.hour < 12 ? 'AM' : 'PM'}';
+  return '$hour:${time.minute.toString().padLeft(2, '0')} ${time.hour < 12 ? 'AM' : 'PM'}';
 }
 
 String shortDate(DateTime time) => '${_months[time.month - 1]} ${time.day}';
