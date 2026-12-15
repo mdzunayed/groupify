@@ -54,12 +54,20 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      # The Android build downloads Gradle, its plugins and the Android NDK, which do not fit on the runner's disk beside
+      # its preinstalled tools. This job uses none of .NET, Haskell, Swift, Boost or CodeQL, so they are removed first.
+      - name: Free disk space for the Android build
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+          df -h /
       - name: Install Flutter 3.50.3
         working-directory: ${{ runner.temp }}
         run: |
           curl --fail --silent --show-error --location --retry 3 --output flutter.tar.xz "$FLUTTER_ARCHIVE"
           echo "$FLUTTER_SHA256  flutter.tar.xz" | sha256sum --check
           tar -xJf flutter.tar.xz
+          rm flutter.tar.xz
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
       - name: Turn off Flutter and Dart analytics
         run: |
