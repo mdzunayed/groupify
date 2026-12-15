@@ -6,9 +6,20 @@ import 'package:flutter/foundation.dart';
 /// Release builds have no default and must use a trusted HTTPS origin.
 const _configured = String.fromEnvironment('GROUPIFY_API_URL');
 
-String get apiBaseUrl {
-  final value = _configured.isNotEmpty ? _configured : (kReleaseMode ? '' : 'http://127.0.0.1:3000');
-  return value.endsWith('/') ? value.substring(0, value.length - 1) : value;
+String get apiBaseUrl =>
+    checkedApiBaseUrl(_configured.isNotEmpty ? _configured : (kReleaseMode ? '' : 'http://127.0.0.1:3000'), allowLocalHttp: !kReleaseMode);
+
+/// Keeps bearer-token requests on HTTPS. Debug and profile builds may also use plain HTTP to an API on the same computer:
+/// loopback (an Android device reaches it through `adb reverse`) or 10.0.2.2, the Android emulator's address for the
+/// computer, the same hosts the debug network security config allows. The traffic never leaves the machine. An address
+/// with a user name, password, query or fragment is refused too. A refused address gives '' and the app says it is not
+/// connected.
+String checkedApiBaseUrl(String value, {required bool allowLocalHttp}) {
+  final uri = Uri.tryParse(value.trim());
+  if (uri == null || uri.host.isEmpty || uri.userInfo.isNotEmpty || uri.hasQuery || uri.hasFragment) return '';
+  final localHttp = allowLocalHttp && uri.scheme == 'http' && const {'127.0.0.1', 'localhost', '::1', '10.0.2.2'}.contains(uri.host);
+  if (uri.scheme != 'https' && !localHttp) return '';
+  return uri.toString().replaceFirst(RegExp(r'/+$'), '');
 }
 
 /// Optional raster map tiles for route planning, as an XYZ template such as https://tiles.example.com/{z}/{x}/{y}.png.
