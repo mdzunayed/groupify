@@ -17,7 +17,7 @@ Screens follow [`design/Groupify app screens-page by page`](../design/Groupify%2
 | 06 Community details | Done; members, announcements and member counts wait for backend support |
 | 08 Create Ride, route planning | Done: title, ride type, date and time or "when the group is ready", destination and breakpoints |
 | 09 Ride details | Done: overview, route, activity, join / leave / start / end; leaders can edit the route before the start |
-| 10 Live ride | Done: dark map with the route, your shared trail and riders who share; location sharing you switch on; rider positions you choose to see; ride chat; leave and end. See [Live ride](#live-ride) |
+| 10 Live ride | Done: dark map with the route, your shared trail and riders who share; location sharing you switch on, which waits out a short outage and saves battery while you are stopped; rider positions you choose to see; ride chat; leave and end. See [Live ride](#live-ride) |
 | 12 SOS | Done: confirm step, SOS Activated screen with confirmed status only, red banner and map marker on the live ride, Resolve for Leaders and Co-leaders. See [SOS](#sos) |
 | 11 PTT | Floor control only, no voice yet: who has the floor, Tap to talk / Tap to stop, Leaders and Co-leaders can interrupt a Member. A development preview. See [PTT](#ptt) |
 
@@ -58,15 +58,24 @@ in it. Distances everywhere are straight lines between stops, not road distances
 ### Live ride
 
 The live ride screen follows the location ADRs ([ADR-030](../docs/01-architecture/architecture-decisions/ADR-030-ride-location-consent-boundary.md)
-to [ADR-033](../docs/01-architecture/architecture-decisions/ADR-033-ride-scoped-last-known-locations.md)) and the chat ADRs
+to [ADR-035](../docs/01-architecture/architecture-decisions/ADR-035-adaptive-foreground-location-policy.md), and
+[ADR-064](../docs/01-architecture/architecture-decisions/ADR-064-flutter-location-outage-and-battery.md) for this app) and the chat ADRs
 ([ADR-039](../docs/01-architecture/architecture-decisions/ADR-039-development-ride-chat-flow.md),
 [ADR-040](../docs/01-architecture/architecture-decisions/ADR-040-leader-ride-announcements.md),
 [ADR-043](../docs/01-architecture/architecture-decisions/ADR-043-rider-chat-receipt-flow.md)):
 
 - **Sharing starts only when the rider taps Share.** The app asks for location permission first; if it is refused, nothing is sent
-  and no consent is granted. Then it grants ride consent and sends one point at a time (high accuracy, about every 10 s or 10 m,
-  and a fresh reading after a minute without one). The card says whether it is waiting for a location or when the server last
-  received a point. A failed upload stops sharing and withdraws consent; there is no offline queue.
+  and no consent is granted. Then it grants ride consent. Each location is saved on the phone (encrypted: Android Keystore, iOS
+  Keychain on this device only) before it is sent, sent oldest first, and removed once the server stores it: at most one every 9 s
+  (high accuracy, about every 10 s or 10 m, and a fresh reading after a minute without one). The card says whether it is waiting
+  for a location or when the server last received a point.
+- **When Groupify cannot be reached**, location pauses and the card shows how many locations wait. They are tried again every 15 s,
+  or at once with Try now, for up to 5 minutes, each with the same id so the server keeps one copy; then sharing carries on. After
+  5 minutes, or on Stop, they are deleted and consent is withdrawn. Any other refusal stops sharing and withdraws consent. If the
+  app was closed unexpectedly, the next Share sends what was left, unless consent was withdrawn in the meantime. In the web app
+  waiting locations are kept in memory only.
+- **Battery saving.** After three slow, accurate readings (0.5 m/s or less) the phone switches to balanced accuracy and about one
+  location a minute, and the card says so. Moving again, or a check after 3 minutes, switches back to full accuracy.
 - **Sharing stops** with Stop, when the screen closes, before Leave or End, and when the app leaves the foreground. If the server
   does not confirm the withdrawal, the card says so and offers a retry.
 - **Other riders' positions load only after the rider turns them on** (the riders button or the Participants tab), every 15 s while

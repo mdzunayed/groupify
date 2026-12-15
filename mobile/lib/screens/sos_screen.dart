@@ -166,10 +166,13 @@ class _SosScreenState extends State<SosScreen> with SingleTickerProviderStateMix
         else if (sos.closed != null) const _Line(_Mark.waiting, 'Location', 'Not checked.')
         else if (sos.statusError != null) _Line(_Mark.problem, "Couldn't check the location", sos.statusError!.message)
         else if (!sos.loaded) const _Line(_Mark.working, 'Checking the attached location…')
-        else _Line(_Mark.problem, 'Location unavailable', sharing?.active ?? false
-            ? 'None was attached when you sent it. You are sharing your location now, so riders who show rider '
-              'positions can see where you are.'
-            : 'No shared location was available when you sent it.', share),
+        else _Line(_Mark.problem, 'Location unavailable', switch (sharing?.phase) {
+          SharingPhase.paused => 'None was attached when you sent it. Location sharing is paused until Groupify can reach its '
+            'service again.',
+          SharingPhase.starting || SharingPhase.waitingForFix || SharingPhase.sharing => 'None was attached when you sent it. You '
+            'are sharing your location now, so riders who show rider positions can see where you are.',
+          _ => 'No shared location was available when you sent it.',
+        }, share),
       ];
       if (sharing != null && (sharing.phase == SharingPhase.denied || sharing.phase == SharingPhase.failed) && sharing.problem != null) {
         footnote = sharing.problem;

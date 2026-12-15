@@ -9,6 +9,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../api/api_client.dart';
 import '../api/models.dart';
+import '../live/location_queue.dart';
 import '../live/location_sharing.dart';
 import '../live/navigation.dart';
 import '../live/ptt.dart';
@@ -33,7 +34,7 @@ enum LiveRideExit { left, ended }
 /// and SOS status stop when the screen closes or the app leaves the foreground.
 class LiveRideScreen extends StatefulWidget {
   const LiveRideScreen({super.key, required this.community, required this.rideId, this.positionSource, this.sosStore,
-    this.openSos = false, this.openPtt = false});
+    this.locationQueue, this.openSos = false, this.openPtt = false});
   final Community community;
   final String rideId;
 
@@ -42,6 +43,9 @@ class LiveRideScreen extends StatefulWidget {
 
   /// Where a pending SOS is kept until the server records it: this platform's store, unless a test supplies one.
   final SosStore? sosStore;
+
+  /// Where shared locations wait until the server stores them: this platform's store, unless a test supplies one.
+  final LocationQueue? locationQueue;
 
   /// Ask to send an SOS as soon as the ride has loaded (the Home screen's SOS button).
   final bool openSos;
@@ -94,13 +98,15 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
     if (_initialized) return;
     _initialized = true;
     _api = AuthScope.read(context).api;
-    _sharing = LocationSharing(api: _api, communityId: _c, rideId: _r, source: widget.positionSource ?? const DevicePositionSource())
+    _signedIn = AuthScope.read(context).account?.accountId;
+    // Locations waiting to be sent are kept per signed-in rider and ride.
+    _sharing = LocationSharing(api: _api, communityId: _c, rideId: _r, source: widget.positionSource ?? const DevicePositionSource(),
+      identity: _signedIn, queue: widget.locationQueue)
       ..addListener(_onSharing);
     _riders = RiderPositions(api: _api, communityId: _c, rideId: _r)..addListener(_changed);
     _chat = RideChat(api: _api, communityId: _c, rideId: _r)..addListener(_changed);
     _sos = SosController(api: _api, communityId: _c, rideId: _r, store: widget.sosStore ?? SosStore.platform())..addListener(_changed);
     // The pending SOS is kept per signed-in rider, so it can be read before the network answers.
-    _signedIn = AuthScope.read(context).account?.accountId;
     if (_signedIn != null) unawaited(_sos.start(_signedIn!));
     _lifecycle = AppLifecycleListener(onHide: _onHide, onShow: _onShow);
     _keepAwake(true);
@@ -394,9 +400,11 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
 
   /// The deliberate step before an SOS: what it does and does not do.
   Future<bool?> _confirmSos() {
+    final received = _sharing.lastReceivedAt;
     final location = switch (_sharing.phase) {
-      SharingPhase.sharing => (Icons.my_location, 'Your last shared point (sent ${agoShort(_sharing.lastReceivedAt!)}) is attached.'),
-      SharingPhase.waitingForFix => (Icons.location_searching,
+      SharingPhase.sharing || SharingPhase.paused when received != null =>
+        (Icons.my_location, 'Your last shared point (sent ${agoShort(received)}) is attached.'),
+      SharingPhase.waitingForFix || SharingPhase.paused => (Icons.location_searching,
         'Your location has not reached the server yet, so the SOS may say "Location unavailable".'),
       _ => (Icons.location_off_outlined, 'You are not sharing your location, so the SOS will say "Location unavailable". '
         'You can start sharing from the SOS screen.'),
@@ -864,6 +872,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
 
   String _sharingLine() => switch (_sharing.phase) {
     SharingPhase.sharing => 'Sharing · server received ${agoShort(_sharing.lastReceivedAt!)}',
+    SharingPhase.paused => 'Sharing paused · ${locationCount(_sharing.waiting)} to send',
     SharingPhase.waitingForFix => _sharing.lastFix == null ? 'Sharing on · waiting for a location' : 'Sharing on · sending the first point',
     SharingPhase.starting => 'Starting to share…',
     SharingPhase.stopping => 'Stopping…',
@@ -1066,7 +1075,9 @@ class _SharingCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final phase = sharing.phase;
     final problem = phase == SharingPhase.denied || phase == SharingPhase.failed || phase == SharingPhase.revokeUncertain;
+    final paused = phase == SharingPhase.paused;
     final busy = phase == SharingPhase.starting || phase == SharingPhase.stopping;
+    final waiting = sharing.waiting;
     final (title, detail) = switch (phase) {
       SharingPhase.off => ('Share your location', 'Riders on this ride see you only while this screen is open.'),
       SharingPhase.starting => ('Starting to share…', 'Asking for location permission and your consent for this ride.'),
@@ -1075,51 +1086,68 @@ class _SharingCard extends StatelessWidget {
           ? 'Sharing on · waiting for your first location'
           : 'Sharing on · sending your first point (${accuracy(sharing.lastFix!.accuracyM)})'),
       SharingPhase.sharing => (nextLine, '${straight ? 'Straight line · ' : ''}your point reached the server '
-          '${agoShort(sharing.lastReceivedAt!)} (${accuracy(sharing.lastSent!.accuracyM)})'),
+          '${agoShort(sharing.lastReceivedAt!)} (${accuracy(sharing.lastSent!.accuracyM)})'
+          '${sharing.saving ? ' · saving battery while you are stopped' : ''}'),
+      SharingPhase.paused => ('Location not sent yet', '${waiting == 0 ? '' : '${locationCount(waiting)} '
+          '${waiting == 1 ? 'is' : 'are'} waiting on this ${sharing.persistent ? 'phone' : 'page'}. '}'
+          'Location is paused while Groupify tries again every 15 s, for up to 5 minutes.'),
       SharingPhase.failed => ('Sharing stopped', sharing.problem ?? ''),
       SharingPhase.stopping => ('Stopping…', 'Stopping on this phone and withdrawing your consent.'),
       SharingPhase.revokeUncertain => ('Sharing stopped on this phone', sharing.problem ?? ''),
     };
-    final (label, action) = switch (phase) {
-      SharingPhase.off => ('Share', sharing.start),
-      SharingPhase.denied || SharingPhase.failed => ('Try again', sharing.start),
-      SharingPhase.waitingForFix || SharingPhase.sharing => ('Stop', sharing.stop),
-      SharingPhase.revokeUncertain => ('Retry', sharing.confirmStop),
-      _ => (null, null),
+    final actions = switch (phase) {
+      SharingPhase.off => [('Share', sharing.start)],
+      SharingPhase.denied || SharingPhase.failed => [('Try again', sharing.start)],
+      SharingPhase.waitingForFix || SharingPhase.sharing => [('Stop', sharing.stop)],
+      SharingPhase.paused => [('Try now', sharing.retryNow), ('Stop', sharing.stop)],
+      SharingPhase.revokeUncertain => [('Retry', sharing.confirmStop)],
+      SharingPhase.starting || SharingPhase.stopping => <(String, Future<void> Function())>[],
     };
-    return Semantics(container: true, liveRegion: problem, child: Container(
+    const amber = Color(0xFFFCD34D);
+    return Semantics(container: true, liveRegion: problem || paused, child: Container(
       padding: const EdgeInsets.fromLTRB(Space.lg, Space.md, Space.md, Space.md),
       decoration: BoxDecoration(color: const Color(0xF2202631), borderRadius: BorderRadius.circular(Radii.xl),
-        border: Border.all(color: problem ? const Color(0xFFF87171) : LiveMapColors.controlBorder)),
+        border: Border.all(color: problem ? const Color(0xFFF87171) : paused ? amber : LiveMapColors.controlBorder)),
       child: Row(children: [
         Container(width: 44, height: 44, alignment: Alignment.center,
-          decoration: BoxDecoration(color: problem ? const Color(0x33EF4444) : const Color(0x332563FF), shape: BoxShape.circle),
+          decoration: BoxDecoration(shape: BoxShape.circle,
+            color: problem ? const Color(0x33EF4444) : paused ? const Color(0x33F59E0B) : const Color(0x332563FF)),
           child: busy
               ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white))
-              : Icon(problem ? Icons.location_off_outlined : phase == SharingPhase.sharing ? Icons.my_location : Icons.location_searching,
-                  color: problem ? const Color(0xFFFCA5A5) : const Color(0xFF93C5FD))),
+              : Icon(problem ? Icons.location_off_outlined : paused ? Icons.cloud_off_outlined
+                    : phase == SharingPhase.sharing ? Icons.my_location : Icons.location_searching,
+                  color: problem ? const Color(0xFFFCA5A5) : paused ? amber : const Color(0xFF93C5FD))),
         const SizedBox(width: Space.md),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
           Text(title, style: const TextStyle(fontFamily: 'Montserrat', fontSize: 17, fontWeight: FontWeight.w700, color: Colors.white)),
           if (detail.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text(detail,
             style: const TextStyle(fontFamily: 'Montserrat', fontSize: 13, height: 1.35, color: Color(0xD9FFFFFF)))),
         ])),
-        if (label != null && action != null) ...[
+        if (actions.isNotEmpty) ...[
           const SizedBox(width: Space.sm),
-          TextButton(
-            onPressed: action,
-            style: TextButton.styleFrom(
-              foregroundColor: phase == SharingPhase.off ? Colors.white : const Color(0xFF93C5FD),
-              backgroundColor: phase == SharingPhase.off ? AppColors.brand : const Color(0x1FFFFFFF),
-              minimumSize: const Size(64, 44),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.md))),
-            child: Text(label),
-          ),
+          // Two actions share one width.
+          IntrinsicWidth(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            for (final (i, (label, action)) in actions.indexed) ...[
+              if (i > 0) const SizedBox(height: Space.xs),
+              TextButton(
+                onPressed: action,
+                style: TextButton.styleFrom(
+                  foregroundColor: phase == SharingPhase.off ? Colors.white : const Color(0xFF93C5FD),
+                  backgroundColor: phase == SharingPhase.off ? AppColors.brand : const Color(0x1FFFFFFF),
+                  minimumSize: const Size(64, 44),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.md))),
+                child: Text(label),
+              ),
+            ],
+          ])),
         ],
       ]),
     ));
   }
 }
+
+/// "1 location", "3 locations".
+String locationCount(int n) => '$n location${n == 1 ? '' : 's'}';
 
 class _ClosedCard extends StatelessWidget {
   const _ClosedCard({required this.reason, required this.onBack});

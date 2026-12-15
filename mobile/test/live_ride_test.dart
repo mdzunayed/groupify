@@ -33,7 +33,7 @@ class FakeSource implements PositionSource {
   Future<PermissionResult> requestPermission() async => PermissionResult.granted;
 
   @override
-  Stream<Fix> watch() => fixes.stream;
+  Stream<Fix> watch({bool saving = false}) => fixes.stream;
 
   @override
   Future<Fix> current() async => Fix(latitude: 23.80, longitude: 90.40, accuracyM: 6, capturedAt: DateTime.now());
@@ -88,6 +88,52 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpAndSettle();
     expect(find.text('Location sharing stopped when Groupify left the screen.'), findsOneWidget);
+    expect(find.text('Share your location'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('when Groupify cannot be reached, sharing pauses, says what waits and tries again on request', (tester) async {
+    var offline = true;
+    final calls = <String>[];
+    final api = ApiClient(baseUrl: 'https://api.test', tokenProvider: () => 'token', client: MockClient((request) async {
+      calls.add('${request.method} ${request.url.path} ${request.body}');
+      return switch ((request.method, request.url.path)) {
+        ('POST', '/v1/accounts/bootstrap') => json({'accountId': me}),
+        ('GET', base) => json(rideJson()),
+        ('GET', '$base/route') => json({'id': r, 'communityId': c, 'revision': 0, 'destination': null, 'breakpoints': []}),
+        ('PUT', '$base/location-consent') => json({'rideId': r, 'communityId': c, 'consented': (jsonDecode(request.body) as Map)['consented']}),
+        ('POST', '$base/location-samples') when offline => throw http.ClientException('offline'),
+        ('POST', '$base/location-samples') => json({'sampleId': (jsonDecode(request.body) as Map)['sampleId'],
+          'receivedAt': DateTime.now().toUtc().toIso8601String()}),
+        ('GET', '$base/emergencies/active') => noSos(),
+        _ => json({'statusCode': 404}, 404),
+      };
+    }));
+    final source = FakeSource();
+    await openLive(tester, api, source);
+    await tester.tap(find.widgetWithText(TextButton, 'Share'));
+    await tester.pumpAndSettle();
+    source.fixes.add(Fix(latitude: 23.80, longitude: 90.40, accuracyM: 6, capturedAt: DateTime.now().add(const Duration(seconds: 3))));
+    await tester.pumpAndSettle();
+    expect(find.text('Location not sent yet'), findsOneWidget);
+    expect(find.textContaining('1 location is waiting on this page.'), findsOneWidget);
+    expect(find.textContaining('tries again every 15 s, for up to 5 minutes'), findsOneWidget);
+    expect(source.fixes.hasListener, isFalse);
+
+    offline = false;
+    await tester.tap(find.widgetWithText(TextButton, 'Try now'));
+    await tester.pumpAndSettle();
+    expect(find.text('Location not sent yet'), findsNothing);
+    expect(find.textContaining('your point reached the server'), findsOneWidget);
+    expect(source.fixes.hasListener, isTrue);
+    final sent = calls.where((call) => call.startsWith('POST $base/location-samples')).toList();
+    expect(sent, hasLength(2));
+    expect(sent.toSet(), hasLength(1));
+
+    await tester.tap(find.widgetWithText(TextButton, 'Stop'));
+    await tester.pumpAndSettle();
+    expect(calls.last, 'PUT $base/location-consent {"consented":false}');
     expect(find.text('Share your location'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await tester.pumpAndSettle();
