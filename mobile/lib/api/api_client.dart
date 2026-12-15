@@ -178,6 +178,18 @@ class ApiClient {
   Future<void> rideCommand(String communityId, String rideId, String action) =>
       _json('POST', '/v1/communities/$communityId/rides/$rideId/$action', body: const {});
 
+  Future<RoutePlan> route(String communityId, String rideId) async {
+    final data = await _json('GET', '/v1/communities/$communityId/rides/$rideId/route');
+    return _parse(() => RoutePlan.fromJson(data as Map<String, dynamic>));
+  }
+
+  /// SOS records of a completed ride the caller joined (404 when they never joined it).
+  Future<Page<EmergencyRecord>> emergencyHistory(String communityId, String rideId, {String? after}) async {
+    final data = await _json('GET', '/v1/communities/$communityId/rides/$rideId/emergencies/history${_cursor(after)}');
+    return _parse(() => Page((data['emergencies'] as List).map((e) => EmergencyRecord.fromJson(e as Map<String, dynamic>)).toList(),
+      data['nextCursor'] as String?));
+  }
+
   // ---- Profile ----
 
   Future<Profile?> profile() async {

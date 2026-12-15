@@ -6,7 +6,7 @@ import '../api/overview.dart';
 import '../main.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
-import 'community_screen.dart';
+import 'ride_screen.dart';
 import 'shell.dart';
 
 enum RidesFilter { upcoming, mine, past }
@@ -85,7 +85,7 @@ class _RidesScreenState extends State<RidesScreen> {
       for (final card in visible) _RideCard(ride: card.ride, when: card.when,
         detail: _filter != RidesFilter.past && card.ride.joined ? 'Joined · ${card.detail}' : card.detail,
         onTap: () async {
-          await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => CommunityScreen(community: card.community, rideId: card.ride.id)));
+          await Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<void>(builder: (_) => RideScreen(community: card.community, rideId: card.ride.id)));
           if (mounted) _load();
         }),
       if (overview != null && cards.isEmpty)

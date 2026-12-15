@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../theme.dart';
@@ -193,3 +195,108 @@ class PageBody extends StatelessWidget {
     return onRefresh == null ? list : RefreshIndicator(onRefresh: onRefresh!, child: list);
   }
 }
+
+// ---------- Detail pages ----------
+
+const _heroArt = ['hero-mountain.jpg', 'hero-lake.jpg', 'hero-sunset.jpg', 'hero-hills.jpg'];
+
+int _stableHash(String seed) {
+  var hash = 0;
+  for (final unit in seed.codeUnits) {
+    hash = (hash * 31 + unit) & 0x7fffffff;
+  }
+  return hash;
+}
+
+/// Full-bleed landscape at the top of Community and Ride details, with back and "more" over it.
+class HeroHeader extends StatelessWidget {
+  const HeroHeader({super.key, required this.seed, this.height = 240, this.onBack, this.menu});
+  final String seed;
+  final double height;
+  final VoidCallback? onBack;
+  final Widget? menu;
+
+  @override
+  Widget build(BuildContext context) {
+    final top = MediaQuery.paddingOf(context).top;
+    return SizedBox(height: height + top, child: Stack(fit: StackFit.expand, children: [
+      ExcludeSemantics(child: Image.asset('assets/images/${_heroArt[_stableHash(seed) % _heroArt.length]}', fit: BoxFit.cover,
+        alignment: Alignment.bottomCenter)),
+      Positioned(top: top + Space.sm, left: Space.md, child: onBack == null ? const SizedBox()
+          : RoundIcon(icon: Icons.arrow_back, label: 'Back', onPressed: onBack, translucent: true)),
+      if (menu != null) Positioned(top: top + Space.sm, right: Space.md, child: menu!),
+    ]));
+  }
+}
+
+/// A circular icon button: outlined on white pages, translucent white over artwork.
+class RoundIcon extends StatelessWidget {
+  const RoundIcon({super.key, required this.icon, required this.label, required this.onPressed, this.translucent = false, this.size = 48});
+  final IconData icon;
+  final String label;
+  final VoidCallback? onPressed;
+  final bool translucent;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(button: true, label: label, excludeSemantics: true, child: Material(
+      color: translucent ? Colors.white.withValues(alpha: 0.85) : AppColors.surface,
+      shape: CircleBorder(side: translucent ? BorderSide.none : const BorderSide(color: AppColors.border)),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(onTap: onPressed, child: SizedBox(width: size, height: size,
+        child: Icon(icon, size: 24, color: onPressed == null ? AppColors.iconMuted : AppColors.text))),
+    ));
+  }
+}
+
+/// The design's scrollable pill chips ("Overview · Members (248) · Announcements").
+class ChipTabs<T> extends StatelessWidget {
+  const ChipTabs({super.key, required this.options, required this.value, required this.onChanged});
+  final List<(T, String)> options;
+  final T value;
+  final ValueChanged<T> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(scrollDirection: Axis.horizontal, clipBehavior: Clip.none, child: Row(children: [
+      for (final (option, label) in options) Padding(padding: const EdgeInsets.only(right: Space.sm), child: Semantics(
+        selected: option == value, button: true, excludeSemantics: true, label: label,
+        child: Material(
+          color: option == value ? AppColors.brand : AppColors.surfaceMuted,
+          shape: const StadiumBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(onTap: () { if (option != value) onChanged(option); }, child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Space.xl, vertical: Space.md),
+            child: Text(label, style: TextStyle(fontFamily: 'Montserrat', fontSize: 15, fontWeight: option == value ? FontWeight.w700 : FontWeight.w600,
+              color: option == value ? AppColors.onBrand : AppColors.text)),
+          )),
+        ),
+      )),
+    ]));
+  }
+}
+
+/// "Ride Leader", "Route", "Breakpoints (2)" headings on the detail pages.
+class SubHeading extends StatelessWidget {
+  const SubHeading(this.text, {super.key, this.trailing});
+  final String text;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) => Row(children: [
+    Expanded(child: Semantics(header: true, child: Text(text, style: AppText.title))),
+    ?trailing,
+  ]);
+}
+
+/// Straight-line (great-circle) distance in kilometres. This is not a road distance.
+double directKm(double lat1, double lon1, double lat2, double lon2) {
+  const r = 6371.0;
+  double rad(double d) => d * math.pi / 180;
+  final dLat = rad(lat2 - lat1), dLon = rad(lon2 - lon1);
+  final a = math.pow(math.sin(dLat / 2), 2) + math.cos(rad(lat1)) * math.cos(rad(lat2)) * math.pow(math.sin(dLon / 2), 2);
+  return 2 * r * math.asin(math.sqrt(a));
+}
+
+String km(double value) => value < 10 ? '${value.toStringAsFixed(1)} km' : '${value.round()} km';

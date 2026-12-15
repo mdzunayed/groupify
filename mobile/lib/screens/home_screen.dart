@@ -7,6 +7,7 @@ import '../main.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import 'community_screen.dart';
+import 'ride_screen.dart';
 import 'rides_screen.dart';
 import 'shell.dart';
 
@@ -40,7 +41,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _openRide(CommunityRide item) async {
-    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => CommunityScreen(community: item.community, rideId: item.ride.id)));
+    await Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<void>(builder: (_) => RideScreen(community: item.community, rideId: item.ride.id)));
     if (mounted) _load();
   }
 

@@ -115,3 +115,43 @@ class Page<T> {
   final List<T> items;
   final String? nextCursor;
 }
+
+class RidePoint {
+  const RidePoint(this.latitude, this.longitude);
+  final double latitude;
+  final double longitude;
+
+  factory RidePoint.fromJson(Map<String, dynamic> json) =>
+      RidePoint((json['latitude'] as num).toDouble(), (json['longitude'] as num).toDouble());
+}
+
+/// The saved route: an ordered list of breakpoints and an optional destination. No start point and no road geometry.
+class RoutePlan {
+  RoutePlan({required this.revision, required this.destination, required this.breakpoints});
+  final int revision;
+  final RidePoint? destination;
+  final List<RidePoint> breakpoints;
+
+  factory RoutePlan.fromJson(Map<String, dynamic> json) => RoutePlan(
+    revision: json['revision'] as int,
+    destination: json['destination'] == null ? null : RidePoint.fromJson(json['destination'] as Map<String, dynamic>),
+    breakpoints: (json['breakpoints'] as List).map((e) => RidePoint.fromJson(e as Map<String, dynamic>)).toList(),
+  );
+
+  /// Breakpoints in order, then the destination.
+  List<RidePoint> get stops => [...breakpoints, ?destination];
+  bool get isEmpty => destination == null && breakpoints.isEmpty;
+}
+
+class EmergencyRecord {
+  EmergencyRecord({required this.id, required this.triggeredAt, required this.resolvedAt});
+  final String id;
+  final DateTime triggeredAt;
+  final DateTime? resolvedAt;
+
+  factory EmergencyRecord.fromJson(Map<String, dynamic> json) => EmergencyRecord(
+    id: json['id'] as String,
+    triggeredAt: DateTime.parse(json['triggeredAt'] as String).toLocal(),
+    resolvedAt: json['resolvedAt'] == null ? null : DateTime.parse(json['resolvedAt'] as String).toLocal(),
+  );
+}

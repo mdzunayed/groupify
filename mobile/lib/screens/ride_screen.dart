@@ -1,0 +1,298 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../api/api_client.dart';
+import '../api/models.dart';
+import '../main.dart';
+import '../theme.dart';
+import '../widgets/common.dart';
+import '../widgets/route_preview.dart';
+
+enum _RideTab { overview, route, activity }
+
+/// 09 · Ride Details, with the action that fits the rider's role and the ride's state.
+class RideScreen extends StatefulWidget {
+  const RideScreen({super.key, required this.community, required this.rideId});
+  final Community community;
+  final String rideId;
+
+  @override
+  State<RideScreen> createState() => _RideScreenState();
+}
+
+class _RideScreenState extends State<RideScreen> {
+  _RideTab _tab = _RideTab.overview;
+  Ride? _ride;
+  CommunityRole? _role;
+  RoutePlan? _route;
+  ApiException? _error;
+  ApiException? _routeError;
+  List<EmergencyRecord>? _emergencies;
+  bool _emergenciesUnavailable = false;
+  bool _busy = false;
+  bool _started = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_started) { _started = true; _load(); }
+  }
+
+  Future<void> _load() async {
+    final api = AuthScope.read(context).api;
+    setState(() { _error = null; _routeError = null; });
+    try {
+      final result = await api.ride(widget.community.id, widget.rideId);
+      if (!mounted) return;
+      setState(() { _ride = result.ride; _role = result.role; });
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _error = error);
+      return;
+    }
+    try {
+      final route = await api.route(widget.community.id, widget.rideId);
+      if (mounted) setState(() => _route = route);
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _routeError = error);
+    }
+    if (_ride?.state == RideState.completed) {
+      try {
+        final page = await api.emergencyHistory(widget.community.id, widget.rideId);
+        if (mounted) setState(() { _emergencies = page.items; _emergenciesUnavailable = false; });
+      } on ApiException {
+        // Only riders who joined a completed ride may read its SOS record.
+        if (mounted) setState(() => _emergenciesUnavailable = true);
+      }
+    }
+  }
+
+  Future<void> _command(String action) async {
+    if (action == 'end') {
+      final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+        title: const Text('End this ride?'),
+        content: const Text('Ending the ride closes participation and adds it to ride history.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Keep riding')),
+          TextButton(onPressed: () => Navigator.pop(context, true), style: TextButton.styleFrom(foregroundColor: AppColors.dangerText),
+            child: const Text('End ride')),
+        ]));
+      if (confirmed != true || !mounted) return;
+    }
+    final api = AuthScope.read(context).api;
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _busy = true);
+    try {
+      await api.rideCommand(widget.community.id, widget.rideId, action);
+    } on ApiException catch (error) {
+      messenger.showSnackBar(SnackBar(content: Text('${error.message} The ride was refreshed to show its current state.')));
+    }
+    if (!mounted) return;
+    await _load();
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ride = _ride;
+    final role = _role ?? widget.community.role;
+    return Scaffold(
+      body: RefreshIndicator(onRefresh: _load, child: ListView(padding: EdgeInsets.zero, children: [
+        HeroHeader(seed: widget.rideId, height: 230, onBack: () => Navigator.of(context).pop(), menu: PopupMenuButton<String>(
+          tooltip: 'More',
+          icon: const Icon(Icons.more_vert, color: AppColors.text),
+          style: IconButton.styleFrom(backgroundColor: Colors.white.withValues(alpha: 0.85), minimumSize: const Size(48, 48)),
+          onSelected: (value) => value == 'end' ? _command('end') : _load(),
+          itemBuilder: (_) => [
+            const PopupMenuItem(value: 'refresh', child: Text('Refresh')),
+            if (ride?.state == RideState.active && role.canManage) const PopupMenuItem(value: 'end', child: Text('End ride')),
+          ],
+        )),
+        Padding(padding: const EdgeInsets.fromLTRB(Space.xl, Space.xl, Space.xl, Space.xxl), child: Center(child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (ride == null && _error == null) const InlineState(kind: StateKind.loading, title: 'Loading the ride…'),
+            if (ride == null && _error != null) InlineState(kind: StateKind.error, title: 'Ride could not be loaded', message: _error!.message,
+              actionLabel: 'Retry', onAction: _load),
+            if (ride != null) ..._details(ride, role),
+          ]),
+        ))),
+      ])),
+      bottomNavigationBar: ride == null ? null : _ActionBar(child: _action(ride, role)),
+    );
+  }
+
+  List<Widget> _details(Ride ride, CommunityRole role) {
+    final (statusLabel, statusColor) = switch (ride.state) {
+      RideState.active when ride.joined => ('Going', AppColors.successText),
+      RideState.active => ('Live now', AppColors.successText),
+      RideState.draft => ('Planned', AppColors.brand),
+      RideState.completed => ('Completed', AppColors.textMuted),
+    };
+    return [
+      Semantics(header: true, child: Text(ride.title, style: AppText.display.copyWith(fontSize: 30))),
+      const SizedBox(height: Space.xs),
+      Text(rideWhen(ride.instant), style: AppText.body.copyWith(color: AppColors.textMuted)),
+      const SizedBox(height: Space.xs),
+      Row(children: [
+        Container(width: 10, height: 10, decoration: BoxDecoration(color: statusColor == AppColors.successText ? const Color(0xFF22C55E) : statusColor,
+          shape: BoxShape.circle)),
+        const SizedBox(width: Space.sm),
+        Text(statusLabel, style: AppText.label.copyWith(color: statusColor, fontSize: 16)),
+        Flexible(child: Text(' · ${widget.community.name}', style: AppText.body.copyWith(color: AppColors.textMuted), overflow: TextOverflow.ellipsis)),
+      ]),
+      const SizedBox(height: Space.xl),
+      SegmentTabs<_RideTab>(value: _tab, onChanged: (tab) => setState(() => _tab = tab), options: const [
+        (_RideTab.overview, 'Overview'), (_RideTab.route, 'Route'), (_RideTab.activity, 'Activity'),
+      ]),
+      const SizedBox(height: Space.xl),
+      ...switch (_tab) {
+        _RideTab.overview => _overview(ride, role),
+        _RideTab.route => _routeTab(),
+        _RideTab.activity => _activity(ride),
+      },
+    ];
+  }
+
+  List<Widget> _routeStates() => [
+    if (_route == null && _routeError == null) const InlineState(kind: StateKind.loading, title: 'Loading the route…'),
+    if (_route == null && _routeError != null) InlineState(kind: StateKind.error, title: 'Route could not be loaded', message: _routeError!.message,
+      actionLabel: 'Retry', onAction: _load),
+  ];
+
+  List<Widget> _overview(Ride ride, CommunityRole role) {
+    final route = _route;
+    final stops = route?.stops ?? const <RidePoint>[];
+    double total = 0;
+    final legs = <double>[];
+    for (var i = 0; i < stops.length; i++) {
+      final leg = i == 0 ? 0.0 : directKm(stops[i - 1].latitude, stops[i - 1].longitude, stops[i].latitude, stops[i].longitude);
+      legs.add(leg);
+      total += leg;
+    }
+    return [
+      const SubHeading('Your Community'),
+      const SizedBox(height: Space.md),
+      Row(children: [
+        ClipOval(child: Artwork(seed: widget.community.id, width: 64, height: 64, radius: 0)),
+        const SizedBox(width: Space.lg),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(widget.community.name, style: AppText.title.copyWith(fontSize: 18), maxLines: 1, overflow: TextOverflow.ellipsis),
+          Row(children: [
+            Text('You are ${role == CommunityRole.member ? 'a Member' : 'the ${role.label}'}', style: AppText.muted),
+            if (role == CommunityRole.leader) const Padding(padding: EdgeInsets.only(left: Space.xs),
+              child: Icon(Icons.workspace_premium, size: 18, color: Color(0xFFF59E0B), semanticLabel: 'Leader')),
+          ]),
+        ])),
+        RoundIcon(icon: Icons.groups_outlined, label: 'Back to ${widget.community.name}', onPressed: () => Navigator.of(context).pop()),
+      ]),
+      const Padding(padding: EdgeInsets.symmetric(vertical: Space.lg), child: Divider(height: 1, color: AppColors.border)),
+      const SubHeading('Route'),
+      const SizedBox(height: Space.sm),
+      ..._routeStates(),
+      if (route != null) Row(children: [
+        const Icon(Icons.route_outlined, color: AppColors.brand),
+        const SizedBox(width: Space.md),
+        Expanded(child: Text(route.isEmpty ? 'No route saved yet'
+            : [
+                if (stops.length > 1) '${km(total)} between stops',
+                route.destination == null ? 'No destination yet' : 'Destination set',
+              ].join(' · '), style: AppText.body)),
+      ]),
+      if (route != null && route.isEmpty) Padding(padding: const EdgeInsets.only(top: Space.xs), child: Text(
+        role.canManage && ride.state == RideState.draft ? 'Add a destination and breakpoints before you start.' : 'The leader has not set a route.',
+        style: AppText.muted)),
+      if (route != null && route.stops.isNotEmpty) ...[
+        const Padding(padding: EdgeInsets.symmetric(vertical: Space.lg), child: Divider(height: 1, color: AppColors.border)),
+        SubHeading('Breakpoints (${route.breakpoints.length})'),
+        const SizedBox(height: Space.sm),
+        for (var i = 0; i < stops.length; i++) Padding(padding: const EdgeInsets.symmetric(vertical: Space.xs), child: Text(
+          route.destination != null && i == stops.length - 1
+              ? 'Destination${i == 0 ? '' : ' (${km(legs[i])} from stop $i)'}'
+              : '${i + 1}. Stop ${i + 1}${i == 0 ? '' : ' (${km(legs[i])} from stop $i)'}',
+          style: AppText.body)),
+        const SizedBox(height: Space.xs),
+        const Text('Distances are straight lines between stops, not road distances.', style: AppText.caption),
+      ],
+    ];
+  }
+
+  List<Widget> _routeTab() {
+    final route = _route;
+    return [
+      ..._routeStates(),
+      if (route != null) RoutePreview(plan: route),
+      if (route != null && !route.isEmpty) ...[
+        const SizedBox(height: Space.md),
+        const Row(children: [
+          _Legend(color: AppColors.brand, label: 'Breakpoint'),
+          SizedBox(width: Space.lg),
+          _Legend(color: AppColors.text, label: 'Destination'),
+        ]),
+        const SizedBox(height: Space.sm),
+        const Text('Stops in saved order, joined by straight lines. Map imagery and road directions come later.', style: AppText.caption),
+      ],
+    ];
+  }
+
+  List<Widget> _activity(Ride ride) {
+    final events = <(IconData, String, DateTime)>[
+      (Icons.campaign_outlined, 'Ride planned', ride.createdAt),
+      if (ride.scheduledFor != null) (Icons.calendar_today_outlined, 'Scheduled to start', ride.scheduledFor!),
+      if (ride.startedAt != null) (Icons.play_circle_outline, 'Ride started', ride.startedAt!),
+      if (ride.endedAt != null) (Icons.flag_outlined, 'Ride finished', ride.endedAt!),
+      for (final sos in _emergencies ?? const <EmergencyRecord>[]) ...[
+        (Icons.warning_amber_rounded, 'SOS raised', sos.triggeredAt),
+        if (sos.resolvedAt != null) (Icons.check_circle_outline, 'SOS resolved', sos.resolvedAt!),
+      ],
+    ]..sort((a, b) => a.$3.compareTo(b.$3));
+    return [
+      for (final (icon, label, at) in events) Padding(padding: const EdgeInsets.only(bottom: Space.lg), child: Row(children: [
+        Container(width: 44, height: 44, decoration: BoxDecoration(
+          color: icon == Icons.warning_amber_rounded ? AppColors.dangerBackground : AppColors.accentSoft, borderRadius: BorderRadius.circular(Radii.md)),
+          child: Icon(icon, size: 22, color: icon == Icons.warning_amber_rounded ? AppColors.danger : AppColors.brand)),
+        const SizedBox(width: Space.lg),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(label, style: AppText.label),
+          Text(rideWhen(at), style: AppText.muted),
+        ])),
+      ])),
+      if (ride.state == RideState.completed && _emergencies != null && _emergencies!.isEmpty)
+        const Text('No SOS was raised on this ride.', style: AppText.muted),
+      if (ride.state == RideState.completed && _emergenciesUnavailable)
+        const Text('The SOS record is only shown to riders who joined this ride.', style: AppText.muted),
+    ];
+  }
+
+  Widget _action(Ride ride, CommunityRole role) {
+    return switch (ride.state) {
+      RideState.draft when role.canManage => FilledButton(onPressed: _busy ? null : () => _command('start'), child: const Text('Start Ride')),
+      RideState.draft => const FilledButton(onPressed: null, child: Text('Waiting for the leader to start')),
+      RideState.active when !ride.joined => FilledButton(onPressed: _busy ? null : () => _command('join'), child: const Text('Join Ride')),
+      RideState.active => OutlinedButton(onPressed: _busy ? null : () => _command('leave'), child: const Text('Leave Ride')),
+      RideState.completed => const OutlinedButton(onPressed: null, child: Text('This ride has finished')),
+    };
+  }
+}
+
+class _ActionBar extends StatelessWidget {
+  const _ActionBar({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => SafeArea(top: false, child: Padding(
+    padding: const EdgeInsets.fromLTRB(Space.xl, Space.sm, Space.xl, Space.lg),
+    child: Center(heightFactor: 1, child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560), child: SizedBox(width: double.infinity, child: child))),
+  ));
+}
+
+class _Legend extends StatelessWidget {
+  const _Legend({required this.color, required this.label});
+  final Color color;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
+    Container(width: 12, height: 12, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+    const SizedBox(width: Space.sm),
+    Text(label, style: AppText.muted),
+  ]);
+}

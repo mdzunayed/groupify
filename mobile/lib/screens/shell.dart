@@ -30,24 +30,39 @@ class _AppShellState extends State<AppShell> {
   AppTab _tab = AppTab.home;
   RidesFilter _ridesFilter = RidesFilter.upcoming;
   int _ridesVersion = 0;
+  // Each tab keeps its own page stack, so pages such as Community details keep the tab bar (as in design 06).
+  final _navigators = {for (final tab in AppTab.values) tab: GlobalKey<NavigatorState>()};
 
   void _select(AppTab tab, {RidesFilter? rides}) {
     setState(() {
+      if (tab == _tab && rides == null) _navigators[tab]!.currentState?.popUntil((route) => route.isFirst);
       _tab = tab;
-      if (rides != null) { _ridesFilter = rides; _ridesVersion++; }
+      if (rides != null) {
+        _ridesFilter = rides;
+        _ridesVersion++;
+        _navigators[AppTab.rides]!.currentState?.popUntil((route) => route.isFirst);
+      }
     });
   }
 
+  Widget _tabNavigator(AppTab tab, Widget root) => Navigator(
+    key: _navigators[tab],
+    onGenerateRoute: (settings) => MaterialPageRoute<void>(settings: settings, builder: (_) => root),
+  );
+
   @override
   Widget build(BuildContext context) {
-    return ShellScope(select: _select, child: Scaffold(
-      body: IndexedStack(index: _tab.index, children: [
-        const HomeScreen(),
-        const GroupsScreen(),
-        RidesScreen(key: ValueKey(_ridesVersion), initialFilter: _ridesFilter),
-        const ProfileScreen(),
-      ]),
-      bottomNavigationBar: GroupifyTabBar(current: _tab, onSelect: (tab) => _select(tab)),
+    return ShellScope(select: _select, child: NavigatorPopHandler(
+      onPopWithResult: (_) => _navigators[_tab]!.currentState?.maybePop(),
+      child: Scaffold(
+        body: IndexedStack(index: _tab.index, children: [
+          _tabNavigator(AppTab.home, const HomeScreen()),
+          _tabNavigator(AppTab.groups, const GroupsScreen()),
+          KeyedSubtree(key: ValueKey(_ridesVersion), child: _tabNavigator(AppTab.rides, RidesScreen(initialFilter: _ridesFilter))),
+          _tabNavigator(AppTab.profile, const ProfileScreen()),
+        ]),
+        bottomNavigationBar: GroupifyTabBar(current: _tab, onSelect: (tab) => _select(tab)),
+      ),
     ));
   }
 }
