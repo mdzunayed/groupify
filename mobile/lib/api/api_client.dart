@@ -134,6 +134,58 @@ class ApiClient {
 
   Future<void> logout(String token) => _send('POST', '/v1/auth/logout', auth: false, token: token);
 
+  // ---- Account deactivation, deletion request and recovery (development and test servers only) ----
+
+  /// Checks the password of the signed-in account and returns a code challenge for deactivation.
+  Future<String> startDeactivation(String password) async =>
+      _challenge(await _json('POST', '/v1/auth/deactivation/challenge', body: {'password': password}));
+
+  /// Deactivates the signed-in account, which revokes every session. Returns the end of the 30-day recovery period.
+  Future<DateTime> confirmDeactivation(String challengeId, String code) async {
+    final data = await _json('POST', '/v1/auth/deactivation/confirm', body: {'challengeId': challengeId, 'code': code});
+    return _parse(() => _closed(data, deletion: false));
+  }
+
+  /// Checks the password again and returns a separate code challenge that only a deletion request accepts.
+  Future<String> startDeletion(String password) async =>
+      _challenge(await _json('POST', '/v1/auth/deletion/challenge', body: {'password': password}));
+
+  /// Deactivates the account and queues its erasure for the end of the recovery period, which it returns. Nothing is
+  /// erased yet when this answers.
+  Future<DateTime> confirmDeletion(String challengeId, String code) async {
+    final data = await _json('POST', '/v1/auth/deletion/confirm', body: {'challengeId': challengeId, 'code': code});
+    return _parse(() => _closed(data, deletion: true));
+  }
+
+  /// Starts recovery of a deactivated account inside its recovery period. The server gives the same answer for a wrong
+  /// password, an active account and a closed period.
+  Future<String> startRecovery(String username, String password) async => _challenge(await _json('POST',
+    '/v1/auth/recovery/challenge', auth: false, body: {'username': username, 'password': password}));
+
+  /// Restores the account. It issues no session: the rider signs in again.
+  Future<void> confirmRecovery(String challengeId, String code) async {
+    final data = await _json('POST', '/v1/auth/recovery/confirm', auth: false, body: {'challengeId': challengeId, 'code': code});
+    _parse(() {
+      if (data is! Map || data.length != 1 || data['recovered'] != true) throw const FormatException('recovery');
+    });
+  }
+
+  String _challenge(Object? data) => _parse(() {
+    final id = (data as Map)['challengeId'] as String;
+    if (!RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$').hasMatch(id)) {
+      throw const FormatException('challenge');
+    }
+    return id;
+  });
+
+  DateTime _closed(Object? data, {required bool deletion}) {
+    final map = data as Map;
+    if (map['deactivated'] != true || map.length != (deletion ? 3 : 2) || (deletion && map['erasurePending'] != true)) {
+      throw const FormatException('closure');
+    }
+    return DateTime.parse(map['recoveryUntil'] as String).toLocal();
+  }
+
   // ---- Communities and rides ----
 
   /// The rider's Groupify account id (from bootstrap). Ride locations and chat identify riders by this id,

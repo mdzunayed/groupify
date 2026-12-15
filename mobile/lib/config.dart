@@ -20,4 +20,9 @@ const mapTileUrl = String.fromEnvironment('GROUPIFY_MAP_TILE_URL');
 /// Attribution text the configured tile provider requires, shown on the map.
 const mapAttribution = String.fromEnvironment('GROUPIFY_MAP_ATTRIBUTION');
 
+/// Account deactivation, deletion requests and recovery. The backend serves these routes only on development and test
+/// servers that set GROUPIFY_DEV_ACCOUNT_LIFECYCLE_ENABLED=true (deletion also needs GROUPIFY_DEV_ACCOUNT_ERASURE_ENABLED=true),
+/// so the controls stay hidden unless the build passes --dart-define=GROUPIFY_DEV_ACCOUNT_LIFECYCLE=true.
+const accountLifecycle = bool.fromEnvironment('GROUPIFY_DEV_ACCOUNT_LIFECYCLE');
+
 bool get hasMapTiles => mapTileUrl.startsWith('https://') || (!kReleaseMode && mapTileUrl.startsWith('http://'));

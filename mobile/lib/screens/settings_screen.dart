@@ -5,9 +5,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/api_client.dart';
 import '../api/models.dart';
+import '../config.dart';
 import '../main.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import 'account_closure_screen.dart';
 
 /// Picks a picture from the phone's gallery, or returns null when the rider cancels.
 typedef PhotoPicker = Future<Uint8List?> Function();
@@ -20,12 +22,16 @@ Future<Uint8List?> pickFromGallery() async {
   return file?.readAsBytes();
 }
 
-/// Rider details (name, riding type, vehicle), profile picture and sign out.
+/// Rider details (name, riding type, vehicle), profile picture, sign out and, on development servers, deactivation and
+/// deletion requests.
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key, this.pickPhoto = pickFromGallery});
+  const SettingsScreen({super.key, this.pickPhoto = pickFromGallery, this.lifecycle = accountLifecycle});
 
   /// Where a new profile picture comes from: the gallery, unless a test supplies one.
   final PhotoPicker pickPhoto;
+
+  /// Whether to offer Deactivate account and Delete account.
+  final bool lifecycle;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -235,6 +241,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
       const Text('Account', style: AppText.section),
       OutlinedButton.icon(onPressed: _signingOut ? null : _signOut, icon: const Icon(Icons.logout),
         label: Text(_signingOut ? 'Signing out…' : 'Sign out')),
+      if (widget.lifecycle) Column(children: [
+        MenuRow(icon: Icons.pause_circle_outline, label: 'Deactivate account',
+          onTap: _signingOut ? null : () => _close(AccountClosure.deactivate)),
+        MenuRow(icon: Icons.delete_outline, label: 'Delete account', danger: true,
+          onTap: _signingOut ? null : () => _close(AccountClosure.delete)),
+      ]),
     ]));
   }
+
+  void _close(AccountClosure closure) =>
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => AccountClosureScreen(closure: closure)));
 }

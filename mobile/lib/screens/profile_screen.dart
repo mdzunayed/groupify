@@ -107,11 +107,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
       Text(_statsFailed || (overview?.partial ?? false) ? 'Some numbers could not be loaded. They show “—” until they can.'
           : 'Distance shows once rides record it.', textAlign: TextAlign.center, style: AppText.caption.copyWith(fontWeight: FontWeight.w400)),
       Column(children: [
-        _MenuRow(icon: Icons.route_outlined, label: 'My Rides', onTap: () => shell.select(AppTab.rides, rides: RidesFilter.mine)),
-        _MenuRow(icon: Icons.people_outline, label: 'Joined Groups', onTap: () => shell.select(AppTab.groups)),
-        const _MenuRow(icon: Icons.bookmark_border, label: 'Saved Routes', detail: 'Coming soon'),
-        _MenuRow(icon: Icons.settings_outlined, label: 'Settings', onTap: _openSettings),
-        const _MenuRow(icon: Icons.help_outline, label: 'Help & Support', detail: 'Coming soon'),
+        MenuRow(icon: Icons.route_outlined, label: 'My Rides', onTap: () => shell.select(AppTab.rides, rides: RidesFilter.mine)),
+        MenuRow(icon: Icons.people_outline, label: 'Joined Groups', onTap: () => shell.select(AppTab.groups)),
+        const MenuRow(icon: Icons.bookmark_border, label: 'Saved Routes', detail: 'Coming soon'),
+        MenuRow(icon: Icons.settings_outlined, label: 'Settings', onTap: _openSettings),
+        const MenuRow(icon: Icons.help_outline, label: 'Help & Support', detail: 'Coming soon'),
       ]),
     ]);
   }
@@ -129,31 +129,4 @@ class _Stat extends StatelessWidget {
       const SizedBox(height: 2),
       Text(label, style: AppText.muted),
     ])));
-}
-
-class _MenuRow extends StatelessWidget {
-  const _MenuRow({required this.icon, required this.label, this.onTap, this.detail});
-  final IconData icon;
-  final String label;
-  final VoidCallback? onTap;
-  final String? detail;
-
-  @override
-  Widget build(BuildContext context) {
-    final enabled = onTap != null;
-    return Semantics(button: true, enabled: enabled, label: detail == null ? label : '$label, $detail', excludeSemantics: true, child: InkWell(
-      onTap: onTap,
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 64),
-        decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: AppColors.border))),
-        child: Row(children: [
-          Icon(icon, size: 26, color: enabled ? AppColors.text : AppColors.iconMuted),
-          const SizedBox(width: Space.lg),
-          Expanded(child: Text(label, style: TextStyle(fontFamily: 'Montserrat', fontSize: 17, fontWeight: FontWeight.w600,
-            color: enabled ? AppColors.text : AppColors.textMuted))),
-          if (detail != null) Text(detail!, style: AppText.muted) else const Icon(Icons.chevron_right, color: AppColors.iconMuted),
-        ]),
-      ),
-    ));
-  }
 }
