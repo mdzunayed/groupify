@@ -49,8 +49,25 @@ Stop an already running Expo server before this command. Reload
 underscores (starting with a letter), and a password of 10–128 characters.
 Enter the development test OTP `222222` on the next screen.
 
-The HTTP API exception works only for **loopback addresses in Expo web development**.
-Native Android/iOS and production builds still require HTTPS. The API listens
+## Android emulator with the local API
+
+With Terminal 1 running and an Android emulator (or USB-connected phone) attached,
+forward the device's port 3000 to this PC, then start the development build with the
+same loopback address:
+
+```powershell
+adb reverse tcp:3000 tcp:3000
+$env:EXPO_PUBLIC_GROUPIFY_API_URL = "http://127.0.0.1:3000"
+npx expo run:android
+```
+
+`adb reverse` keeps the traffic on the USB/emulator link; nothing listens on the
+network. Repeat it after restarting the emulator. Debug builds already allow
+cleartext HTTP; release builds and `NODE_ENV=production` reject it. After the first
+build, `npx expo start` with the same environment variable is enough.
+
+The HTTP API exception works only for **loopback addresses in Expo web and Android
+development builds**. iOS and production builds still require HTTPS. The API listens
 on `127.0.0.1`; do not expose this fixed-OTP development service publicly. If
 Expo uses a different web port, change `GROUPIFY_DEV_WEB_ORIGINS` to match its
 exact browser origin and restart the API.

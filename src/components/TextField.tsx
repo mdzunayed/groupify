@@ -1,7 +1,7 @@
 import { useState, type Ref, type ComponentRef } from "react";
 import { StyleSheet, Text, TextInput, View, type StyleProp, type TextInputProps, type ViewStyle } from "react-native";
 
-import { colors, radius, spacing, typography } from "../theme/tokens";
+import { colors, fonts, radius, spacing, typography } from "../theme/tokens";
 
 type TextFieldProps = Omit<TextInputProps, "accessibilityLabel"> & {
   label: string;
@@ -25,7 +25,7 @@ export function TextField({ label, hideLabel = false, error, containerStyle, sty
         accessibilityHint={error || accessibilityHint}
         accessibilityState={{ ...accessibilityState, disabled: !editable }}
         editable={editable}
-        placeholderTextColor={colors.textMuted}
+        placeholderTextColor={colors.iconMuted}
         style={[styles.input, style, !editable && styles.disabled, focused && editable && styles.focused, !!error && styles.invalid]}
         onFocus={(event) => { setFocused(true); onFocus?.(event); }}
         onBlur={(event) => { setFocused(false); onBlur?.(event); }}
@@ -37,10 +37,12 @@ export function TextField({ label, hideLabel = false, error, containerStyle, sty
 
 const styles = StyleSheet.create({
   container: { minWidth: 0, gap: spacing.sm },
-  label: { ...typography.bodySmall, color: colors.text },
-  input: { ...typography.body, color: colors.text, backgroundColor: colors.surface, borderColor: colors.textMuted, borderWidth: 1, borderRadius: radius.lg, minHeight: 48, paddingHorizontal: spacing.md, paddingVertical: spacing.md },
-  focused: { borderColor: colors.brand },
+  label: { ...typography.label, color: colors.text },
+  // A 3:1 boundary keeps the field identifiable (WCAG 1.4.11) while staying close to the design's light outline.
+  input: { ...typography.body, color: colors.text, backgroundColor: colors.surface, borderColor: colors.iconMuted, borderWidth: 1,
+    borderRadius: radius.lg, minHeight: 56, paddingHorizontal: spacing.lg, paddingVertical: spacing.md },
+  focused: { borderColor: colors.brand, borderWidth: 2, paddingHorizontal: spacing.lg - 1 },
   invalid: { borderColor: colors.dangerText },
-  disabled: { backgroundColor: colors.background },
-  error: { ...typography.bodySmall, color: colors.dangerText },
+  disabled: { backgroundColor: colors.canvas, color: colors.textMuted },
+  error: { ...typography.bodySmall, fontFamily: fonts.medium, color: colors.dangerText },
 });

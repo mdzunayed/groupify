@@ -2,7 +2,7 @@ import { useAccountAuth } from "../lib/account-auth";
 import Constants from "expo-constants";
 import { fetch as expoFetch } from "expo/fetch";
 import { randomUUID } from "expo-crypto";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, AppState, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -21,7 +21,8 @@ import { RideMap } from "../components/RideMap";
 import { StateNotice } from "../components/StateNotice";
 import { StateScreen } from "../components/StateScreen";
 import { TextField } from "../components/TextField";
-import { allowLocalWebHttp } from "../lib/api-base-url";
+import { allowLocalDevHttp } from "../lib/api-base-url";
+import { loadFailureMessage } from "../lib/failure-message";
 import { ProfileApiError } from "../lib/profile-api";
 import { createRidesApi, RidesApiError, type Community, type CommunityRole, type Ride, type RideEvent, type RideHistoryEntry, type RideIntent, type RidePoint, type RideStatistics, type RoutePlan } from "../lib/rides-api";
 import { colors, radius, spacing, typography } from "../theme/tokens";
@@ -118,7 +119,7 @@ function RideWorkspace({ identityKey, getToken }: { identityKey: string; getToke
     let foreground = AppState.currentState === "active";
     let client: ReturnType<typeof createRidesApi>;
     try { client = createRidesApi({ baseUrl: process.env.EXPO_PUBLIC_GROUPIFY_API_URL, getToken,
-      fetcher: expoFetch, allowLocalHttp: allowLocalWebHttp(Platform.OS) }); }
+      fetcher: expoFetch, allowLocalHttp: allowLocalDevHttp(Platform.OS) }); }
     catch { return; }
     async function check() {
       if (!foreground || checking || abort.signal.aborted) return;
@@ -154,7 +155,7 @@ function RideWorkspace({ identityKey, getToken }: { identityKey: string; getToke
   }, [eventCommunityId, eventBaseline, blocked, getToken]);
   let api: ReturnType<typeof createRidesApi> | null = null;
   try { api = createRidesApi({ baseUrl: process.env.EXPO_PUBLIC_GROUPIFY_API_URL, getToken,
-    fetcher: expoFetch, allowLocalHttp: allowLocalWebHttp(Platform.OS) }); }
+    fetcher: expoFetch, allowLocalHttp: allowLocalDevHttp(Platform.OS) }); }
   catch { /* The configuration notice provides the next action. */ }
 
   const canManage = role === "Leader" || role === "Co-leader";
@@ -194,8 +195,10 @@ function RideWorkspace({ identityKey, getToken }: { identityKey: string; getToke
         setCommandReload(true);
         setNotice({ title: "Ride update could not be confirmed", message: "Refresh the ride to check its current state before making another change.", error: true });
       } else {
+        const loading = operation === "open" || operation === "communities" || operation === "list" || operation === "history";
         setNotice({ title: kind === "invalid" ? "Check the coordinates" : kind === "conflict" ? "The ride changed" : "Rides could not be loaded",
-          message: kind === "invalid" ? "Enter decimal latitude from −90 to 90 and longitude from −180 to 180." : "Refresh to check the latest ride state before trying again.", error: true });
+          message: kind === "invalid" ? "Enter decimal latitude from −90 to 90 and longitude from −180 to 180."
+            : loading && kind !== "conflict" ? loadFailureMessage(error) : "Refresh to check the latest ride state before trying again.", error: true });
       }
     } finally {
       if (active.current && !abort.signal.aborted) { pending.current = false; setBusy(null); }
@@ -218,6 +221,24 @@ function RideWorkspace({ identityKey, getToken }: { identityKey: string; getToke
     // The first load is scoped to this mounted rider session; later renders use explicit refresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api]);
+  // Home and Groups link straight to a community (and optionally one ride). Each target is used once,
+  // after the previous request settles, through the same guarded request path as a tap.
+  const params = useLocalSearchParams<{ community?: string; ride?: string }>();
+  const deepLink = useRef({ community: typeof params.community === "string" ? params.community : null,
+    ride: typeof params.ride === "string" ? params.ride : null });
+  useEffect(() => {
+    const target = deepLink.current;
+    if (busy || blocked || !opened || pending.current) return;
+    if (target.community && !community) {
+      const match = communities.find((item) => item.id === target.community);
+      target.community = null;
+      if (match) openCommunity(match); else target.ride = null;
+    } else if (target.ride && community && !selected) {
+      const rideId = target.ride;
+      target.ride = null;
+      openRide(rideId);
+    }
+  });
   function openCommunity(value: Community, more = false) {
     void run("list", async (client, signal) => ({ baseline: more ? null : await client.events(value.id, undefined, signal),
       page: await client.list(value.id, more ? rideCursor ?? undefined : undefined, signal) }), ({ baseline, page }) => {

@@ -2,6 +2,8 @@
 
 ## Direction and status
 
+> **2026-12-15:** the owner approved the per-page designs in `design/Groupify app screens-page by page/` and **Montserrat** in place of Inter (D1 in the [design implementation plan](../05-development/design-implementation-plan.md)). Where this page still mentions Inter or the older references, the new designs and `src/theme/tokens.ts` take precedence. A full rewrite of this page is part of plan step A2.
+
 The owner selected the helmet-and-road identity and Inter typography from the checked-in [design-system reference](../../design/design-system-ref.png). The [app reference](../../design/app-design-ref.png) remains a screen-layout reference where it agrees with approved product behavior; it does not override the tap-again PTT interaction or active-ride location boundaries.
 
 The [vector mark](../../assets/brand/groupify-mark.svg) and [light-theme tokens](../../src/theme/tokens.ts) are implemented increments in review. The app renders the vector through Expo Image and uses its exact [launch exports](../../assets/brand/README.md). Bundled Inter weights (300–800) load with Expo Font before the authenticated navigator mounts; startup exposes loading and font-error states. Named font families are used explicitly because platform font-weight resolution differs. Shared buttons/fields/notices, protected navigation, home and text-profile editing are integrated; remaining component coverage and device accessibility still need work. The app and JavaScript intro use the approved light direction; the photo onboarding keeps contrasting white copy. No app dark mode is implemented or approved.

@@ -11,9 +11,10 @@ import { Button } from "../components/Button";
 import { BottomTabs } from "../components/BottomTabs";
 import { Entrance } from "../components/Entrance";
 import { StateNotice } from "../components/StateNotice";
+import { SignOutButton } from "../components/SignOutButton";
 import { StateScreen } from "../components/StateScreen";
 import { TextField } from "../components/TextField";
-import { allowLocalWebHttp } from "../lib/api-base-url";
+import { allowLocalDevHttp } from "../lib/api-base-url";
 import { createProfileApi, ProfileApiError, type ProfileRecord, type RiderType } from "../lib/profile-api";
 import { createProfilePhotoApi } from "../lib/profile-photo-api";
 import { colors, radius, spacing, typography } from "../theme/tokens";
@@ -67,9 +68,9 @@ function ProfileEditor({ accountName, getToken }: { accountName: string; getToke
   let photoApi: ReturnType<typeof createProfilePhotoApi> | null = null;
   try {
     api = createProfileApi({ baseUrl: process.env.EXPO_PUBLIC_GROUPIFY_API_URL, getToken,
-      fetcher: expoFetch, allowLocalHttp: allowLocalWebHttp(Platform.OS) });
+      fetcher: expoFetch, allowLocalHttp: allowLocalDevHttp(Platform.OS) });
     photoApi = createProfilePhotoApi({ baseUrl: process.env.EXPO_PUBLIC_GROUPIFY_API_URL, getToken,
-      fetcher: expoFetch, allowLocalHttp: allowLocalWebHttp(Platform.OS) });
+      fetcher: expoFetch, allowLocalHttp: allowLocalDevHttp(Platform.OS) });
   } catch { /* The configuration notice below explains the unavailable service. */ }
 
   function apply(saved: ProfileRecord | null) {
@@ -266,6 +267,7 @@ function ProfileEditor({ accountName, getToken }: { accountName: string; getToke
         </>}
         {deletionError ? <Text accessibilityRole="alert" style={styles.error}>{deletionError}</Text> : null}
       </View> : null}
+      <SignOutButton />
     </ScrollView><BottomTabs active="profile" bottomInset={insets.bottom} /></View>
   );
 }
