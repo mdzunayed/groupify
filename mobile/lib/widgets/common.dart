@@ -20,6 +20,13 @@ String clockTime(DateTime time) {
 
 String shortDate(DateTime time) => '${_months[time.month - 1]} ${time.day}';
 
+/// "Jan 14, 2027 at 7:05 PM" in the device timezone, for deadlines.
+String fullDateTime(DateTime time) {
+  final hour = time.hour % 12 == 0 ? 12 : time.hour % 12;
+  final minute = time.minute.toString().padLeft(2, '0');
+  return '${shortDate(time)}, ${time.year} at $hour:$minute ${time.hour < 12 ? 'AM' : 'PM'}';
+}
+
 /// "12m ago", "3h ago", "2d ago", else a short date.
 String timeAgo(DateTime time, [DateTime? now]) {
   final minutes = (now ?? DateTime.now()).difference(time).inMinutes;
@@ -302,3 +309,34 @@ double directKm(double lat1, double lon1, double lat2, double lon2) {
 }
 
 String km(double value) => value < 10 ? '${value.toStringAsFixed(1)} km' : '${value.round()} km';
+
+/// A full-width menu row with an icon, a label and a chevron (Profile design 13). Without [onTap] it shows [detail] instead.
+class MenuRow extends StatelessWidget {
+  const MenuRow({super.key, required this.icon, required this.label, this.onTap, this.detail, this.danger = false});
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+  final String? detail;
+
+  /// Red icon and label, for actions that close the account.
+  final bool danger;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onTap != null;
+    return Semantics(button: true, enabled: enabled, label: detail == null ? label : '$label, $detail', excludeSemantics: true, child: InkWell(
+      onTap: onTap,
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 64),
+        decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: AppColors.border))),
+        child: Row(children: [
+          Icon(icon, size: 26, color: !enabled ? AppColors.iconMuted : danger ? AppColors.dangerText : AppColors.text),
+          const SizedBox(width: Space.lg),
+          Expanded(child: Text(label, style: TextStyle(fontFamily: 'Montserrat', fontSize: 17, fontWeight: FontWeight.w600,
+            color: !enabled ? AppColors.textMuted : danger ? AppColors.dangerText : AppColors.text))),
+          if (detail != null) Text(detail!, style: AppText.muted) else const Icon(Icons.chevron_right, color: AppColors.iconMuted),
+        ]),
+      ),
+    ));
+  }
+}

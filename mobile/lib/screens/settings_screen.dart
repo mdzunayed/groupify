@@ -1,14 +1,37 @@
+import 'dart:typed_data';
+
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/api_client.dart';
 import '../api/models.dart';
+import '../config.dart';
 import '../main.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import 'account_closure_screen.dart';
 
-/// Rider details (name, riding type, vehicle) and sign out.
+/// Picks a picture from the phone's gallery, or returns null when the rider cancels.
+typedef PhotoPicker = Future<Uint8List?> Function();
+
+/// The system photo picker (no storage permission on Android). Large pictures are scaled down on the phone first, so
+/// less mobile data is used; the server crops the result to a square.
+Future<Uint8List?> pickFromGallery() async {
+  final file = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1600, maxHeight: 1600, imageQuality: 85,
+    requestFullMetadata: false);
+  return file?.readAsBytes();
+}
+
+/// Rider details (name, riding type, vehicle), profile picture, sign out and, on development servers, deactivation and
+/// deletion requests.
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key});
+  const SettingsScreen({super.key, this.pickPhoto = pickFromGallery, this.lifecycle = accountLifecycle});
+
+  /// Where a new profile picture comes from: the gallery, unless a test supplies one.
+  final PhotoPicker pickPhoto;
+
+  /// Whether to offer Deactivate account and Delete account.
+  final bool lifecycle;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -24,6 +47,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _saving = false;
   bool _signingOut = false;
   bool _started = false;
+  Uint8List? _photo;
+  bool _photoBusy = false;
+  bool _photoUnknown = false;
 
   @override
   void didChangeDependencies() {
@@ -44,9 +70,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       await auth.api.bootstrap();
       final profile = await auth.api.profile();
+      Uint8List? photo;
+      var photoUnknown = false;
+      if (profile != null) {
+        try {
+          photo = await auth.api.profilePhoto();
+        } on ApiException {
+          photoUnknown = true;
+        }
+      }
       if (!mounted) return;
       setState(() {
         _profile = profile;
+        _photo = photo;
+        _photoUnknown = photoUnknown;
         _name.text = profile?.displayName ?? auth.account?.displayName ?? '';
         _vehicle.text = profile?.vehicleDescription ?? '';
         _type = profile?.riderType;
@@ -80,6 +117,90 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  Future<void> _choosePhoto() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final api = AuthScope.read(context).api;
+    setState(() => _photoBusy = true);
+    try {
+      final Uint8List? bytes;
+      try {
+        bytes = await widget.pickPhoto();
+      } catch (_) {
+        messenger..hideCurrentSnackBar()..showSnackBar(const SnackBar(content: Text('The picture could not be opened. Try another one.')));
+        return;
+      }
+      if (bytes == null) return;
+      if (photoType(bytes) == null || bytes.length > maxPhotoBytes) {
+        messenger..hideCurrentSnackBar()..showSnackBar(const SnackBar(content: Text('Choose a JPEG or PNG picture under 3 MB.')));
+        return;
+      }
+      await api.saveProfilePhoto(bytes);
+      // Show the server's cropped copy, which is what other screens show.
+      final saved = await api.profilePhoto();
+      if (!mounted) return;
+      setState(() { _photo = saved; _photoUnknown = saved == null; });
+      messenger..hideCurrentSnackBar()..showSnackBar(const SnackBar(content: Text('Picture saved')));
+    } on ApiException catch (error) {
+      messenger..hideCurrentSnackBar()..showSnackBar(SnackBar(content: Text(switch (error.kind) {
+        ApiFailure.invalid => 'Choose a JPEG or PNG picture under 3 MB.',
+        ApiFailure.notFound => 'Save your rider details first, then add a picture.',
+        _ => 'The picture was not saved. ${error.message}',
+      })));
+    } finally {
+      if (mounted) setState(() => _photoBusy = false);
+    }
+  }
+
+  Future<void> _removePhoto() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final api = AuthScope.read(context).api;
+    final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      title: const Text('Remove your profile picture?'),
+      content: const Text('Riders will see your initial instead. You can add a picture again at any time.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Keep')),
+        TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Remove')),
+      ]));
+    if (confirmed != true || !mounted) return;
+    setState(() => _photoBusy = true);
+    try {
+      await api.removeProfilePhoto();
+      if (!mounted) return;
+      setState(() { _photo = null; _photoUnknown = false; });
+      messenger..hideCurrentSnackBar()..showSnackBar(const SnackBar(content: Text('Picture removed')));
+    } on ApiException catch (error) {
+      messenger..hideCurrentSnackBar()..showSnackBar(SnackBar(content: Text('The picture was not removed. ${error.message}')));
+    } finally {
+      if (mounted) setState(() => _photoBusy = false);
+    }
+  }
+
+  Widget _photoSection() {
+    final name = _name.text.trim();
+    final canEdit = _profile != null && !_photoBusy && !_saving;
+    return Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+      Semantics(image: true, label: _photo == null ? 'No profile picture' : 'Your profile picture', excludeSemantics: true,
+        child: CircleAvatar(radius: 40, backgroundColor: AppColors.accentSoft,
+          foregroundImage: _photo == null ? null : MemoryImage(_photo!),
+          child: _photoBusy ? const SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 2.5))
+              : Text(name.isEmpty ? 'R' : name.characters.first.toUpperCase(),
+                style: const TextStyle(fontFamily: 'Montserrat', fontSize: 32, fontWeight: FontWeight.w800, color: AppColors.brand)))),
+      const SizedBox(width: Space.lg),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Wrap(spacing: Space.sm, runSpacing: Space.xs, children: [
+          OutlinedButton.icon(onPressed: canEdit ? _choosePhoto : null, icon: const Icon(Icons.photo_library_outlined),
+            label: Text(_photoBusy ? 'Saving…' : _photo == null ? 'Add picture' : 'Change picture')),
+          if (_photo != null) TextButton(onPressed: canEdit ? _removePhoto : null, child: const Text('Remove')),
+        ]),
+        const SizedBox(height: Space.xs),
+        Text(_profile == null ? 'Save your rider details first, then add a picture.'
+            : _photoUnknown ? 'Your current picture could not be loaded.'
+            : 'JPEG or PNG, up to 3 MB. It is cropped to a square from the centre.',
+          style: AppText.caption.copyWith(fontWeight: FontWeight.w400)),
+      ])),
+    ]);
+  }
+
   Future<void> _signOut() async {
     final auth = AuthScope.read(context);
     final navigator = Navigator.of(context);
@@ -103,6 +224,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (_error != null) InlineState(kind: StateKind.error, title: 'Rider details unavailable', message: _error!.message,
         actionLabel: 'Retry', onAction: _load),
       if (_loaded) ...[
+        _photoSection(),
         TextField(controller: _name, enabled: !_saving, maxLength: 80, textCapitalization: TextCapitalization.words,
           decoration: const InputDecoration(labelText: 'Display name')),
         Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -119,6 +241,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
       const Text('Account', style: AppText.section),
       OutlinedButton.icon(onPressed: _signingOut ? null : _signOut, icon: const Icon(Icons.logout),
         label: Text(_signingOut ? 'Signing out…' : 'Sign out')),
+      if (widget.lifecycle) Column(children: [
+        MenuRow(icon: Icons.pause_circle_outline, label: 'Deactivate account',
+          onTap: _signingOut ? null : () => _close(AccountClosure.deactivate)),
+        MenuRow(icon: Icons.delete_outline, label: 'Delete account', danger: true,
+          onTap: _signingOut ? null : () => _close(AccountClosure.delete)),
+      ]),
     ]));
   }
+
+  void _close(AccountClosure closure) =>
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => AccountClosureScreen(closure: closure)));
 }

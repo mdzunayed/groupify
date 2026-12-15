@@ -47,7 +47,7 @@ class ApiClient {
   }
 
   Future<http.Response> _send(String method, String path, {Object? body, bool auth = true, String? token,
-      Map<String, String> extra = const {}}) async {
+      Map<String, String> extra = const {}, Uint8List? bytes, String? contentType}) async {
     final bearer = token ?? (auth ? tokenProvider() : null);
     if (auth && (bearer == null || bearer.isEmpty)) throw ApiException(ApiFailure.authentication);
     final request = http.Request(method, _uri(path))
@@ -55,11 +55,16 @@ class ApiClient {
       ..headers.addAll({
         'Accept': 'application/json',
         'Cache-Control': 'no-store',
-        if (body != null) 'Content-Type': 'application/json',
+        if (body != null || bytes != null) 'Content-Type': contentType ?? 'application/json',
         if (bearer != null) 'Authorization': 'Bearer $bearer',
         ...extra,
       });
-    if (body != null) request.body = jsonEncode(body);
+    if (bytes != null) {
+      // Raw bytes keep the exact Content-Type: the http package adds a charset only to string bodies.
+      request.bodyBytes = bytes;
+    } else if (body != null) {
+      request.body = jsonEncode(body);
+    }
     http.Response response;
     try {
       response = await http.Response.fromStream(await _http.send(request).timeout(const Duration(seconds: 20)));
@@ -128,6 +133,58 @@ class ApiClient {
   }
 
   Future<void> logout(String token) => _send('POST', '/v1/auth/logout', auth: false, token: token);
+
+  // ---- Account deactivation, deletion request and recovery (development and test servers only) ----
+
+  /// Checks the password of the signed-in account and returns a code challenge for deactivation.
+  Future<String> startDeactivation(String password) async =>
+      _challenge(await _json('POST', '/v1/auth/deactivation/challenge', body: {'password': password}));
+
+  /// Deactivates the signed-in account, which revokes every session. Returns the end of the 30-day recovery period.
+  Future<DateTime> confirmDeactivation(String challengeId, String code) async {
+    final data = await _json('POST', '/v1/auth/deactivation/confirm', body: {'challengeId': challengeId, 'code': code});
+    return _parse(() => _closed(data, deletion: false));
+  }
+
+  /// Checks the password again and returns a separate code challenge that only a deletion request accepts.
+  Future<String> startDeletion(String password) async =>
+      _challenge(await _json('POST', '/v1/auth/deletion/challenge', body: {'password': password}));
+
+  /// Deactivates the account and queues its erasure for the end of the recovery period, which it returns. Nothing is
+  /// erased yet when this answers.
+  Future<DateTime> confirmDeletion(String challengeId, String code) async {
+    final data = await _json('POST', '/v1/auth/deletion/confirm', body: {'challengeId': challengeId, 'code': code});
+    return _parse(() => _closed(data, deletion: true));
+  }
+
+  /// Starts recovery of a deactivated account inside its recovery period. The server gives the same answer for a wrong
+  /// password, an active account and a closed period.
+  Future<String> startRecovery(String username, String password) async => _challenge(await _json('POST',
+    '/v1/auth/recovery/challenge', auth: false, body: {'username': username, 'password': password}));
+
+  /// Restores the account. It issues no session: the rider signs in again.
+  Future<void> confirmRecovery(String challengeId, String code) async {
+    final data = await _json('POST', '/v1/auth/recovery/confirm', auth: false, body: {'challengeId': challengeId, 'code': code});
+    _parse(() {
+      if (data is! Map || data.length != 1 || data['recovered'] != true) throw const FormatException('recovery');
+    });
+  }
+
+  String _challenge(Object? data) => _parse(() {
+    final id = (data as Map)['challengeId'] as String;
+    if (!RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$').hasMatch(id)) {
+      throw const FormatException('challenge');
+    }
+    return id;
+  });
+
+  DateTime _closed(Object? data, {required bool deletion}) {
+    final map = data as Map;
+    if (map['deactivated'] != true || map.length != (deletion ? 3 : 2) || (deletion && map['erasurePending'] != true)) {
+      throw const FormatException('closure');
+    }
+    return DateTime.parse(map['recoveryUntil'] as String).toLocal();
+  }
 
   // ---- Communities and rides ----
 
@@ -407,6 +464,26 @@ class ApiClient {
     etag: etag ?? (throw const FormatException()),
   );
 
+  /// Saves a JPEG or PNG profile picture of at most [maxPhotoBytes]. The server crops it to a 512 px square from its
+  /// centre and keeps a clean PNG copy without the photo's metadata. It needs saved rider details (404 otherwise).
+  Future<void> saveProfilePhoto(Uint8List bytes) async {
+    final type = photoType(bytes);
+    if (type == null || bytes.length > maxPhotoBytes) throw ApiException(ApiFailure.invalid);
+    final response = await _send('PUT', '/v1/me/profile/photo', bytes: bytes, contentType: type);
+    _parse(() {
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      if (data['updated'] != true || !RegExp(r'^[0-9a-f]{64}$').hasMatch(data['digest'] as String)) {
+        throw const FormatException('photo');
+      }
+    });
+  }
+
+  /// Removes the profile picture. Removing a picture that is already gone succeeds.
+  Future<void> removeProfilePhoto() async {
+    final response = await _send('DELETE', '/v1/me/profile/photo');
+    if (response.statusCode != 204) throw ApiException(ApiFailure.protocol, response.statusCode);
+  }
+
   Future<Uint8List?> profilePhoto() async {
     final bearer = tokenProvider();
     if (bearer == null) throw ApiException(ApiFailure.authentication);
@@ -420,6 +497,20 @@ class ApiClient {
     if (response.statusCode != 200) throw ApiException(ApiFailure.unavailable, response.statusCode);
     return response.bodyBytes;
   }
+}
+
+/// The largest picture the server accepts.
+const maxPhotoBytes = 3000000;
+
+/// 'image/jpeg' or 'image/png' from the file's first bytes, or null for any other format.
+String? photoType(Uint8List bytes) {
+  if (bytes.length < 16) return null;
+  if (bytes[0] == 0xff && bytes[1] == 0xd8 && bytes[2] == 0xff) return 'image/jpeg';
+  const png = [137, 80, 78, 71, 13, 10, 26, 10];
+  for (var i = 0; i < png.length; i++) {
+    if (bytes[i] != png[i]) return null;
+  }
+  return 'image/png';
 }
 
 /// A random RFC 4122 v4 identifier for idempotency keys.

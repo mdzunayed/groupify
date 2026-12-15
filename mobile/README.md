@@ -9,11 +9,11 @@ Screens follow [`design/Groupify app screens-page by page`](../design/Groupify%2
 | Design | Status |
 |---|---|
 | 01 Splash, 02 Onboarding | Done |
-| 03 Login / OTP | Done (development username + password, test OTP `222222`) |
+| 03 Login / OTP | Done (development username + password, test OTP `222222`); recovery of a deactivated account on development servers. See [Account tools](#account-tools) |
 | 04 Home | Done |
 | 05 Groups (My Communities) | Done; Discover shows "coming soon" |
 | 07 Rides (Upcoming / My Rides / Past) | Done |
-| 13 Profile | Done; Saved Routes and Help show "coming soon" |
+| 13 Profile | Done: profile picture in Settings (add, change, remove; JPEG or PNG up to 3 MB, cropped to a square by the backend); deactivate or delete the account in Settings on development servers; Saved Routes and Help show "coming soon" |
 | 06 Community details | Done; members, announcements and member counts wait for backend support |
 | 08 Create Ride, route planning | Done: title, ride type, date and time or "when the group is ready", destination and breakpoints |
 | 09 Ride details | Done: overview, route, activity, join / leave / start / end; leaders can edit the route before the start |
@@ -54,6 +54,24 @@ flutter run --dart-define=GROUPIFY_MAP_TILE_URL=https://tiles.example.com/{z}/{x
 
 The map then accepts taps to place the destination and breakpoints. The value ships inside the app, so never put a private key
 in it. Distances everywhere are straight lines between stops, not road distances.
+
+### Account tools
+
+Deactivation, deletion requests and recovery use the backend's development and test routes
+([docs/authentication-backend.md](../docs/authentication-backend.md)). The app hides them unless the build passes
+`--dart-define=GROUPIFY_DEV_ACCOUNT_LIFECYCLE=true`; the backend needs `GROUPIFY_DEV_ACCOUNT_LIFECYCLE_ENABLED=true`, and
+`GROUPIFY_DEV_ACCOUNT_ERASURE_ENABLED=true` as well for deletion requests.
+
+- **Settings → Deactivate account** asks for the password, then a code (`222222` in development). Every session ends and the
+  data is kept. The log in screen then shows the recovery deadline the server returned.
+- **Settings → Delete account** has its own password and code step. The account is deactivated now, and its personal data is
+  erased after the 30-day recovery period, subject to the retention policy and legal holds. Nothing is erased when the request
+  is accepted, and the screen says so.
+- **Log in → Recover a deactivated account** restores the account within the recovery period. Recovery issues no session, so
+  the rider logs in again with a new code.
+- When the account is closed, or the app finds its session revoked when it starts, the phone also deletes the rows it kept for
+  that account in encrypted storage (such as the key of an SOS that was not recorded yet). Rows of other accounts stay. If the
+  app stops halfway, it finishes the cleanup at the next start.
 
 ### Live ride
 
