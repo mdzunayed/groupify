@@ -36,6 +36,20 @@ Every question in the tables is an **Open question**. None is an approved produc
 
 ## Resolved decisions
 
+**Approved design-implementation recommendations — OD-19 partially resolved, OD-04/OD-18/OD-20 direction set on 2026-12-15.** Shown the per-page designs and the ten conflicts in the [design implementation plan](../05-development/design-implementation-plan.md#1-decisions-needed-before-the-affected-pages), the owner approved every recommendation (D1–D10):
+- **D1** Montserrat replaces Inter as the app typeface.
+- **D2** Keep username/password plus test OTP in the design's layout; phone/SMS OTP waits for an approved provider (OD-04).
+- **D3** PTT stays tap-to-start/tap-to-stop and is labelled "Tap to stop".
+- **D4** "Nearby Riders" shows live positions only inside an active ride.
+- **D5** Dark mode is deferred; tokens are prepared for themes.
+- **D6** Real role names replace "Admin".
+- **D7** The triggering rider's "I'm safe" self-cancel is the target behaviour. It needs a backend rule and an ADR; until then the screen offers "Close" and only a Leader/Co-leader resolves.
+- **D8** Discover, Share, community announcements and Saved Routes come in later phases; no calling the leader until phone sharing is decided.
+- **D9** Direct (straight-line) distance comes first; turn-by-turn and ETA wait for OD-05.
+- **D10** Onboarding pager dots stay pending until copy for two more slides is supplied; otherwise they are removed.
+
+This approves direction, not providers, data retention or the open parts of OD-18.
+
 **Approved PTT Member interruption — OD-13 partially resolved on 2026-11-24.** Asked whether a Leader or Co-leader should interrupt a speaking Member or wait, the owner answered “Interrupt the Member”. Peer priority, queue behavior, actual media handoff, stale-session liveness and device proof remain open. The internal control-slot implementation is recorded in [ADR-038](../01-architecture/architecture-decisions/ADR-038-member-speaker-preemption.md); it is not a deployed audio feature.
 
 **Approved community eligibility — resolved on 2026-11-23.** The owner approved creation by any active, signed-in rider, who becomes the community's initial Leader. This replaces the earlier eligibility restriction and removes the need for a separate community-creation preview flag. Current identity/account checks still apply.

@@ -32,14 +32,22 @@ function baseUrl(value: string | undefined, allowLocalHttp = false) {
   return apiBaseUrl(value, allowLocalHttp) ?? fail("configuration");
 }
 function statusFailure(status: number): never {
+  if (process.env.NODE_ENV === "development") console.warn(`[groupify] rider details request returned HTTP ${status}`);
   if (status === 401) return fail("authentication");
   if (status === 403) return fail("forbidden");
   if (status === 400 || status === 415) return fail("invalid");
   if (status === 409 || status === 412 || status === 428) return fail("conflict");
   return fail("unavailable");
 }
+/** Development builds only: describe a rejected response by status and header values (no bodies, no credentials). */
+function protocolWarning(response: TransportResponse, reason: string) {
+  if (process.env.NODE_ENV === "development") console.warn(`[groupify] rider details response rejected: ${reason}`, { status: response.status,
+    contentType: response.headers.get("content-type"), cacheControl: response.headers.get("cache-control"), etag: response.headers.get("etag") });
+}
 async function json(response: TransportResponse) {
-  if (response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") return fail("protocol");
+  if (response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
+    protocolWarning(response, "content type"); return fail("protocol");
+  }
   try { return await response.json(); } catch { return fail("protocol"); }
 }
 async function profileRecord(response: TransportResponse): Promise<ProfileRecord> {
@@ -51,7 +59,9 @@ async function profileRecord(response: TransportResponse): Promise<ProfileRecord
       typeof data.version !== "string" || !/^[1-9][0-9]{0,18}$/.test(data.version) ||
       (data.version.length === 19 && data.version > "9223372036854775807")) return fail("protocol");
   const etag = response.headers.get("etag");
-  if (etag !== `"profile-${data.profileId}-${data.version}"` || response.headers.get("cache-control") !== "no-store") return fail("protocol");
+  if (etag !== `"profile-${data.profileId}-${data.version}"` || response.headers.get("cache-control") !== "no-store") {
+    protocolWarning(response, "edit tag or cache policy"); return fail("protocol");
+  }
   const profile = Object.freeze({ profileId: data.profileId, displayName: data.displayName as string, riderType: data.riderType as RiderType,
     vehicleDescription: data.vehicleDescription as string | null, version: data.version });
   return Object.freeze({ profile, etag });
@@ -81,7 +91,11 @@ export function createProfileApi(options: Options) {
         headers: { Accept: "application/json", Authorization: `Bearer ${token}`, "Cache-Control": "no-store",
           ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...(etag ? { "If-Match": etag } : {}) },
         ...(body === undefined ? {} : { body }) });
-    } catch { return fail(signal?.aborted ? "cancelled" : "network"); }
+    } catch (cause) {
+      // Development builds only: name the real transport failure in Metro/logcat (never the token).
+      if (process.env.NODE_ENV === "development" && !signal?.aborted) console.warn(`[groupify] ${method} ${path} failed before a response`, cause);
+      return fail(signal?.aborted ? "cancelled" : "network");
+    }
     if (signal?.aborted) return fail("cancelled");
     if (response.redirected) return fail("protocol");
     return response;

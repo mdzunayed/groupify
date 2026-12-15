@@ -16,6 +16,7 @@ it('does not collect credentials when the sign-in service is not configured', as
 
 it('creates an account and verifies the fixed test code', async () => {
   await renderRouter('./src/app');
+  await user.press(screen.getByRole('button', { name: 'Get Started' }));
   await fireEvent.changeText(screen.getByLabelText('Name'), 'Rider Name');
   await fireEvent.changeText(screen.getByLabelText('Username'), 'rider_name');
   await fireEvent.changeText(screen.getByLabelText('Password'), 'securepassword1');
@@ -45,6 +46,7 @@ it('switches to login and requires six digits before verification', async () => 
 
 it('keeps verification on screen when a code is rejected', async () => {
   await renderRouter('./src/app');
+  await user.press(screen.getByRole('button', { name: 'Get Started' }));
   await fireEvent.changeText(screen.getByLabelText('Name'), 'Rider Name');
   await fireEvent.changeText(screen.getByLabelText('Username'), 'rider_name');
   await fireEvent.changeText(screen.getByLabelText('Password'), 'securepassword1');

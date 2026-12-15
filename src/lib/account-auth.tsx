@@ -2,7 +2,7 @@ import * as SecureStore from "expo-secure-store";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Platform } from "react-native";
 
-import { allowLocalWebHttp, apiBaseUrl } from "./api-base-url";
+import { allowLocalDevHttp, apiBaseUrl } from "./api-base-url";
 import { clearAccountQueues } from "./account-queue-cleanup";
 
 const storageKey = "groupify_account_session_v1";
@@ -34,7 +34,7 @@ const accountShape = (value: unknown): value is Account => {
 };
 class AuthRequestError extends Error { constructor(message: string, readonly status: number) { super(message); } }
 function baseUrl() {
-  const value = apiBaseUrl(process.env.EXPO_PUBLIC_GROUPIFY_API_URL, allowLocalWebHttp(Platform.OS));
+  const value = apiBaseUrl(process.env.EXPO_PUBLIC_GROUPIFY_API_URL, allowLocalDevHttp(Platform.OS));
   if (!value) throw new Error("Sign-in service is not configured.");
   return value;
 }

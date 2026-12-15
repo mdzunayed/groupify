@@ -40,6 +40,10 @@ export class RidesApiError extends Error {
   constructor(readonly kind: ProfileFailure | "not-found") { super("Ride request failed."); this.name = "RidesApiError"; }
 }
 function fail(kind: RidesApiError["kind"]): never { throw new RidesApiError(kind); }
+/** Development builds only: name the real cause in Metro/logcat. Never pass tokens or response bodies. */
+function developmentWarning(message: string, detail: unknown) {
+  if (process.env.NODE_ENV === "development") console.warn(`[groupify] ${message}`, detail);
+}
 function object(value: unknown): value is Record<string, unknown> { return !!value && typeof value === "object" && !Array.isArray(value); }
 function exact(value: unknown, names: string): value is Record<string, unknown> {
   return object(value) && Object.keys(value).sort().join(",") === names;
@@ -144,10 +148,17 @@ export function createRidesApi(options: Options) {
         headers: { Authorization: `Bearer ${token}`, Accept: "application/json", "Cache-Control": "no-store",
           ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...(key ? { "Idempotency-Key": key } : {}) },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
-    } catch { return fail(signal?.aborted ? "cancelled" : "network"); }
+    } catch (cause) {
+      if (!signal?.aborted) developmentWarning(`${method} ${path} failed before a response`, cause);
+      return fail(signal?.aborted ? "cancelled" : "network");
+    }
     if (signal?.aborted) return fail("cancelled");
     if (response.redirected || response.headers.get("cache-control") !== "no-store" || !uuid(response.headers.get("x-request-id")) ||
-        response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") return fail("protocol");
+        response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
+      developmentWarning(`${method} ${path} returned unexpected response headers`, { status: response.status, redirected: response.redirected,
+        cacheControl: response.headers.get("cache-control"), requestId: response.headers.get("x-request-id"), contentType: response.headers.get("content-type") });
+      return fail("protocol");
+    }
     let value: unknown;
     try { value = await response.json(); } catch { return fail("protocol"); }
     if (signal?.aborted) return fail("cancelled");

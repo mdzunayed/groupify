@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { allowLocalWebHttp, apiBaseUrl } from "../src/lib/api-base-url.ts";
+import { allowLocalDevHttp, apiBaseUrl } from "../src/lib/api-base-url.ts";
 
-test("only explicit local web development may use a loopback HTTP API", () => {
+test("only web and Android development may use a loopback HTTP API", () => {
   for (const host of ["127.0.0.1", "localhost", "[::1]"]) {
     const value = `http://${host}:3000/api/`;
     assert.equal(apiBaseUrl(value), null);
@@ -17,10 +17,12 @@ test("only explicit local web development may use a loopback HTTP API", () => {
   const previous = process.env.NODE_ENV;
   try {
     process.env.NODE_ENV = "development";
-    assert.equal(allowLocalWebHttp("web"), true);
-    assert.equal(allowLocalWebHttp("android"), false);
+    assert.equal(allowLocalDevHttp("web"), true);
+    assert.equal(allowLocalDevHttp("android"), true);
+    assert.equal(allowLocalDevHttp("ios"), false);
     process.env.NODE_ENV = "production";
-    assert.equal(allowLocalWebHttp("web"), false);
+    assert.equal(allowLocalDevHttp("web"), false);
+    assert.equal(allowLocalDevHttp("android"), false);
   } finally {
     if (previous === undefined) delete process.env.NODE_ENV;
     else process.env.NODE_ENV = previous;
