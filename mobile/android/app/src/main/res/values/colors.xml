@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#FFFFFF</color>
+    <!-- The splash screen's ink colour, so the launch screen and the first Flutter frame match. -->
+    <color name="launch_background">#0B0B0D</color>
+</resources>

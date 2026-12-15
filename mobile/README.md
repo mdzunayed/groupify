@@ -149,6 +149,12 @@ floor control only" and never shows a connected count, a waveform or a microphon
 - It is a development preview: debug and profile builds show it; a release build needs
   `--dart-define=GROUPIFY_PTT_FLOOR_CONTROL=true`. Otherwise the PTT button explains that voice is not available yet.
 
+### App icon and launch screen
+
+The launcher icons (Android, including the adaptive and themed icon, iOS and web) are the approved Groupify mark from
+[`assets/brand`](../assets/brand/README.md). Until the first frame, Android and iOS show the Groupify lockup on the splash
+screen's dark ink colour. `scripts/export-flutter-launch-assets.sh` regenerates them from the brand exports.
+
 ## Check
 
 ```bash
