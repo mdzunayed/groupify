@@ -9,6 +9,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../api/api_client.dart';
 import '../api/models.dart';
+import '../live/chat_queue.dart';
 import '../live/location_queue.dart';
 import '../live/location_sharing.dart';
 import '../live/navigation.dart';
@@ -34,7 +35,7 @@ enum LiveRideExit { left, ended }
 /// and SOS status stop when the screen closes or the app leaves the foreground.
 class LiveRideScreen extends StatefulWidget {
   const LiveRideScreen({super.key, required this.community, required this.rideId, this.positionSource, this.sosStore,
-    this.locationQueue, this.openSos = false, this.openPtt = false});
+    this.locationQueue, this.chatQueue, this.openSos = false, this.openPtt = false});
   final Community community;
   final String rideId;
 
@@ -46,6 +47,9 @@ class LiveRideScreen extends StatefulWidget {
 
   /// Where shared locations wait until the server stores them: this platform's store, unless a test supplies one.
   final LocationQueue? locationQueue;
+
+  /// Where unsent chat messages wait until the server confirms them: this platform's store, unless a test supplies one.
+  final ChatQueue? chatQueue;
 
   /// Ask to send an SOS as soon as the ride has loaded (the Home screen's SOS button).
   final bool openSos;
@@ -104,7 +108,9 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
       identity: _signedIn, queue: widget.locationQueue)
       ..addListener(_onSharing);
     _riders = RiderPositions(api: _api, communityId: _c, rideId: _r)..addListener(_changed);
-    _chat = RideChat(api: _api, communityId: _c, rideId: _r)..addListener(_changed);
+    // Unsent chat messages are kept per signed-in rider and ride; reading them early lets the chat entries count them.
+    _chat = RideChat(api: _api, communityId: _c, rideId: _r, identity: _signedIn, queue: widget.chatQueue)..addListener(_changed);
+    unawaited(_chat.loadDrafts());
     _sos = SosController(api: _api, communityId: _c, rideId: _r, store: widget.sosStore ?? SosStore.platform())..addListener(_changed);
     // The pending SOS is kept per signed-in rider, so it can be read before the network answers.
     if (_signedIn != null) unawaited(_sos.start(_signedIn!));
@@ -355,6 +361,15 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
       rideTitle: _ride?.title ?? 'Live ride', canAnnounce: _myRole == CommunityRole.leader)));
   }
 
+  /// Says, before leaving or ending, that unsent chat messages will be deleted.
+  String _chatNote() {
+    final n = _chat.drafts.length;
+    return n == 0 ? '' : ' Your $n unsent chat ${n == 1 ? 'message is' : 'messages are'} deleted.';
+  }
+
+  /// "Ride chat", or "Ride chat · 2 unsent" while messages wait on this phone.
+  String _chatLabel(String label) => _chat.drafts.isEmpty ? label : '$label · ${_chat.drafts.length} unsent';
+
   // ---------- SOS ----------
 
   String _sosLeaveNote() => _sos.unsent ? ' Your SOS has not reached the server and is not sent after you leave.'
@@ -565,8 +580,8 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
     final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
       title: Text(leaving ? 'Leave this ride?' : 'End this ride for everyone?'),
       content: Text(leaving
-          ? 'Your location sharing stops and you leave the ride. You can join again while it is live.${_sosLeaveNote()}'
-          : 'Ending the ride stops it for every rider, closes ride chat and adds it to ride history.${_sosEndNote()}'),
+          ? 'Your location sharing stops and you leave the ride. You can join again while it is live.${_sosLeaveNote()}${_chatNote()}'
+          : 'Ending the ride stops it for every rider, closes ride chat and adds it to ride history.${_sosEndNote()}${_chatNote()}'),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, false), child: Text(leaving ? 'Stay' : 'Keep riding')),
         TextButton(onPressed: () => Navigator.pop(context, true), style: TextButton.styleFrom(foregroundColor: AppColors.dangerText),
@@ -581,6 +596,8 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
     _riders.hide();
     try {
       await _api.rideCommand(_c, _r, action);
+      // Unsent chat messages can no longer be sent to this ride, so they are deleted from the phone.
+      _chat.shutDown(leaving ? 'You left this ride.' : 'This ride has ended.');
       if (mounted) navigator.pop(leaving ? LiveRideExit.left : LiveRideExit.ended);
     } on ApiException catch (error) {
       messenger.showSnackBar(SnackBar(content: Text('${error.message} The ride was refreshed to show its current state.')));
@@ -636,7 +653,8 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     if (_notice != null) Padding(padding: const EdgeInsets.only(bottom: Space.sm), child: _Notice(
                       text: _notice!, onClose: () => setState(() => _notice = null))),
-                    if (_closed != null) _ClosedCard(reason: _closed!, onBack: () => Navigator.of(context).pop())
+                    if (_closed != null) _ClosedCard(reason: _closed!, deletedMessages: _chat.deletedOnEnd,
+                      onBack: () => Navigator.of(context).pop())
                     else if (_ride != null) _SharingCard(sharing: _sharing, nextLine: _nextLine(short: true),
                       straight: _me != null && !(_route?.isEmpty ?? true)),
                   ])))),
@@ -692,7 +710,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
     itemBuilder: (_) => [
       const PopupMenuItem(value: 'refresh', child: Text('Refresh')),
       if (_closed == null) ...[
-        const PopupMenuItem(value: 'chat', child: Text('Ride chat')),
+        PopupMenuItem(value: 'chat', child: Text(_chatLabel('Ride chat'))),
         const PopupMenuItem(value: 'leave', child: Text('Leave ride')),
         if (_myRole.canManage) const PopupMenuItem(value: 'end', child: Text('End ride')),
       ],
@@ -902,7 +920,8 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
       _InfoRow(icon: Icons.route_outlined, label: 'Route', value: routeText),
       _InfoRow(icon: Icons.badge_outlined, label: 'Your role', value: _myRole.label),
       const SizedBox(height: Space.md),
-      OutlinedButton.icon(onPressed: open ? _openChat : null, icon: const Icon(Icons.chat_bubble_outline), label: const Text('Open ride chat')),
+      OutlinedButton.icon(onPressed: open ? _openChat : null, icon: const Icon(Icons.chat_bubble_outline),
+        label: Text(_chatLabel('Open ride chat'))),
       const SizedBox(height: Space.md),
       Row(children: [
         Expanded(child: OutlinedButton(onPressed: open && !_busy ? () => _command('leave') : null, child: const Text('Leave ride'))),
@@ -1150,9 +1169,12 @@ class _SharingCard extends StatelessWidget {
 String locationCount(int n) => '$n location${n == 1 ? '' : 's'}';
 
 class _ClosedCard extends StatelessWidget {
-  const _ClosedCard({required this.reason, required this.onBack});
+  const _ClosedCard({required this.reason, required this.onBack, this.deletedMessages = 0});
   final String reason;
   final VoidCallback onBack;
+
+  /// Unsent chat messages deleted from the phone because they can no longer be sent.
+  final int deletedMessages;
 
   @override
   Widget build(BuildContext context) => Semantics(liveRegion: true, child: Container(
@@ -1162,7 +1184,8 @@ class _ClosedCard extends StatelessWidget {
     child: Row(children: [
       const Icon(Icons.flag_outlined, color: Colors.white),
       const SizedBox(width: Space.md),
-      Expanded(child: Text('$reason Location sharing, rider positions and chat are off.',
+      Expanded(child: Text('$reason Location sharing, rider positions and chat are off.${deletedMessages == 0 ? ''
+          : ' $deletedMessages unsent chat ${deletedMessages == 1 ? 'message was' : 'messages were'} deleted.'}',
         style: const TextStyle(fontFamily: 'Montserrat', fontSize: 14, height: 1.35, color: Colors.white))),
       TextButton(onPressed: onBack, style: TextButton.styleFrom(foregroundColor: const Color(0xFF93C5FD)), child: const Text('Back')),
     ]),

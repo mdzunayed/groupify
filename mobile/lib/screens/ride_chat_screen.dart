@@ -62,7 +62,7 @@ class _RideChatScreenState extends State<RideChatScreen> {
       _input.text = returned.text;
       _inputProblem = returned.problem;
     }
-    final count = _chat.messages.length + (_chat.pending == null ? 0 : 1);
+    final count = _chat.messages.length + _chat.drafts.length;
     if (count > _shown) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (_scroll.hasClients) _scroll.animateTo(0, duration: const Duration(milliseconds: 200), curve: Curves.easeOut);
@@ -92,14 +92,15 @@ class _RideChatScreenState extends State<RideChatScreen> {
   @override
   Widget build(BuildContext context) {
     final chat = _chat;
-    final pending = chat.pending;
+    final drafts = chat.drafts;
     final messages = chat.messages;
-    final busy = pending != null;
     final items = <Widget>[
-      if (pending != null) _PendingBubble(pending: pending, onRetry: chat.retry, onDiscard: chat.discard),
+      for (final (i, draft) in drafts.indexed.toList().reversed) _PendingBubble(pending: draft, oldest: i == 0,
+        onRetry: chat.retry, onDiscard: () => chat.discard(draft)),
       for (final message in messages.reversed) _Bubble(message: message,
         onTap: message.relation == ChatRelation.sender ? () => _showReceipts(message) : null),
     ];
+    final ended = chat.ended;
     return Scaffold(
       appBar: AppBar(
         backgroundColor: AppColors.surface,
@@ -114,18 +115,24 @@ class _RideChatScreenState extends State<RideChatScreen> {
         ],
       ),
       body: SafeArea(top: false, child: Column(children: [
-        if (chat.ended != null) _Banner(text: '${chat.ended} Ride chat is closed.')
+        if (ended != null) _Banner(text: '$ended Ride chat is closed.${chat.deletedOnEnd == 0 ? ''
+            : ' ${chat.deletedOnEnd} unsent ${chat.deletedOnEnd == 1 ? 'message was' : 'messages were'} deleted from this '
+              '${chat.persistent ? 'phone' : 'page'}, since ${chat.deletedOnEnd == 1 ? 'it' : 'they'} can no longer be sent.'}')
+        else if (chat.storageProblem != null) _Banner(error: true, text: chat.storageProblem!, action: 'Retry',
+          onAction: chat.retryStorage)
         else if (chat.error != null) _Banner(error: true,
           text: '${chat.error!.message} Messages are hidden until they load again.', action: 'Retry', onAction: chat.refresh),
-        Expanded(child: messages.isEmpty && pending == null
-            ? Center(child: Padding(padding: const EdgeInsets.all(Space.xl), child: chat.loading || (!chat.open && chat.ended == null)
+        Expanded(child: messages.isEmpty && drafts.isEmpty
+            ? Center(child: Padding(padding: const EdgeInsets.all(Space.xl), child: chat.loading || (!chat.open && ended == null)
                 ? const CircularProgressIndicator()
-                : Text(chat.ended != null || chat.error != null ? '' : 'No messages yet. Say hello to the group.',
+                : Text(ended != null || chat.error != null ? '' : 'No messages yet. Say hello to the group.',
                     textAlign: TextAlign.center, style: AppText.muted)))
             : ListView(controller: _scroll, reverse: true, padding: const EdgeInsets.fromLTRB(Space.lg, Space.lg, Space.lg, Space.sm),
                 children: items)),
         if (messages.length >= 50) const Padding(padding: EdgeInsets.symmetric(horizontal: Space.lg),
           child: Text('Showing the latest 50 messages.', style: AppText.caption)),
+        if (drafts.isNotEmpty && !chat.persistent) const Padding(padding: EdgeInsets.fromLTRB(Space.lg, Space.xs, Space.lg, 0),
+          child: Text('In the web app, unsent messages are kept only while this page is open.', style: AppText.caption)),
         if (chat.unread.isNotEmpty || chat.readProblem != null) Padding(
           padding: const EdgeInsets.fromLTRB(Space.lg, Space.xs, Space.lg, 0),
           child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, children: [
@@ -134,10 +141,10 @@ class _RideChatScreenState extends State<RideChatScreen> {
             TextButton(onPressed: chat.markingRead || chat.unread.isEmpty ? null : chat.markDisplayedRead,
               child: Text(chat.markingRead ? 'Marking…' : 'Mark displayed messages as read')),
           ])),
-        if (chat.ended == null) _Composer(
+        if (ended == null) _Composer(
           controller: _input,
-          problem: _inputProblem ?? (busy && !pending.sending ? 'Retry or discard the unsent message before sending another.' : null),
-          enabled: chat.open && !busy,
+          problem: _inputProblem,
+          enabled: chat.open && chat.draftsReady,
           canAnnounce: widget.canAnnounce,
           announcement: _announcement,
           onAnnouncement: (value) => setState(() => _announcement = value),
@@ -192,34 +199,47 @@ class _Bubble extends StatelessWidget {
   }
 }
 
+/// A message written on this phone that the server has not confirmed yet. Only the oldest one is sent; the others wait
+/// behind it, so the group sees them in the order they were written.
 class _PendingBubble extends StatelessWidget {
-  const _PendingBubble({required this.pending, required this.onRetry, required this.onDiscard});
+  const _PendingBubble({required this.pending, required this.oldest, required this.onRetry, required this.onDiscard});
   final PendingMessage pending;
+  final bool oldest;
   final VoidCallback onRetry;
   final VoidCallback onDiscard;
 
   @override
-  Widget build(BuildContext context) => Align(alignment: Alignment.centerRight, child: ConstrainedBox(
-    constraints: const BoxConstraints(maxWidth: 420),
-    child: Padding(padding: const EdgeInsets.only(bottom: Space.md), child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-      Container(
-        padding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.md),
-        decoration: BoxDecoration(color: AppColors.brand.withValues(alpha: 0.55), borderRadius: BorderRadius.circular(Radii.lg)),
-        child: Text(pending.text, style: AppText.body.copyWith(color: Colors.white)),
-      ),
-      if (pending.sending) const Padding(padding: EdgeInsets.only(top: 2, right: 4), child: Text('Sending…', style: AppText.caption))
-      else Semantics(liveRegion: true, child: Padding(padding: const EdgeInsets.only(top: 2), child: Column(
-        crossAxisAlignment: CrossAxisAlignment.end, children: [
-          Text(pending.problem ?? 'Not confirmed.', textAlign: TextAlign.right, style: AppText.caption.copyWith(color: AppColors.dangerText)),
-          Row(mainAxisSize: MainAxisSize.min, children: [
-            TextButton(onPressed: onDiscard, child: const Text('Discard')),
-            TextButton(onPressed: onRetry, child: const Text('Retry')),
-          ]),
-          const Text('Retry sends the same message, so it cannot appear twice. Discarding does not unsend it if it already arrived.',
-            textAlign: TextAlign.right, style: AppText.caption),
-        ]))),
-    ])),
-  ));
+  Widget build(BuildContext context) {
+    final problem = pending.problem;
+    final status = pending.sending ? 'Sending…'
+        : problem != null ? '$problem${oldest && !pending.held ? ' Trying again automatically.' : ''}'
+        : oldest ? 'Not sent yet. It goes out when chat connects.'
+        : 'Waiting for the message above.';
+    return Align(alignment: Alignment.centerRight, child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 420),
+      child: Padding(padding: const EdgeInsets.only(bottom: Space.md), child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+        if (pending.announcement) const Padding(padding: EdgeInsets.only(bottom: 2, right: 4),
+          child: Text('Announcement · not sent yet', style: AppText.caption)),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.md),
+          decoration: BoxDecoration(color: AppColors.brand.withValues(alpha: 0.55), borderRadius: BorderRadius.circular(Radii.lg)),
+          child: Text(pending.text, style: AppText.body.copyWith(color: Colors.white)),
+        ),
+        Semantics(liveRegion: problem != null, child: Padding(padding: const EdgeInsets.only(top: 2), child: Column(
+          crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Text(status, textAlign: TextAlign.right,
+              style: AppText.caption.copyWith(color: problem != null ? AppColors.dangerText : null)),
+            if (!pending.sending) Row(mainAxisSize: MainAxisSize.min, children: [
+              TextButton(onPressed: onDiscard, child: const Text('Discard')),
+              if (oldest) TextButton(onPressed: onRetry, child: Text(problem == null ? 'Send now' : 'Retry')),
+            ]),
+            if (oldest && pending.unclear && !pending.sending)
+              const Text('Retry sends the same message, so it cannot appear twice. Discarding does not unsend it if it already arrived.',
+                textAlign: TextAlign.right, style: AppText.caption),
+          ]))),
+      ])),
+    ));
+  }
 }
 
 class _Composer extends StatelessWidget {

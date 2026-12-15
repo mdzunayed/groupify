@@ -69,5 +69,6 @@ Records labeled **Proposed** are recommendations for evaluation, not selections 
 | [ADR-062](ADR-062-flutter-sos-flow.md) | In review | Flutter SOS: encrypted persist-before-send key (memory only on the web preview), confirmed-status SOS screen, live ride SOS banner and resolution |
 | [ADR-063](ADR-063-ptt-floor-control-http.md) | In review | Push-to-talk floor control over HTTP without voice: who has the floor, claim and release; Flutter PTT screen as a development preview |
 | [ADR-064](ADR-064-flutter-location-outage-and-battery.md) | In review | Flutter location sharing: encrypted persist-before-send rows, a 5-minute paused retry during an outage before sharing carries on, and the battery-saving watch profile |
+| [ADR-065](ADR-065-flutter-chat-drafts.md) | In review | Flutter ride chat: encrypted persist-before-send messages sent oldest first, bounded foreground retry, refused messages held for the rider, deleted when the ride closes |
 
 The [system architecture](../system-architecture.md), [flows](../flows-and-security.md), [operations](../operations-and-testing.md), and [research/cost model](../research-cost-capacity.md) use these records as their decision register. The owner requested work through the roadmap on separate phase branches for review; that request does not itself approve the proposed decisions.

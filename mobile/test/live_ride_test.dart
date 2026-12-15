@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:groupify/api/api_client.dart';
 import 'package:groupify/api/models.dart';
 import 'package:groupify/auth/auth_controller.dart';
+import 'package:groupify/live/chat_queue.dart';
 import 'package:groupify/live/location_sharing.dart';
 import 'package:groupify/main.dart';
 import 'package:groupify/live/ride_chat.dart';
@@ -46,14 +47,15 @@ Map<String, Object?> rideJson() => {'role': 'Member', 'ride': {'id': r, 'communi
 /// No SOS is active on the ride.
 http.Response noSos() => json({'rideId': r, 'emergencies': [], 'nextCursor': null});
 
-Future<void> openLive(WidgetTester tester, ApiClient api, FakeSource source, {Community? at, SosStore? store}) async {
+Future<void> openLive(WidgetTester tester, ApiClient api, FakeSource source, {Community? at, SosStore? store,
+    ChatQueue? chatQueue}) async {
   await tester.binding.setSurfaceSize(const Size(430, 932));
   await tester.pumpWidget(AuthScope(auth: AuthController(api: api), child: MaterialApp(theme: buildTheme(),
     // The SOS pulse honours "reduce motion"; with it on, frames settle.
     builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(disableAnimations: true), child: child!),
     home: Builder(builder: (context) => Scaffold(body: Center(child: TextButton(child: const Text('Open'), onPressed: () =>
       Navigator.of(context).push(MaterialPageRoute<LiveRideExit>(builder: (_) => LiveRideScreen(community: at ?? community,
-        rideId: r, positionSource: source, sosStore: store ?? MemorySosStore()))))))))));
+        rideId: r, positionSource: source, sosStore: store ?? MemorySosStore(), chatQueue: chatQueue))))))))));
   await tester.tap(find.text('Open'));
   await tester.pumpAndSettle();
 }
@@ -186,6 +188,97 @@ void main() {
     await tester.pumpAndSettle();
     expect(room.messages, isEmpty);
     room.dispose();
+  });
+
+  testWidgets('unsent chat messages show on the chat entry, wait in order and go out once the connection is back', (tester) async {
+    const first = 'c1111111-1111-4111-8111-111111111111';
+    const second = 'c2222222-2222-4222-8222-222222222222';
+    final queue = MemoryChatQueue();
+    await queue.write('local.$c.$r', [
+      ChatDraft(requestKey: first, text: 'Left the city', announcement: false, createdAt: DateTime.utc(2026, 12, 15, 9, 50)),
+      ChatDraft(requestKey: second, text: 'Tea break at Savar', announcement: false, createdAt: DateTime.utc(2026, 12, 15, 9, 51)),
+    ]);
+    var offline = true;
+    final sent = <Object?>[];
+    final api = ApiClient(baseUrl: 'https://api.test', tokenProvider: () => 'token', client: MockClient((request) async {
+      return switch ((request.method, request.url.path)) {
+        ('POST', '/v1/accounts/bootstrap') => json({'accountId': me}),
+        ('GET', base) => json(rideJson()),
+        ('GET', '$base/route') => json({'id': r, 'communityId': c, 'revision': 0, 'destination': null, 'breakpoints': []}),
+        ('GET', '$base/emergencies/active') => noSos(),
+        ('GET', '$base/messages') => json({'rideId': r, 'communityId': c, 'nextCursor': null, 'messages': []}),
+        ('POST', '$base/messages') when offline => throw http.ClientException('offline'),
+        ('POST', '$base/messages') => () {
+          final body = jsonDecode(request.body) as Map;
+          sent.add(body['requestKey']);
+          return json({'message': {'id': body['requestKey'], 'sequence': '${sent.length}', 'senderAccountId': me, 'kind': 'text',
+            'viewerRelation': 'sender', 'body': body['text'], 'createdAt': '2026-12-15T09:5${sent.length}:30.000Z'}});
+        }(),
+        _ => json({'statusCode': 404}, 404),
+      };
+    }));
+    await openLive(tester, api, FakeSource(), chatQueue: queue);
+    await tester.tap(find.text('Ride Info'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Open ride chat · 2 unsent'));
+    await tester.tap(find.text('Open ride chat · 2 unsent'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Left the city'), findsOneWidget);
+    expect(find.textContaining('Not confirmed.'), findsOneWidget);
+    expect(find.textContaining('Trying again automatically.'), findsOneWidget);
+    expect(find.text('Waiting for the message above.'), findsOneWidget);
+    expect(sent, isEmpty);
+
+    offline = false;
+    await tester.tap(find.widgetWithText(TextButton, 'Retry'));
+    await tester.pumpAndSettle();
+    expect(sent, [first, second]);
+    expect(find.textContaining('Not confirmed.'), findsNothing);
+    expect(find.text('Waiting for the message above.'), findsNothing);
+    expect(find.text('Tea break at Savar'), findsOneWidget);
+    expect(await queue.read('local.$c.$r'), isEmpty);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Open ride chat'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('leaving the ride says unsent chat messages are deleted, and deletes them', (tester) async {
+    final queue = MemoryChatQueue();
+    await queue.write('local.$c.$r', [
+      ChatDraft(requestKey: 'c1111111-1111-4111-8111-111111111111', text: 'Left the city', announcement: false,
+        createdAt: DateTime.utc(2026, 12, 15, 9, 50)),
+    ]);
+    final calls = <String>[];
+    final api = ApiClient(baseUrl: 'https://api.test', tokenProvider: () => 'token', client: MockClient((request) async {
+      calls.add('${request.method} ${request.url.path}');
+      return switch ((request.method, request.url.path)) {
+        ('POST', '/v1/accounts/bootstrap') => json({'accountId': me}),
+        ('GET', base) => json(rideJson()),
+        ('GET', '$base/route') => json({'id': r, 'communityId': c, 'revision': 0, 'destination': null, 'breakpoints': []}),
+        ('GET', '$base/emergencies/active') => noSos(),
+        ('POST', '$base/leave') => json({}),
+        _ => json({'statusCode': 404}, 404),
+      };
+    }));
+    await openLive(tester, api, FakeSource(), chatQueue: queue);
+    await tester.tap(find.byTooltip('More'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ride chat · 1 unsent'), findsOneWidget);
+    await tester.tap(find.text('Leave ride').last);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Your 1 unsent chat message is deleted.'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, 'Leave ride'));
+    await tester.pumpAndSettle();
+    expect(calls, contains('POST $base/leave'));
+    expect(await queue.read('local.$c.$r'), isEmpty);
+    // Nothing was sent: chat was never opened.
+    expect(calls.where((call) => call.contains('/messages')), isEmpty);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
   });
 
   testWidgets('the live ride shares location on request, shows riders when asked, and leaves the ride', (tester) async {

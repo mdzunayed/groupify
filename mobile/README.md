@@ -17,7 +17,7 @@ Screens follow [`design/Groupify app screens-page by page`](../design/Groupify%2
 | 06 Community details | Done; members, announcements and member counts wait for backend support |
 | 08 Create Ride, route planning | Done: title, ride type, date and time or "when the group is ready", destination and breakpoints |
 | 09 Ride details | Done: overview, route, activity, join / leave / start / end; leaders can edit the route before the start |
-| 10 Live ride | Done: dark map with the route, your shared trail and riders who share; location sharing you switch on, which waits out a short outage and saves battery while you are stopped; rider positions you choose to see; ride chat; leave and end. See [Live ride](#live-ride) |
+| 10 Live ride | Done: dark map with the route, your shared trail and riders who share; location sharing you switch on, which waits out a short outage and saves battery while you are stopped; rider positions you choose to see; ride chat that keeps unsent messages until the server confirms them; leave and end. See [Live ride](#live-ride) |
 | 12 SOS | Done: confirm step, SOS Activated screen with confirmed status only, red banner and map marker on the live ride, Resolve for Leaders and Co-leaders. See [SOS](#sos) |
 | 11 PTT | Floor control only, no voice yet: who has the floor, Tap to talk / Tap to stop, Leaders and Co-leaders can interrupt a Member. A development preview. See [PTT](#ptt) |
 
@@ -84,8 +84,13 @@ to [ADR-035](../docs/01-architecture/architecture-decisions/ADR-035-adaptive-for
 - **Distances are straight lines** (D9): to the next stop, to the destination, and the distance covered by your shared points. No
   ETA and no turn-by-turn instructions until a routing service is chosen.
 - **Ride chat** loads when opened and refreshes every 10 s while open. Messages sent to the rider are acknowledged as delivered;
-  "read" is sent only from "Mark displayed messages as read". An unclear send keeps the same key and text for Retry, so it cannot
-  arrive twice. Leaders can post announcements.
+  "read" is sent only from "Mark displayed messages as read". Leaders can post announcements.
+- **Messages you write are saved on the phone first** (encrypted, like waiting locations) and stay there until the server
+  confirms them, also across app restarts. They go out oldest first, so the group sees them in order. An unclear send keeps the
+  same key and text, so it cannot arrive twice, and is tried again while chat is open (after 15, 30, 60, then every 120 s) or with
+  Retry. A refused message waits for you to retry or discard it. The chat entries show how many are unsent. When the ride ends or
+  you leave it, unsent messages are deleted and the app says how many. In the web app they are kept only while the page is open.
+  See [ADR-065](../docs/01-architecture/architecture-decisions/ADR-065-flutter-chat-drafts.md).
 - The screen stays awake while it is open. Android declares foreground location only; iOS asks "when in use" only.
 
 ### SOS

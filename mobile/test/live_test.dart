@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:groupify/api/api_client.dart';
 import 'package:groupify/api/models.dart';
 import 'package:groupify/live/adaptive_location.dart';
+import 'package:groupify/live/chat_queue.dart';
 import 'package:groupify/live/location_queue.dart';
 import 'package:groupify/live/location_sharing.dart';
 import 'package:groupify/live/navigation.dart';
@@ -73,6 +74,42 @@ class DeviceLikeSource extends FakeSource {
         _shared = null;
       });
     }();
+  }
+}
+
+/// Keeps unsent chat messages in memory, and can fail like a phone whose encrypted storage is unavailable.
+class TestChatQueue extends MemoryChatQueue {
+  bool failReads = false;
+  bool failWrites = false;
+
+  @override
+  Future<List<ChatDraft>> read(String scope) async {
+    if (failReads) throw Exception('keystore unavailable');
+    return super.read(scope);
+  }
+
+  @override
+  Future<void> write(String scope, List<ChatDraft> drafts) async {
+    if (failWrites) throw Exception('keystore unavailable');
+    await super.write(scope, drafts);
+  }
+}
+
+const chatScope = 'acct.$c.$r';
+
+/// Holds each write until the test lets it finish or fail, like slow encrypted storage.
+class HeldChatQueue extends TestChatQueue {
+  bool hold = false;
+  final List<Completer<bool>> held = [];
+
+  @override
+  Future<void> write(String scope, List<ChatDraft> drafts) async {
+    if (hold) {
+      final done = Completer<bool>();
+      held.add(done);
+      if (!await done.future) throw Exception('keystore unavailable');
+    }
+    await super.write(scope, drafts);
   }
 }
 
@@ -691,34 +728,293 @@ void main() {
       room.dispose();
     });
 
-    test('an unclear send keeps its key and text for the retry; a refused one goes back to the composer', () async {
-      var attempt = 0;
-      final server = client((request) {
+    test('saves each message before sending it, keeps an unclear one with its key, and sends the rest in order', () async {
+      final queue = TestChatQueue();
+      var offline = true;
+      final savedWhenSent = <bool>[];
+      var sequence = 0;
+      final server = client((request) async {
         if (request.method == 'GET') return json({'rideId': r, 'communityId': c, 'nextCursor': null, 'messages': []});
-        attempt++;
-        if (attempt == 1) throw Exception('connection reset');
-        if (attempt == 3) return json({'statusCode': 403}, 403);
         final body = jsonDecode(request.body) as Map;
-        return json({'message': {...chat('b1111111-1111-4111-8111-111111111111', 4, 'sender'), 'body': body['text']}});
+        savedWhenSent.add((await queue.read(chatScope)).any((draft) => draft.requestKey == body['requestKey']));
+        if (offline) throw http.ClientException('connection reset');
+        sequence++;
+        return json({'message': {...chat('b111111$sequence-1111-4111-8111-111111111111', sequence, 'sender'), 'body': body['text']}});
       });
-      final room = RideChat(api: server.api, communityId: c, rideId: r);
+      final room = RideChat(api: server.api, communityId: c, rideId: r, identity: 'acct', queue: queue);
+      room.openChat();
+      await pumpEventQueue();
+      expect(room.draftsReady, isTrue);
+
+      await room.send('On my way');
+      expect(room.drafts.single.problem, startsWith('Not confirmed.'));
+      expect(room.drafts.single.unclear, isTrue);
+      final first = (server.bodies.last as Map)['requestKey'];
+      expect((await queue.read(chatScope)).single.requestKey, first);
+
+      // A second message waits behind the unclear one, so the group sees them in the order written.
+      await room.send('Regroup at the fuel stop', announcement: true);
+      expect(server.calls.where((call) => call.startsWith('POST')), hasLength(1));
+      expect(room.drafts.map((d) => d.text), ['On my way', 'Regroup at the fuel stop']);
+      expect(await queue.read(chatScope), hasLength(2));
+
+      offline = false;
+      await room.retry();
+      await pumpEventQueue();
+      final posts = [for (var i = 0; i < server.calls.length; i++) if (server.calls[i].startsWith('POST')) server.bodies[i] as Map];
+      expect(posts.map((body) => body['requestKey']), [first, first, isNot(first)]);
+      expect(posts.last['text'], 'Regroup at the fuel stop');
+      expect(server.calls.last, 'POST $base/messages/announcements');
+      expect(savedWhenSent, everyElement(isTrue));
+      expect(room.drafts, isEmpty);
+      expect(await queue.read(chatScope), isEmpty);
+      expect(room.messages.map((m) => m.body), ['On my way', 'Regroup at the fuel stop']);
+      room.dispose();
+    });
+
+    test('a message goes out only after the phone confirms it is saved', () async {
+      final queue = HeldChatQueue();
+      final answer = Completer<void>();
+      var sequence = 0;
+      final server = client((request) async {
+        if (request.method == 'GET') return json({'rideId': r, 'communityId': c, 'nextCursor': null, 'messages': []});
+        final body = jsonDecode(request.body) as Map;
+        if (body['text'] == 'On my way') await answer.future;
+        sequence++;
+        return json({'message': {...chat(body['requestKey'] as String, sequence, 'sender'), 'body': body['text']}});
+      });
+      List<Object?> sent() => [for (var i = 0; i < server.calls.length; i++) if (server.calls[i].startsWith('POST')) (server.bodies[i] as Map)['text']];
+      final room = RideChat(api: server.api, communityId: c, rideId: r, identity: 'acct', queue: queue);
       room.openChat();
       await pumpEventQueue();
 
-      await room.send('On my way');
-      expect(room.pending?.problem, startsWith('Not confirmed.'));
-      final key = (server.bodies.last as Map)['requestKey'];
-      await room.retry();
-      expect(server.bodies.last, {'requestKey': key, 'text': 'On my way'});
-      expect(room.pending, isNull);
-      expect(room.messages.single.body, 'On my way');
+      // The first message is on its way, and the second is still being saved when the first is confirmed.
+      final first = room.send('On my way');
+      await pumpEventQueue();
+      queue.hold = true;
+      final second = room.send('Fuel stop in 5 minutes');
+      await pumpEventQueue();
+      answer.complete();
+      await pumpEventQueue();
+      await room.refresh();
+      await pumpEventQueue();
+      expect(sent(), ['On my way']);
 
-      await room.send('Regroup at the fuel stop', announcement: true);
-      expect(server.calls.last, 'POST $base/messages/announcements');
-      expect(room.pending, isNull);
-      expect(room.returned?.text, 'Regroup at the fuel stop');
-      expect(room.returned?.problem, contains('Only the ride Leader'));
+      // The phone could not save it: the rider gets the text back, it is never sent, and the phone does not keep it.
+      queue.hold = false;
+      queue.held.single.complete(false);
+      await first;
+      await second;
+      await pumpEventQueue();
+      expect(room.returned?.text, 'Fuel stop in 5 minutes');
+      expect(room.drafts, isEmpty);
+      expect(await queue.read(chatScope), isEmpty);
+      await room.refresh();
+      expect(sent(), ['On my way']);
+
+      // Once the save is confirmed, it goes out.
+      queue.hold = true;
+      final third = room.send('Regroup at Savar');
+      await pumpEventQueue();
+      await room.refresh();
+      expect(sent(), ['On my way']);
+      queue.hold = false;
+      queue.held.last.complete(true);
+      await third;
+      expect(sent(), ['On my way', 'Regroup at Savar']);
+      expect(room.drafts, isEmpty);
+      room.close();
       room.dispose();
+    });
+
+    test('unsent messages saved before a restart are sent once chat has loaded', () async {
+      final queue = TestChatQueue();
+      await queue.write(chatScope, [
+        ChatDraft(requestKey: idA, text: 'Left the city', announcement: false, createdAt: DateTime.utc(2026, 12, 15, 9, 50)),
+        ChatDraft(requestKey: idB, text: 'Tea break at Savar', announcement: false, createdAt: DateTime.utc(2026, 12, 15, 9, 51)),
+      ]);
+      var readFails = true;
+      var sequence = 0;
+      final server = client((request) {
+        if (request.method == 'GET') {
+          return readFails ? json({'statusCode': 503}, 503) : json({'rideId': r, 'communityId': c, 'nextCursor': null, 'messages': []});
+        }
+        final body = jsonDecode(request.body) as Map;
+        sequence++;
+        return json({'message': {...chat(body['requestKey'] as String, sequence, 'sender'), 'body': body['text']}});
+      });
+      final room = RideChat(api: server.api, communityId: c, rideId: r, identity: 'acct', queue: queue,
+        interval: const Duration(milliseconds: 10));
+      // The live screen reads them early to count them; nothing is sent before chat opens.
+      await room.loadDrafts();
+      expect(room.drafts.map((d) => d.text), ['Left the city', 'Tea break at Savar']);
+      expect(server.calls, isEmpty);
+
+      // Not before a fresh read of the conversation succeeds.
+      room.openChat();
+      await pumpEventQueue();
+      expect(room.error, isNotNull);
+      expect(server.calls.where((call) => call.startsWith('POST')), isEmpty);
+      readFails = false;
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+      final keys = [for (var i = 0; i < server.calls.length; i++) if (server.calls[i].startsWith('POST')) (server.bodies[i] as Map)['requestKey']];
+      expect(keys, [idA, idB]);
+      expect(room.drafts, isEmpty);
+      expect(await queue.read(chatScope), isEmpty);
+      room.close();
+      room.dispose();
+    });
+
+    test('an unclear message is tried again after 15, 30, 60 and then every 120 seconds while chat is open', () async {
+      var now = DateTime.utc(2026, 12, 15, 10);
+      final server = client((request) => request.method == 'GET'
+          ? json({'rideId': r, 'communityId': c, 'nextCursor': null, 'messages': []})
+          : json({'statusCode': 503}, 503));
+      final room = RideChat(api: server.api, communityId: c, rideId: r, interval: const Duration(milliseconds: 5), clock: () => now);
+      int tries() => server.calls.where((call) => call.startsWith('POST')).length;
+      Future<void> after(int seconds) async {
+        now = now.add(Duration(seconds: seconds));
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+      }
+
+      room.openChat();
+      await pumpEventQueue();
+      await room.send('On my way');
+      expect(tries(), 1);
+      await after(14);
+      expect(tries(), 1);
+      await after(1);
+      expect(tries(), 2);
+      await after(29);
+      expect(tries(), 2);
+      await after(1);
+      expect(tries(), 3);
+      await after(60);
+      expect(tries(), 4);
+      await after(119);
+      expect(tries(), 4);
+      await after(1);
+      expect(tries(), 5);
+      await after(120);
+      expect(tries(), 6);
+
+      // Closed chat does not retry; opening it again tries at once.
+      room.close();
+      await after(600);
+      expect(tries(), 6);
+      room.openChat();
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(tries(), 7);
+      room.close();
+      room.dispose();
+    });
+
+    test('a refused message is held for the rider, and the ones after it wait', () async {
+      var refuse = true;
+      final server = client((request) {
+        if (request.method == 'GET') return json({'rideId': r, 'communityId': c, 'nextCursor': null, 'messages': []});
+        if (refuse) return json({'statusCode': 403}, 403);
+        final body = jsonDecode(request.body) as Map;
+        return json({'message': {...chat(body['requestKey'] as String, 7, 'sender'), 'body': body['text']}});
+      });
+      final room = RideChat(api: server.api, communityId: c, rideId: r, interval: const Duration(milliseconds: 5));
+      int tries() => server.calls.where((call) => call.startsWith('POST')).length;
+      room.openChat();
+      await pumpEventQueue();
+      await room.send('Regroup at the fuel stop', announcement: true);
+      expect(room.drafts.single.held, isTrue);
+      expect(room.drafts.single.problem, contains('Only the ride Leader'));
+      await room.send('See you there');
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(tries(), 1);
+      expect(room.drafts, hasLength(2));
+
+      // Discarding the refused one lets the next go.
+      refuse = false;
+      await room.discard(room.drafts.first);
+      await pumpEventQueue();
+      expect(tries(), 2);
+      expect((server.bodies.last as Map)['text'], 'See you there');
+      expect(room.drafts, isEmpty);
+      room.close();
+      room.dispose();
+    });
+
+    test('a phone that cannot read or save messages does not send them', () async {
+      final queue = TestChatQueue()..failReads = true;
+      final server = client((request) => request.method == 'GET'
+          ? json({'rideId': r, 'communityId': c, 'nextCursor': null, 'messages': []})
+          : json({'statusCode': 500}, 500));
+      final room = RideChat(api: server.api, communityId: c, rideId: r, identity: 'acct', queue: queue);
+      room.openChat();
+      await pumpEventQueue();
+      expect(room.draftsReady, isFalse);
+      expect(room.storageProblem, contains('sending is paused'));
+      await room.send('On my way');
+      expect(room.drafts, isEmpty);
+
+      queue
+        ..failReads = false
+        ..failWrites = true;
+      await room.retryStorage();
+      expect(room.draftsReady, isTrue);
+      expect(room.storageProblem, isNull);
+      await room.send('On my way');
+      expect(room.drafts, isEmpty);
+      expect(room.returned?.text, 'On my way');
+      expect(room.returned?.problem, contains('could not save the message'));
+      expect(server.calls.where((call) => call.startsWith('POST')), isEmpty);
+      room.close();
+      room.dispose();
+    });
+
+    test('at most 100 messages wait, and closing chat for good deletes the unsent ones', () async {
+      final queue = TestChatQueue();
+      await queue.write(chatScope, [
+        for (var i = 0; i < ChatQueue.maxDrafts; i++)
+          ChatDraft(requestKey: newRequestKey(), text: 'Message $i', announcement: false, createdAt: DateTime.utc(2026, 12, 15, 9, i % 60)),
+      ]);
+      final server = client((request) => json({'statusCode': 503}, 503));
+      final room = RideChat(api: server.api, communityId: c, rideId: r, identity: 'acct', queue: queue);
+      room.openChat();
+      await pumpEventQueue();
+      expect(room.drafts, hasLength(100));
+      await room.send('One more');
+      expect(room.returned?.problem, startsWith('100 messages are waiting'));
+      expect(room.drafts, hasLength(100));
+
+      room.shutDown('This ride has ended.');
+      await pumpEventQueue();
+      expect(room.deletedOnEnd, 100);
+      expect(room.drafts, isEmpty);
+      expect(await queue.read(chatScope), isEmpty);
+      room.dispose();
+    });
+
+    test('unsent messages are kept encrypted per account and ride, and unreadable rows are removed', () async {
+      FlutterSecureStorage.setMockInitialValues({});
+      const storage = FlutterSecureStorage();
+      const key = 'groupify.chat.v1.$chatScope';
+      final queue = SecureChatQueue();
+      expect(queue.persistent, isTrue);
+      final draft = ChatDraft(requestKey: idA, text: 'Line one\nLine two 🏍️', announcement: true,
+        createdAt: DateTime.utc(2026, 12, 15, 9, 50, 1, 123));
+      await queue.write(chatScope, [draft]);
+      expect((await storage.readAll()).keys, [key]);
+      final read = (await queue.read(chatScope)).single;
+      expect([read.requestKey, read.text, read.announcement, read.createdAt], [idA, 'Line one\nLine two 🏍️', true, draft.createdAt]);
+      await queue.write(chatScope, const []);
+      expect(await storage.readAll(), isEmpty);
+
+      for (final unreadable in ['not json', '[1]',
+          '[{"requestKey":"$idA","kind":"shout","text":"Hi","createdAt":"2026-12-15T09:50:00.000Z"}]',
+          '[{"requestKey":"$idA","kind":"text","text":"bell\\u0007","createdAt":"2026-12-15T09:50:00.000Z"}]',
+          '[{"requestKey":"$idA","kind":"text","text":"Hi","createdAt":"2026-12-15T09:50:00.000"}]',
+          '[{"requestKey":"$idA","kind":"text","text":"Hi","createdAt":"2026-12-15T09:50:00.000Z","extra":1}]']) {
+        await storage.write(key: key, value: unreadable);
+        expect(await queue.read(chatScope), isEmpty, reason: unreadable);
+        expect(await storage.readAll(), isEmpty, reason: unreadable);
+      }
     });
 
     test('chat text follows the server rules', () {
