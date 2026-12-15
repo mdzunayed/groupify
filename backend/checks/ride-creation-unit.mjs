@@ -32,6 +32,10 @@ test("ride drafts reject unknown selectors, lifecycle grants and malformed inter
     { mode: "scheduled", scheduledFor: new Date(NaN) }, { mode: "scheduled", scheduledFor: new Date("0000-01-01T00:00:00.000Z") },
     { mode: "scheduled", scheduledFor: new Date("+010000-01-01T00:00:00.000Z") },
     Object.assign(Object.create({ mode: "immediate" }), { accountId }),
+    { mode: "immediate", title: null }, { mode: "immediate", title: 1 }, { mode: "immediate", title: "" }, { mode: "immediate", title: "  \t " },
+    { mode: "immediate", title: "a".repeat(81) }, { mode: "immediate", title: "Line\nbreak" }, { mode: "immediate", title: "\ud800" },
+    { mode: "immediate", vehicleType: null }, { mode: "immediate", vehicleType: "car" }, { mode: "immediate", vehicleType: "Motorcycle" },
+    { mode: "scheduled", scheduledFor: new Date("2099-01-01T00:00:00.000Z"), title: [] },
   ]) await assert.rejects(service.create("fixture", communityId, input), (error) => error.getStatus() === 400);
   assert.equal(queries.length, 0);
 });
@@ -39,14 +43,49 @@ test("ride drafts reject unknown selectors, lifecycle grants and malformed inter
 test("ride creation reuses the scoped management seam and returns only immutable non-active metadata", async () => {
   for (const mode of ["immediate", "scheduled"]) {
     const date = mode === "scheduled" ? new Date("2099-01-01T00:00:00.000Z") : null;
-    const { service, calls, queries } = fixture([{ id, community_id: communityId, mode, scheduled_for: date, state: "draft" }]);
+    const { service, calls, queries } = fixture([{ id, community_id: communityId, mode, scheduled_for: date, title: null, vehicle_type: null, state: "draft" }]);
     const input = date ? { mode, scheduledFor: date } : { mode };
     const value = await service.create("fixture", communityId, input);
     assert.deepEqual(calls, [["fixture", communityId, "manage_rides"]]);
-    assert.deepEqual(queries[0][1], [communityId, accountId, mode, date?.toISOString() ?? null]);
-    assert.deepEqual(value, { id, communityId, mode, scheduledFor: date?.toISOString() ?? null, state: "draft" });
+    assert.deepEqual(queries[0][1], [communityId, accountId, mode, date?.toISOString() ?? null, null, null]);
+    assert.deepEqual(value, { id, communityId, mode, scheduledFor: date?.toISOString() ?? null, title: null, vehicleType: null, state: "draft" });
     assert.ok(Object.isFrozen(value));
   }
+});
+
+test("ride titles are NFC-normalized and trimmed, ride types are exact, and both are stored with the draft", async () => {
+  const decomposed = "  Cafe\u0301 Hills Ride\u00a0 ";
+  const longest = "\u{1F3CD}".repeat(80);
+  for (const [title, vehicleType, stored] of [[decomposed, "motorcycle", "Caf\u00e9 Hills Ride"], [longest, "bicycle", longest], [undefined, "bicycle", null]]) {
+    const { service, queries } = fixture([{ id, community_id: communityId, mode: "immediate", scheduled_for: null, title: stored, vehicle_type: vehicleType, state: "draft" }]);
+    const value = await service.create("fixture", communityId, { mode: "immediate", ...(title === undefined ? {} : { title }), vehicleType });
+    assert.deepEqual(queries[0][1].slice(4), [stored, vehicleType]);
+    assert.equal(value.title, stored); assert.equal(value.vehicleType, vehicleType);
+  }
+});
+
+test("keyed ride replays compare title and type, and older untitled receipts still replay", async () => {
+  const key = "44444444-4444-4444-8444-444444444444";
+  const row = { id, community_id: communityId, mode: "immediate", scheduled_for: null, title: "Sunday Hills Ride", vehicle_type: "motorcycle", state: "draft" };
+  const replay = (intent, input) => {
+    const queries = [];
+    const service = new RideCreationService({ withManagementCapability: async (...args) => args[3]({ query: async (...query) => {
+      queries.push(query); return { rows: query[0].includes("ride_creation_requests q") ? [{ ...row, ...intent.row, intent: intent.stored }] : [] };
+    } }, { communityId, accountId, role: "Leader" }) });
+    return { queries, result: service.create("fixture", communityId, input, key) };
+  };
+  const stored = { mode: "immediate", scheduledFor: null, title: "Sunday Hills Ride", vehicleType: "motorcycle" };
+  const same = replay({ stored }, { mode: "immediate", title: " Sunday Hills Ride ", vehicleType: "motorcycle" });
+  assert.deepEqual(await same.result, { id, communityId, mode: "immediate", scheduledFor: null, title: "Sunday Hills Ride", vehicleType: "motorcycle", state: "draft" });
+  assert.equal(same.queries.length, 2);
+  for (const input of [{ mode: "immediate", title: "Other ride", vehicleType: "motorcycle" }, { mode: "immediate", title: "Sunday Hills Ride", vehicleType: "bicycle" },
+    { mode: "immediate", title: "Sunday Hills Ride" }, { mode: "immediate" }]) {
+    await assert.rejects(replay({ stored }, input).result, (error) => error.getStatus() === 409);
+  }
+  const legacy = replay({ stored: { mode: "immediate", scheduledFor: null }, row: { title: null, vehicle_type: null } }, { mode: "immediate" });
+  assert.deepEqual(await legacy.result, { id, communityId, mode: "immediate", scheduledFor: null, title: null, vehicleType: null, state: "draft" });
+  await assert.rejects(replay({ stored: { mode: "immediate", scheduledFor: null }, row: { title: null, vehicle_type: null } },
+    { mode: "immediate", title: "Late title" }).result, (error) => error.getStatus() === 409);
 });
 
 test("denied management never enters a write and database-rejected schedule is a safe bad request", async () => {

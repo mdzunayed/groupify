@@ -71,7 +71,7 @@ test("real ride HTTP commits both modes and explicit start/end under current com
   const future = (await admin.query("SELECT clock_timestamp() + interval '1 day' AS instant")).rows[0].instant.toISOString();
   for (const body of [{ mode: "immediate" }, { mode: "scheduled", scheduledFor: future }]) {
     const ride = await create(body, { actor: second, community: community.toUpperCase() });
-    assert.deepEqual(ride, { id: ride.id, communityId: community, mode: body.mode, scheduledFor: body.scheduledFor ?? null, state: "draft" });
+    assert.deepEqual(ride, { id: ride.id, communityId: community, mode: body.mode, scheduledFor: body.scheduledFor ?? null, title: null, vehicleType: null, state: "draft" });
     assert.equal((await row(ride.id)).created_by, accounts[1]);
     const active = await check(await request("start", {}, { id: ride.id.toUpperCase(), empty: true }), 200, "start");
     const completed = await check(await request("end", {}, { id: ride.id, actor: second }), 200, "end");
@@ -81,12 +81,17 @@ test("real ride HTTP commits both modes and explicit start/end under current com
   }
   assert.equal(await count(), 2);
   assert.equal((await admin.query("SELECT count(*)::int AS count FROM community_memberships WHERE community_id = $1", [community])).rows[0].count, 3);
+  const titled = await create({ mode: "immediate", title: " Sunday Hills Ride ", vehicleType: "bicycle" });
+  assert.equal(titled.title, "Sunday Hills Ride"); assert.equal(titled.vehicleType, "bicycle");
+  const stored = await row(titled.id);
+  assert.equal(stored.title, "Sunday Hills Ride"); assert.equal(stored.vehicle_type, "bicycle");
 });
 
 test("invalid ride HTTP intents, elapsed schedules and selectors perform no writes", async () => {
   const past = (await admin.query("SELECT clock_timestamp() - interval '1 day' AS instant")).rows[0].instant.toISOString();
   for (const body of [{ mode: "scheduled", scheduledFor: past }, { mode: "scheduled", scheduledFor: "2099-02-30T00:00:00.000Z" },
-    { mode: "immediate", createdBy: accounts[1] }, { mode: "immediate", leaderId: accounts[1] }, { mode: "immediate", participants: [accounts[1]] }, { mode: "immediate", tracking: true }]) {
+    { mode: "immediate", createdBy: accounts[1] }, { mode: "immediate", leaderId: accounts[1] }, { mode: "immediate", participants: [accounts[1]] }, { mode: "immediate", tracking: true },
+    { mode: "immediate", title: " " }, { mode: "immediate", title: "x".repeat(81) }, { mode: "immediate", title: null }, { mode: "immediate", vehicleType: "car" }]) {
     await check(await request("create", body), 400);
   }
   await check(await request("create", undefined, { query: "?accountId=private-fixture-marker" }), 400);

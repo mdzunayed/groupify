@@ -92,8 +92,13 @@ async function route(id, input, actor = first) {
 test("current memberships support discovery, route editing, explicit participation and completed history", async () => {
   const mine = await checked(await request("/v1/me/communities", "GET", undefined, member), 200, "/v1/me/communities");
   assert.deepEqual(mine, { communities: [{ id: community, name: "Workflow fixture", role: "Member" }], nextCursor: null });
-  const ride = await draft(randomUUID());
-  assert.equal((await detail(ride.id, member)).ride.joined, false);
+  const ride = await draft(randomUUID(), { mode: "immediate", title: "Sunday Hills Ride", vehicleType: "motorcycle" });
+  assert.equal(ride.title, "Sunday Hills Ride"); assert.equal(ride.vehicleType, "motorcycle");
+  const planned = await detail(ride.id, member);
+  assert.equal(planned.ride.joined, false);
+  assert.equal(planned.ride.title, "Sunday Hills Ride"); assert.equal(planned.ride.vehicleType, "motorcycle");
+  const listed = await checked(await request(base(), "GET", undefined, member), 200, scope);
+  assert.deepEqual(listed.rides.find((entry) => entry.id === ride.id), planned.ride);
   const saved = await route(ride.id, { expectedRevision: 0, ...plan }, second);
   assert.deepEqual(await route(ride.id, undefined, member), saved);
   await command(ride.id, "start");
@@ -225,6 +230,9 @@ test("idempotent creation serializes matching requests and refuses changed inten
   assert.equal((await admin.query("SELECT count(*)::int AS count FROM rides WHERE community_id = $1", [community])).rows[0].count, 1);
   const different = { mode: "scheduled", scheduledFor: "2099-01-01T00:00:00.000Z" };
   await checked(await request(base(), "POST", different, first, { "Idempotency-Key": key }), 409, scope, "post");
+  for (const changed of [{ mode: "immediate", title: "Renamed" }, { mode: "immediate", vehicleType: "bicycle" }]) {
+    await checked(await request(base(), "POST", changed, first, { "Idempotency-Key": key }), 409, scope, "post");
+  }
   await command(receipts[0].id, "start");
   assert.deepEqual(await draft(key), receipts[0]);
   assert.equal((await detail(receipts[0].id)).ride.state, "active");
