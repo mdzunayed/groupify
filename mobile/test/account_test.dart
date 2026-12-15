@@ -204,6 +204,10 @@ void main() {
       expect(stored, {'groupify.sos.v1.$otherAccount.c1.r1': 'theirs', 'other.app.key': 'kept'});
     });
 
+    test('a browser keeps the session token for its tab only', () {
+      expect(sessionTokenStorage.webOptions.useSessionStorage, isTrue);
+    });
+
     test('clearAccountData matches the account id, not other text', () async {
       final stored = {'groupify.sos.v1.$accountId.c.r': '1', 'groupify.chat.v1.$accountId': '2', 'groupify.sos.v1.$otherAccount.c.r': '3',
         'elsewhere.$accountId': '4'};

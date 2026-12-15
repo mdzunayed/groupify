@@ -16,10 +16,14 @@ class SignedOutNotice {
   final DateTime? recoveryUntil;
 }
 
+/// Where the session token is kept: the Keychain or Keystore-backed storage on phones. A browser keeps it for its tab
+/// only (session storage), as the Expo web build did, so closing the tab signs the rider out.
+const sessionTokenStorage = FlutterSecureStorage(webOptions: WebOptions(useSessionStorage: true));
+
 /// Owns the bearer session: restores it on start, checks it with /v1/auth/session, and revokes it on sign out.
 class AuthController extends ChangeNotifier {
   AuthController({FlutterSecureStorage? storage, FlutterSecureStorage? accountData, ApiClient? api})
-      : _storage = storage ?? const FlutterSecureStorage(), _accountData = accountData ?? accountDataStorage {
+      : _storage = storage ?? sessionTokenStorage, _accountData = accountData ?? accountDataStorage {
     this.api = api ?? ApiClient(tokenProvider: () => _token);
   }
 
