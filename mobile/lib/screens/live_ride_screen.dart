@@ -1,0 +1,946 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/services.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
+
+import '../api/api_client.dart';
+import '../api/models.dart';
+import '../live/location_sharing.dart';
+import '../live/navigation.dart';
+import '../live/ride_chat.dart';
+import '../live/rider_positions.dart';
+import '../main.dart';
+import '../theme.dart';
+import '../widgets/common.dart';
+import '../widgets/live_map.dart';
+import 'ride_chat_screen.dart';
+
+enum _LiveTab { navigation, participants, info }
+
+/// How the rider left the live screen.
+enum LiveRideExit { left, ended }
+
+/// 10 · Active Ride: the live map with the route, this phone's shared position and, when the rider chooses, other
+/// riders' positions; location sharing; ride chat; and leaving or ending the ride. Sharing, rider positions and chat
+/// stop when the screen closes or the app leaves the foreground.
+class LiveRideScreen extends StatefulWidget {
+  const LiveRideScreen({super.key, required this.community, required this.rideId, this.positionSource});
+  final Community community;
+  final String rideId;
+
+  /// Where this phone's readings come from: the device, unless a test supplies a source.
+  final PositionSource? positionSource;
+
+  @override
+  State<LiveRideScreen> createState() => _LiveRideScreenState();
+}
+
+class _LiveRideScreenState extends State<LiveRideScreen> {
+  late ApiClient _api;
+  late LocationSharing _sharing;
+  late RiderPositions _riders;
+  late RideChat _chat;
+  AppLifecycleListener? _lifecycle;
+  final _map = MapController();
+  Timer? _poll;
+  Timer? _tick;
+  bool _initialized = false;
+  bool _mapReady = false;
+
+  Ride? _ride;
+  CommunityRole? _role;
+  RoutePlan? _route;
+  bool _routeUnavailable = false;
+  ApiException? _error;
+
+  /// Why the ride is no longer open to this rider (it ended, or they are no longer on it).
+  String? _closed;
+  String? _notice;
+  _LiveTab _tab = _LiveTab.navigation;
+  bool _expanded = true;
+  bool _follow = true;
+  Fix? _followed;
+  bool _busy = false;
+
+  String get _c => widget.community.id;
+  String get _r => widget.rideId;
+  CommunityRole get _myRole => _role ?? widget.community.role;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_initialized) return;
+    _initialized = true;
+    _api = AuthScope.read(context).api;
+    _sharing = LocationSharing(api: _api, communityId: _c, rideId: _r, source: widget.positionSource ?? const DevicePositionSource())
+      ..addListener(_onSharing);
+    _riders = RiderPositions(api: _api, communityId: _c, rideId: _r)..addListener(_changed);
+    _chat = RideChat(api: _api, communityId: _c, rideId: _r)..addListener(_changed);
+    _lifecycle = AppLifecycleListener(onHide: _onHide, onShow: _onShow);
+    _keepAwake(true);
+    // Refreshes "12 s ago" style times.
+    _tick = Timer.periodic(const Duration(seconds: 5), (_) { if (mounted) setState(() {}); });
+    _startPolling();
+    _load();
+  }
+
+  void _changed() { if (mounted) setState(() {}); }
+
+  void _onSharing() {
+    if (!mounted) return;
+    setState(() {});
+    if (!_sharing.active) {
+      _followed = null;
+      return;
+    }
+    final fix = _sharing.lastFix;
+    if (!_mapReady || fix == null || identical(fix, _followed)) return;
+    final first = _followed == null;
+    _followed = fix;
+    if (first) {
+      // The first reading of a session: show the rider together with the route and anyone else shown.
+      _fitContent();
+    } else if (_follow && !_inClearArea(LatLng(fix.latitude, fix.longitude))) {
+      _map.move(LatLng(fix.latitude, fix.longitude), _map.camera.zoom);
+    }
+  }
+
+  /// Whether [point] is on screen and not under the top bar, the sharing card, the controls or the sheet.
+  bool _inClearArea(LatLng point) {
+    final camera = _map.camera;
+    final offset = camera.latLngToScreenOffset(point);
+    final clear = _fitPadding(context);
+    return offset.dx >= clear.left && offset.dx <= camera.size.width - clear.right &&
+        offset.dy >= clear.top && offset.dy <= camera.size.height - clear.bottom;
+  }
+
+  void _keepAwake(bool on) {
+    // Keeping the screen on is a convenience; a platform without it still works.
+    try {
+      unawaited((on ? WakelockPlus.enable() : WakelockPlus.disable()).catchError((Object _) {}));
+    } catch (_) {}
+  }
+
+  void _startPolling() {
+    _poll?.cancel();
+    _poll = Timer.periodic(const Duration(seconds: 30), (_) => _refreshRide());
+  }
+
+  Future<void> _load() async {
+    setState(() => _error = null);
+    try {
+      if (_api.appAccountId == null) await _api.bootstrap();
+      final result = await _api.ride(_c, _r);
+      if (!mounted) return;
+      setState(() { _ride = result.ride; _role = result.role; });
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _error = error);
+      return;
+    }
+    _checkOpen();
+    try {
+      final route = await _api.route(_c, _r);
+      if (!mounted) return;
+      setState(() { _route = route; _routeUnavailable = false; });
+      _fitContent();
+    } on ApiException {
+      if (mounted) setState(() => _routeUnavailable = true);
+    }
+  }
+
+  Future<void> _refreshRide() async {
+    if (_closed != null) return;
+    try {
+      final result = await _api.ride(_c, _r);
+      if (!mounted) return;
+      setState(() { _ride = result.ride; _role = result.role; });
+      _checkOpen();
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      if (error.kind == ApiFailure.notFound || error.kind == ApiFailure.forbidden) _close('This ride is no longer available to you.');
+      // Other failures keep the last known state; the next poll tries again.
+    }
+  }
+
+  void _checkOpen() {
+    final ride = _ride;
+    if (ride == null) return;
+    if (ride.state == RideState.completed) {
+      _close('This ride has ended.');
+    } else if (!ride.joined) {
+      _close('You are no longer on this ride.');
+    }
+  }
+
+  void _close(String reason) {
+    if (_closed != null) return;
+    _poll?.cancel();
+    unawaited(_sharing.stop());
+    _riders.hide();
+    _chat.shutDown(reason);
+    setState(() => _closed = reason);
+  }
+
+  void _onHide() {
+    final wasSharing = _sharing.active;
+    final wasShowing = _riders.visible;
+    unawaited(_sharing.stop());
+    _riders.hide();
+    _chat.close();
+    _poll?.cancel();
+    _keepAwake(false);
+    if (!mounted || (!wasSharing && !wasShowing)) return;
+    final what = [
+      if (wasSharing) 'Location sharing stopped',
+      if (wasShowing) '${wasSharing ? 'rider' : 'Rider'} positions were cleared',
+    ].join(' and ');
+    setState(() => _notice = '$what when Groupify left the screen.');
+  }
+
+  void _onShow() {
+    if (_closed != null) return;
+    _keepAwake(true);
+    _startPolling();
+    unawaited(_refreshRide());
+  }
+
+  @override
+  void dispose() {
+    _lifecycle?.dispose();
+    _poll?.cancel();
+    _tick?.cancel();
+    _sharing.removeListener(_onSharing);
+    // Disposing stops collection and attempts to revoke consent after the screen is gone.
+    _sharing.dispose();
+    _riders.dispose();
+    _chat.dispose();
+    _keepAwake(false);
+    _map.dispose();
+    super.dispose();
+  }
+
+  // ---------- Map ----------
+
+  /// Keeps fitted content clear of the top bar and sharing card, the map controls and the PTT row.
+  EdgeInsets _fitPadding(BuildContext context) =>
+      EdgeInsets.fromLTRB(40, MediaQuery.paddingOf(context).top + 230, 84, 150);
+
+  List<RiderLocation> get _others => _riders.visible ? _riders.others(_api.appAccountId) : const [];
+
+  Fix? get _me => _sharing.active ? _sharing.lastFix : null;
+
+  void _fitContent() {
+    if (!_mapReady) return;
+    final fit = LiveMap.fitFor(LiveMap.content(_route, _me, _others), _fitPadding(context));
+    if (fit != null) _map.fitCamera(fit);
+  }
+
+  void _recenter() {
+    if (!_mapReady) return;
+    final me = _me;
+    if (me != null) {
+      setState(() => _follow = true);
+      _followed = me;
+      _map.move(LatLng(me.latitude, me.longitude), math.max(_map.camera.zoom, 14));
+    } else {
+      _fitContent();
+    }
+  }
+
+  void _zoom(double delta) {
+    if (!_mapReady) return;
+    _map.move(_map.camera.center, (_map.camera.zoom + delta).clamp(3.0, 18.0));
+  }
+
+  void _showRider(RiderLocation rider) {
+    if (_mapReady) {
+      setState(() => _follow = false);
+      _map.move(latLng(rider.point), math.max(_map.camera.zoom, 15));
+    }
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text('${riderLabel(rider.accountId)} · ${_riders.isLive(rider) ? 'live, ' : 'last seen '}'
+          '${agoShort(rider.capturedAt)} · ${accuracy(rider.accuracyM)}')));
+  }
+
+  // ---------- Actions ----------
+
+  Future<void> _toggleRiders() async {
+    if (_closed != null) return;
+    if (_riders.visible) {
+      _riders.hide();
+    } else {
+      await _riders.show();
+      if (mounted && _riders.error == null) _fitContent();
+    }
+  }
+
+  void _soon(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _openChat() async {
+    if (_closed != null) return;
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => RideChatScreen(chat: _chat,
+      rideTitle: _ride?.title ?? 'Live ride', canAnnounce: _myRole == CommunityRole.leader)));
+  }
+
+  Future<void> _command(String action) async {
+    final leaving = action == 'leave';
+    final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      title: Text(leaving ? 'Leave this ride?' : 'End this ride for everyone?'),
+      content: Text(leaving
+          ? 'Your location sharing stops and you leave the ride. You can join again while it is live.'
+          : 'Ending the ride stops it for every rider, closes ride chat and adds it to ride history.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: Text(leaving ? 'Stay' : 'Keep riding')),
+        TextButton(onPressed: () => Navigator.pop(context, true), style: TextButton.styleFrom(foregroundColor: AppColors.dangerText),
+          child: Text(leaving ? 'Leave ride' : 'End ride')),
+      ]));
+    if (confirmed != true || !mounted) return;
+    setState(() => _busy = true);
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+    // A ride command stops sharing first, so no point is sent after it.
+    await _sharing.stop();
+    _riders.hide();
+    try {
+      await _api.rideCommand(_c, _r, action);
+      if (mounted) navigator.pop(leaving ? LiveRideExit.left : LiveRideExit.ended);
+    } on ApiException catch (error) {
+      messenger.showSnackBar(SnackBar(content: Text('${error.message} The ride was refreshed to show its current state.')));
+      if (mounted) setState(() => _busy = false);
+      await _refreshRide();
+    }
+  }
+
+  // ---------- Build ----------
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    final others = _others;
+    final me = _me;
+    final route = _route;
+    final sharingCount = _riders.visible && _riders.refreshedAt != null ? _riders.locations.length : null;
+    final summary = [
+      'Live ride map.',
+      if (route == null || route.isEmpty) 'No route shown.' else
+        '${route.breakpoints.length} breakpoints${route.destination == null ? '' : ' and a destination'}.',
+      if (me != null) 'Your position is shown.',
+      if (_riders.visible) '${others.length} other riders shown; the Participants tab lists them.',
+    ].join(' ');
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(value: SystemUiOverlayStyle.light, child: Scaffold(
+      backgroundColor: LiveMapColors.background,
+      body: Column(children: [
+        Expanded(child: Stack(clipBehavior: Clip.none, children: [
+          Positioned(left: 0, right: 0, top: 0, bottom: -28, child: LiveMap(
+            controller: _map, route: route, me: me, trails: _sharing.trails, riders: others, isLive: _riders.isLive,
+            vehicle: _ride?.vehicleType, onRiderTap: _showRider, padding: _fitPadding(context), summary: summary,
+            onGesture: () { if (_follow) setState(() => _follow = false); },
+            onReady: () {
+              _mapReady = true;
+              _fitContent();
+            },
+          )),
+          Positioned(top: 0, left: 0, right: 0, child: SafeArea(bottom: false, child: Padding(
+            padding: const EdgeInsets.fromLTRB(Space.lg, Space.sm, Space.sm, 0),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              _TopBar(
+                subtitle: '${_closed == null ? 'Live' : 'Ended'}${sharingCount == null ? '' : ' · $sharingCount sharing location'}',
+                live: _closed == null,
+                onBack: () => Navigator.of(context).pop(),
+                menu: _menu(),
+              ),
+              const SizedBox(height: Space.md),
+              Padding(padding: const EdgeInsets.only(right: Space.sm), child: Align(alignment: Alignment.topLeft,
+                child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 460), child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    if (_notice != null) Padding(padding: const EdgeInsets.only(bottom: Space.sm), child: _Notice(
+                      text: _notice!, onClose: () => setState(() => _notice = null))),
+                    if (_closed != null) _ClosedCard(reason: _closed!, onBack: () => Navigator.of(context).pop())
+                    else if (_ride != null) _SharingCard(sharing: _sharing, nextLine: _nextLine(short: true),
+                      straight: _me != null && !(_route?.isEmpty ?? true)),
+                  ])))),
+            ]),
+          ))),
+          // Above the SOS button; the zoom buttons give way on short screens (pinch zoom still works).
+          Positioned(right: Space.lg, bottom: 116, child: Column(children: [
+            _MapButton(icon: _follow && me != null ? Icons.navigation : Icons.navigation_outlined,
+              label: me != null ? 'Follow my position' : 'Show the whole route', onPressed: _recenter),
+            if (_roomForZoom(context)) ...[
+              const SizedBox(height: Space.md),
+              _ZoomButtons(onZoom: _zoom),
+            ],
+          ])),
+          Positioned(left: Space.lg, right: Space.lg, bottom: Space.lg + 4, child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Padding(padding: const EdgeInsets.only(bottom: Space.md), child: _MapButton(
+              icon: Icons.group_outlined, size: 60, selected: _riders.visible,
+              label: _riders.visible ? 'Hide rider positions' : 'Show rider positions',
+              badge: _riders.visible && _riders.refreshedAt != null ? '${others.length}' : null,
+              onPressed: _closed == null ? _toggleRiders : null)),
+            const Spacer(),
+            _PttButton(onPressed: () => _soon('Push-to-talk is the next screen being built. It is not available yet.')),
+            const Spacer(),
+            Padding(padding: const EdgeInsets.only(bottom: Space.sm), child: _SosButton(onPressed: () => _soon(
+              'SOS is not in this version of the app yet. In an emergency, call your local emergency number.'))),
+          ])),
+        ])),
+        _sheet(context, media),
+      ]),
+    ));
+  }
+
+  /// Whether the map area is tall enough for the zoom buttons below the sharing card.
+  bool _roomForZoom(BuildContext context) {
+    final media = MediaQuery.of(context);
+    final mapHeight = media.size.height - _sheetHeight(media);
+    return mapHeight - 116 - 169 >= media.padding.top + 180;
+  }
+
+  /// The sheet's height, estimated before layout from its maximum share of the screen.
+  double _sheetHeight(MediaQueryData media) => math.min(media.size.height * (_expanded ? 0.45 : 0.3), _expanded ? 300 : 170);
+
+  Widget _menu() => PopupMenuButton<String>(
+    tooltip: 'More',
+    icon: const Icon(Icons.more_vert, color: Colors.white),
+    onSelected: (value) => switch (value) {
+      'chat' => _openChat(),
+      'leave' => _command('leave'),
+      'end' => _command('end'),
+      _ => _load(),
+    },
+    itemBuilder: (_) => [
+      const PopupMenuItem(value: 'refresh', child: Text('Refresh')),
+      if (_closed == null) ...[
+        const PopupMenuItem(value: 'chat', child: Text('Ride chat')),
+        const PopupMenuItem(value: 'leave', child: Text('Leave ride')),
+        if (_myRole.canManage) const PopupMenuItem(value: 'end', child: Text('End ride')),
+      ],
+    ],
+  );
+
+  String _nextLine({bool short = false}) {
+    final route = _route;
+    final me = _me;
+    if (route == null) return _routeUnavailable ? 'The route could not be loaded.' : 'Loading the route…';
+    if (route.isEmpty) return short ? 'Sharing your location' : 'No route was set for this ride.';
+    if (me == null) return short ? 'Sharing your location' : 'Share your location to see how far the next stop is.';
+    final next = nextStop(RidePoint(me.latitude, me.longitude), route.stops)!;
+    return short ? '${km(next.km)} to ${stopName(route, next.index)}'
+        : 'Next stop: ${stopName(route, next.index)}, ${km(next.km)} away in a straight line';
+  }
+
+  Widget _sheet(BuildContext context, MediaQueryData media) {
+    final ride = _ride;
+    return Container(
+      constraints: BoxConstraints(maxHeight: media.size.height * (_expanded ? 0.45 : 0.3)),
+      decoration: const BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        boxShadow: [BoxShadow(color: Color(0x40000000), blurRadius: 24, offset: Offset(0, -4))]),
+      child: SafeArea(top: false, child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(Space.xl, Space.lg + 4, Space.xl, Space.lg),
+        child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560), child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (ride == null && _error == null) const InlineState(kind: StateKind.loading, title: 'Loading the ride…'),
+            if (ride == null && _error != null) InlineState(kind: StateKind.error, title: 'Ride could not be loaded',
+              message: _error!.message, actionLabel: 'Retry', onAction: _load),
+            if (ride != null) ...[
+              _header(ride),
+              if (_expanded) ...[
+                const SizedBox(height: Space.md + 2),
+                SegmentTabs<_LiveTab>(value: _tab, onChanged: (tab) => setState(() => _tab = tab), options: const [
+                  (_LiveTab.navigation, 'Navigation'), (_LiveTab.participants, 'Participants'), (_LiveTab.info, 'Ride Info'),
+                ]),
+                const SizedBox(height: Space.md + 2),
+                ...switch (_tab) {
+                  _LiveTab.navigation => _navigation(),
+                  _LiveTab.participants => _participants(),
+                  _LiveTab.info => _info(ride),
+                },
+              ],
+            ],
+          ]))),
+      )),
+    );
+  }
+
+  Widget _header(Ride ride) {
+    final open = _closed == null;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Semantics(header: true, child: Text(ride.title, style: AppText.section.copyWith(fontSize: 22, fontWeight: FontWeight.w800),
+            maxLines: 1, overflow: TextOverflow.ellipsis)),
+          Text(widget.community.name, style: AppText.muted.copyWith(fontSize: 15), maxLines: 1, overflow: TextOverflow.ellipsis),
+        ])),
+        IconButton(
+          tooltip: _expanded ? 'Show less' : 'Show more',
+          onPressed: () => setState(() => _expanded = !_expanded),
+          icon: AnimatedRotation(turns: _expanded ? 0.25 : -0.25, duration: const Duration(milliseconds: 180),
+            child: const Icon(Icons.chevron_right, size: 30, color: AppColors.text)),
+        ),
+      ]),
+      const SizedBox(height: Space.sm + 2),
+      Row(children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: 6),
+          decoration: BoxDecoration(color: open ? AppColors.successBackground : AppColors.surfaceMuted, borderRadius: BorderRadius.circular(999)),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Container(width: 8, height: 8, decoration: BoxDecoration(color: open ? const Color(0xFF22C55E) : AppColors.iconMuted,
+              shape: BoxShape.circle)),
+            const SizedBox(width: Space.sm),
+            Text(open ? 'In Progress' : 'Ended', style: AppText.label.copyWith(color: open ? AppColors.successText : AppColors.textMuted)),
+          ]),
+        ),
+        const SizedBox(width: Space.lg),
+        if (ride.startedAt != null) Flexible(child: Text('Started ${timeAgo(ride.startedAt!)}', style: AppText.label.copyWith(fontSize: 16),
+          maxLines: 1, overflow: TextOverflow.ellipsis)),
+      ]),
+    ]);
+  }
+
+  List<Widget> _navigation() {
+    final me = _me;
+    final destination = _route?.destination;
+    final toDestination = me != null && destination != null
+        ? directKm(me.latitude, me.longitude, destination.latitude, destination.longitude) : null;
+    final shared = _sharing.trails.any((t) => t.isNotEmpty);
+    return [
+      _Stats(items: [
+        (shared ? km(_sharing.coveredKm) : '—', 'Covered'),
+        (toDestination == null ? '—' : km(toDestination), 'To destination'),
+        ('—', 'ETA'),
+      ]),
+      const SizedBox(height: Space.sm),
+      Row(children: [
+        Expanded(child: Text(
+          me != null ? 'Straight-line distances · ETA needs road routing'
+              : _route == null ? (_routeUnavailable ? 'The route could not be loaded.' : 'Loading the route…')
+              : _route!.isEmpty ? 'No route was set for this ride.' : 'Share your location to see distances.',
+          style: AppText.caption.copyWith(fontWeight: FontWeight.w400))),
+        Semantics(button: true, label: 'About these numbers', excludeSemantics: true, child: InkWell(
+          onTap: _explainNumbers,
+          customBorder: const CircleBorder(),
+          child: const Padding(padding: EdgeInsets.all(Space.sm), child: Icon(Icons.info_outline, size: 20, color: AppColors.iconMuted)))),
+      ]),
+    ];
+  }
+
+  void _explainNumbers() {
+    showModalBottomSheet<void>(context: context, showDragHandle: true, builder: (context) => SafeArea(child: Padding(
+      padding: const EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.xl),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('About these numbers', style: AppText.section),
+        const SizedBox(height: Space.md),
+        Text(_nextLine(), style: AppText.body),
+        const SizedBox(height: Space.md),
+        const Text('Covered adds up the straight lines between the points you shared on this screen.', style: AppText.muted),
+        const SizedBox(height: Space.sm),
+        const Text('To destination and the next stop are straight-line ("direct") distances from your last point, not road '
+          'distances.', style: AppText.muted),
+        const SizedBox(height: Space.sm),
+        const Text('ETA and turn-by-turn directions need a road routing service, which is not set up yet.', style: AppText.muted),
+      ]),
+    )));
+  }
+
+  List<Widget> _participants() {
+    final me = _me;
+    final others = _others;
+    final error = _riders.error;
+    return [
+      Row(children: [
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Show rider positions', style: AppText.label),
+          Text(!_riders.visible ? 'Off' : _riders.refreshedAt == null ? (error == null ? 'Loading…' : 'Not loaded')
+              : 'Updated ${agoShort(_riders.refreshedAt!)} · every 15 s', style: AppText.muted),
+        ])),
+        Switch(value: _riders.visible, onChanged: _closed == null ? (_) => _toggleRiders() : null),
+      ]),
+      const SizedBox(height: Space.md),
+      _RiderRow(icon: Icons.navigation, highlight: true, title: 'You', subtitle: _sharingLine()),
+      if (!_riders.visible) Padding(padding: const EdgeInsets.only(top: Space.md), child: Text(
+        'Positions are loaded only while this is on and this screen is open. Riders appear only if they share their location on this ride.',
+        style: AppText.caption.copyWith(fontWeight: FontWeight.w400, height: 1.4)))
+      else if (error != null) Padding(padding: const EdgeInsets.only(top: Space.md), child: InlineState(kind: StateKind.error,
+        title: 'Positions unavailable', message: '${error.message} Nothing is shown until they load again.',
+        actionLabel: 'Retry', onAction: _riders.refresh))
+      else if (_riders.refreshedAt == null) const Padding(padding: EdgeInsets.only(top: Space.md),
+        child: InlineState(kind: StateKind.loading, title: 'Loading rider positions…'))
+      else if (others.isEmpty) Padding(padding: const EdgeInsets.only(top: Space.md), child: Text(
+        'No other rider is sharing their location right now.', style: AppText.muted))
+      else ...[
+        for (final rider in others) _RiderRow(
+          icon: _ride?.vehicleType == RiderType.bicycle ? Icons.pedal_bike : Icons.two_wheeler,
+          live: _riders.isLive(rider),
+          title: riderLabel(rider.accountId),
+          subtitle: _riders.isLive(rider)
+              ? 'Live · ${agoShort(rider.capturedAt)} · ${accuracy(rider.accuracyM)}'
+              : 'Last seen ${agoShort(rider.capturedAt)}',
+          trailing: me == null ? null : km(directKm(me.latitude, me.longitude, rider.point.latitude, rider.point.longitude)),
+          onTap: () => _showRider(rider)),
+        const SizedBox(height: Space.sm),
+        Text('Riders show as a short code until names are available. Points older than 15 minutes are not shown.',
+          style: AppText.caption.copyWith(fontWeight: FontWeight.w400, height: 1.4)),
+      ],
+    ];
+  }
+
+  String _sharingLine() => switch (_sharing.phase) {
+    SharingPhase.sharing => 'Sharing · server received ${agoShort(_sharing.lastReceivedAt!)}',
+    SharingPhase.waitingForFix => _sharing.lastFix == null ? 'Sharing on · waiting for a location' : 'Sharing on · sending the first point',
+    SharingPhase.starting => 'Starting to share…',
+    SharingPhase.stopping => 'Stopping…',
+    _ => 'Not sharing your location',
+  };
+
+  List<Widget> _info(Ride ride) {
+    final route = _route;
+    final stops = route?.stops ?? const <RidePoint>[];
+    var total = 0.0;
+    for (var i = 1; i < stops.length; i++) {
+      total += directKm(stops[i - 1].latitude, stops[i - 1].longitude, stops[i].latitude, stops[i].longitude);
+    }
+    final routeText = route == null ? (_routeUnavailable ? 'Could not be loaded' : 'Loading…')
+        : route.isEmpty ? 'No route set'
+        : [
+            '${route.breakpoints.length} ${route.breakpoints.length == 1 ? 'breakpoint' : 'breakpoints'}'
+                '${route.destination == null ? '' : ' and a destination'}',
+            if (stops.length > 1) '${km(total)} between stops (direct)',
+          ].join(' · ');
+    final open = _closed == null;
+    return [
+      _InfoRow(icon: Icons.groups_outlined, label: 'Community', value: widget.community.name),
+      _InfoRow(icon: ride.vehicleType == RiderType.bicycle ? Icons.pedal_bike : Icons.two_wheeler, label: 'Ride type',
+        value: ride.vehicleType?.label ?? 'Not set'),
+      _InfoRow(icon: Icons.play_circle_outline, label: 'Started', value: ride.startedAt == null ? '—' : rideWhen(ride.startedAt!)),
+      _InfoRow(icon: Icons.route_outlined, label: 'Route', value: routeText),
+      _InfoRow(icon: Icons.badge_outlined, label: 'Your role', value: _myRole.label),
+      const SizedBox(height: Space.md),
+      OutlinedButton.icon(onPressed: open ? _openChat : null, icon: const Icon(Icons.chat_bubble_outline), label: const Text('Open ride chat')),
+      const SizedBox(height: Space.md),
+      Row(children: [
+        Expanded(child: OutlinedButton(onPressed: open && !_busy ? () => _command('leave') : null, child: const Text('Leave ride'))),
+        if (_myRole.canManage) ...[
+          const SizedBox(width: Space.md),
+          Expanded(child: FilledButton(onPressed: open && !_busy ? () => _command('end') : null,
+            style: FilledButton.styleFrom(backgroundColor: AppColors.danger, minimumSize: const Size.fromHeight(52)),
+            child: const Text('End ride'))),
+        ],
+      ]),
+    ];
+  }
+}
+
+// ---------- Pieces ----------
+
+class _TopBar extends StatelessWidget {
+  const _TopBar({required this.subtitle, required this.live, required this.onBack, required this.menu});
+  final String subtitle;
+  final bool live;
+  final VoidCallback onBack;
+  final Widget menu;
+
+  @override
+  Widget build(BuildContext context) => Row(children: [
+    _MapButton(icon: Icons.arrow_back, label: 'Back', size: 52, onPressed: onBack),
+    const SizedBox(width: Space.md),
+    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+      Semantics(header: true, child: const Text('Active Ride', style: TextStyle(fontFamily: 'Montserrat', fontSize: 24,
+        fontWeight: FontWeight.w800, color: Colors.white))),
+      Row(children: [
+        Container(width: 9, height: 9, decoration: BoxDecoration(color: live ? const Color(0xFF22C55E) : LiveMapColors.stale,
+          shape: BoxShape.circle)),
+        const SizedBox(width: Space.sm),
+        Flexible(child: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontFamily: 'Montserrat', fontSize: 15, fontWeight: FontWeight.w500, color: Color(0xE6FFFFFF)))),
+      ]),
+    ])),
+    menu,
+  ]);
+}
+
+/// A round dark control over the map.
+class _MapButton extends StatelessWidget {
+  const _MapButton({required this.icon, required this.label, required this.onPressed, this.size = 52, this.selected = false,
+    this.badge});
+  final IconData icon;
+  final String label;
+  final VoidCallback? onPressed;
+  final double size;
+  final bool selected;
+  final String? badge;
+
+  @override
+  Widget build(BuildContext context) {
+    final button = Material(
+      color: selected ? AppColors.brand : LiveMapColors.control,
+      shape: CircleBorder(side: BorderSide(color: selected ? AppColors.brand : LiveMapColors.controlBorder)),
+      elevation: 4,
+      shadowColor: Colors.black54,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(onTap: onPressed, child: SizedBox(width: size, height: size,
+        child: Icon(icon, size: size * 0.48, color: onPressed == null ? Colors.white38 : Colors.white))),
+    );
+    return Semantics(button: true, label: label, selected: selected, excludeSemantics: true, child: Tooltip(message: label,
+      child: badge == null ? button : Stack(clipBehavior: Clip.none, children: [
+        button,
+        Positioned(right: -2, top: -2, child: Container(
+          constraints: const BoxConstraints(minWidth: 22),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: AppColors.brand, width: 1.5)),
+          child: Text(badge!, textAlign: TextAlign.center, style: const TextStyle(fontFamily: 'Montserrat', fontSize: 12,
+            fontWeight: FontWeight.w700, color: AppColors.brand)),
+        )),
+      ])));
+  }
+}
+
+class _ZoomButtons extends StatelessWidget {
+  const _ZoomButtons({required this.onZoom});
+  final ValueChanged<double> onZoom;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget half(IconData icon, String label, double delta) => Semantics(button: true, label: label, excludeSemantics: true,
+      child: InkWell(onTap: () => onZoom(delta), child: SizedBox(width: 52, height: 52, child: Icon(icon, color: Colors.white, size: 26))));
+    return Material(
+      color: LiveMapColors.control,
+      shape: const StadiumBorder(side: BorderSide(color: LiveMapColors.controlBorder)),
+      elevation: 4,
+      shadowColor: Colors.black54,
+      clipBehavior: Clip.antiAlias,
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        half(Icons.add, 'Zoom in', 1),
+        Container(width: 28, height: 1, color: LiveMapColors.controlBorder),
+        half(Icons.remove, 'Zoom out', -1),
+      ]),
+    );
+  }
+}
+
+class _PttButton extends StatelessWidget {
+  const _PttButton({required this.onPressed});
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => Semantics(button: true, label: 'Push to talk, not available yet', excludeSemantics: true,
+    child: Container(
+      width: 112, height: 112, alignment: Alignment.center,
+      decoration: BoxDecoration(color: AppColors.brand.withValues(alpha: 0.22), shape: BoxShape.circle),
+      child: Material(
+        color: AppColors.brand,
+        shape: const CircleBorder(side: BorderSide(color: Colors.white, width: 4)),
+        elevation: 6,
+        shadowColor: Colors.black54,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(onTap: onPressed, child: const SizedBox(width: 88, height: 88, child: Column(
+          mainAxisAlignment: MainAxisAlignment.center, children: [
+            Icon(Icons.mic_none_rounded, color: Colors.white, size: 32),
+            Text('PTT', style: TextStyle(fontFamily: 'Montserrat', fontSize: 15, fontWeight: FontWeight.w800, color: Colors.white)),
+          ]))),
+      ),
+    ));
+}
+
+class _SosButton extends StatelessWidget {
+  const _SosButton({required this.onPressed});
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => Semantics(button: true, label: 'SOS, not available yet', excludeSemantics: true,
+    child: Container(
+      width: 80, height: 80, alignment: Alignment.center,
+      decoration: BoxDecoration(color: AppColors.danger.withValues(alpha: 0.25), shape: BoxShape.circle),
+      child: Material(
+        color: const Color(0xFFEF4444),
+        shape: const CircleBorder(),
+        elevation: 6,
+        shadowColor: Colors.black54,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(onTap: onPressed, child: const SizedBox(width: 66, height: 66, child: Column(
+          mainAxisAlignment: MainAxisAlignment.center, children: [
+            Icon(Icons.warning_amber_rounded, color: Colors.white, size: 26),
+            Text('SOS', style: TextStyle(fontFamily: 'Montserrat', fontSize: 14, fontWeight: FontWeight.w800, color: Colors.white)),
+          ]))),
+      ),
+    ));
+}
+
+/// The space the design gives to turn-by-turn instructions. Without road routing it shows location sharing and the
+/// straight-line distance to the next stop instead.
+class _SharingCard extends StatelessWidget {
+  const _SharingCard({required this.sharing, required this.nextLine, required this.straight});
+  final LocationSharing sharing;
+  final String nextLine;
+
+  /// Whether [nextLine] is a distance, which is a straight line rather than a road distance.
+  final bool straight;
+
+  @override
+  Widget build(BuildContext context) {
+    final phase = sharing.phase;
+    final problem = phase == SharingPhase.denied || phase == SharingPhase.failed || phase == SharingPhase.revokeUncertain;
+    final busy = phase == SharingPhase.starting || phase == SharingPhase.stopping;
+    final (title, detail) = switch (phase) {
+      SharingPhase.off => ('Share your location', 'Riders on this ride see you only while this screen is open.'),
+      SharingPhase.starting => ('Starting to share…', 'Asking for location permission and your consent for this ride.'),
+      SharingPhase.denied => ('Location not shared', sharing.problem ?? ''),
+      SharingPhase.waitingForFix => (nextLine, sharing.lastFix == null
+          ? 'Sharing on · waiting for your first location'
+          : 'Sharing on · sending your first point (${accuracy(sharing.lastFix!.accuracyM)})'),
+      SharingPhase.sharing => (nextLine, '${straight ? 'Straight line · ' : ''}your point reached the server '
+          '${agoShort(sharing.lastReceivedAt!)} (${accuracy(sharing.lastSent!.accuracyM)})'),
+      SharingPhase.failed => ('Sharing stopped', sharing.problem ?? ''),
+      SharingPhase.stopping => ('Stopping…', 'Stopping on this phone and withdrawing your consent.'),
+      SharingPhase.revokeUncertain => ('Sharing stopped on this phone', sharing.problem ?? ''),
+    };
+    final (label, action) = switch (phase) {
+      SharingPhase.off => ('Share', sharing.start),
+      SharingPhase.denied || SharingPhase.failed => ('Try again', sharing.start),
+      SharingPhase.waitingForFix || SharingPhase.sharing => ('Stop', sharing.stop),
+      SharingPhase.revokeUncertain => ('Retry', sharing.confirmStop),
+      _ => (null, null),
+    };
+    return Semantics(container: true, liveRegion: problem, child: Container(
+      padding: const EdgeInsets.fromLTRB(Space.lg, Space.md, Space.md, Space.md),
+      decoration: BoxDecoration(color: const Color(0xF2202631), borderRadius: BorderRadius.circular(Radii.xl),
+        border: Border.all(color: problem ? const Color(0xFFF87171) : LiveMapColors.controlBorder)),
+      child: Row(children: [
+        Container(width: 44, height: 44, alignment: Alignment.center,
+          decoration: BoxDecoration(color: problem ? const Color(0x33EF4444) : const Color(0x332563FF), shape: BoxShape.circle),
+          child: busy
+              ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white))
+              : Icon(problem ? Icons.location_off_outlined : phase == SharingPhase.sharing ? Icons.my_location : Icons.location_searching,
+                  color: problem ? const Color(0xFFFCA5A5) : const Color(0xFF93C5FD))),
+        const SizedBox(width: Space.md),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          Text(title, style: const TextStyle(fontFamily: 'Montserrat', fontSize: 17, fontWeight: FontWeight.w700, color: Colors.white)),
+          if (detail.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text(detail,
+            style: const TextStyle(fontFamily: 'Montserrat', fontSize: 13, height: 1.35, color: Color(0xD9FFFFFF)))),
+        ])),
+        if (label != null && action != null) ...[
+          const SizedBox(width: Space.sm),
+          TextButton(
+            onPressed: action,
+            style: TextButton.styleFrom(
+              foregroundColor: phase == SharingPhase.off ? Colors.white : const Color(0xFF93C5FD),
+              backgroundColor: phase == SharingPhase.off ? AppColors.brand : const Color(0x1FFFFFFF),
+              minimumSize: const Size(64, 44),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.md))),
+            child: Text(label),
+          ),
+        ],
+      ]),
+    ));
+  }
+}
+
+class _ClosedCard extends StatelessWidget {
+  const _ClosedCard({required this.reason, required this.onBack});
+  final String reason;
+  final VoidCallback onBack;
+
+  @override
+  Widget build(BuildContext context) => Semantics(liveRegion: true, child: Container(
+    padding: const EdgeInsets.fromLTRB(Space.lg, Space.md, Space.md, Space.md),
+    decoration: BoxDecoration(color: const Color(0xF2202631), borderRadius: BorderRadius.circular(Radii.xl),
+      border: Border.all(color: LiveMapColors.controlBorder)),
+    child: Row(children: [
+      const Icon(Icons.flag_outlined, color: Colors.white),
+      const SizedBox(width: Space.md),
+      Expanded(child: Text('$reason Location sharing, rider positions and chat are off.',
+        style: const TextStyle(fontFamily: 'Montserrat', fontSize: 14, height: 1.35, color: Colors.white))),
+      TextButton(onPressed: onBack, style: TextButton.styleFrom(foregroundColor: const Color(0xFF93C5FD)), child: const Text('Back')),
+    ]),
+  ));
+}
+
+class _Notice extends StatelessWidget {
+  const _Notice({required this.text, required this.onClose});
+  final String text;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) => Semantics(liveRegion: true, child: Container(
+    padding: const EdgeInsets.fromLTRB(Space.lg, Space.xs, Space.xs, Space.xs),
+    decoration: BoxDecoration(color: const Color(0xF2332A12), borderRadius: BorderRadius.circular(Radii.lg),
+      border: Border.all(color: const Color(0xFFF59E0B))),
+    child: Row(children: [
+      Expanded(child: Text(text, style: const TextStyle(fontFamily: 'Montserrat', fontSize: 13, height: 1.35, color: Colors.white))),
+      IconButton(onPressed: onClose, tooltip: 'Dismiss', icon: const Icon(Icons.close, color: Colors.white, size: 20)),
+    ]),
+  ));
+}
+
+class _Stats extends StatelessWidget {
+  const _Stats({required this.items});
+  final List<(String, String)> items;
+
+  @override
+  Widget build(BuildContext context) => IntrinsicHeight(child: Row(children: [
+    for (var i = 0; i < items.length; i++) ...[
+      if (i > 0) const VerticalDivider(width: Space.lg, thickness: 1, color: AppColors.border),
+      Expanded(child: Semantics(label: '${items[i].$2}: ${items[i].$1 == '—' ? 'not available' : items[i].$1}', excludeSemantics: true,
+        child: Column(children: [
+          FittedBox(child: Text(items[i].$1, style: const TextStyle(fontFamily: 'Montserrat', fontSize: 24, fontWeight: FontWeight.w800,
+            color: AppColors.text))),
+          const SizedBox(height: 2),
+          Text(items[i].$2, textAlign: TextAlign.center, style: AppText.muted),
+        ]))),
+    ],
+  ]));
+}
+
+class _RiderRow extends StatelessWidget {
+  const _RiderRow({required this.icon, required this.title, required this.subtitle, this.trailing, this.onTap, this.live = true,
+    this.highlight = false});
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final String? trailing;
+  final VoidCallback? onTap;
+  final bool live;
+  final bool highlight;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: onTap,
+    borderRadius: BorderRadius.circular(Radii.md),
+    child: Padding(padding: const EdgeInsets.symmetric(vertical: Space.sm), child: Row(children: [
+      Container(width: 44, height: 44,
+        decoration: BoxDecoration(color: highlight ? AppColors.brand : live ? AppColors.accentSoft : AppColors.surfaceMuted, shape: BoxShape.circle),
+        child: Icon(icon, size: 22, color: highlight ? Colors.white : live ? AppColors.brand : AppColors.iconMuted)),
+      const SizedBox(width: Space.md),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(title, style: AppText.label),
+        Text(subtitle, style: AppText.muted, maxLines: 2, overflow: TextOverflow.ellipsis),
+      ])),
+      if (trailing != null) Text(trailing!, style: AppText.label),
+    ])),
+  );
+}
+
+class _InfoRow extends StatelessWidget {
+  const _InfoRow({required this.icon, required this.label, required this.value});
+  final IconData icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) => Padding(padding: const EdgeInsets.symmetric(vertical: Space.sm), child: Row(
+    crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Icon(icon, color: AppColors.brand, size: 22),
+      const SizedBox(width: Space.md),
+      SizedBox(width: 96, child: Text(label, style: AppText.muted)),
+      Expanded(child: Text(value, style: AppText.label)),
+    ]));
+}

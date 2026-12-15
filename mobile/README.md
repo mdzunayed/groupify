@@ -17,7 +17,8 @@ Screens follow [`design/Groupify app screens-page by page`](../design/Groupify%2
 | 06 Community details | Done; members, announcements and member counts wait for backend support |
 | 08 Create Ride, route planning | Done: title, ride type, date and time or "when the group is ready", destination and breakpoints |
 | 09 Ride details | Done: overview, route, activity, join / leave / start / end; leaders can edit the route before the start |
-| 10 Live ride, 11 PTT, 12 SOS | Next |
+| 10 Live ride | Done: dark map with the route, your shared trail and riders who share; location sharing you switch on; rider positions you choose to see; ride chat; leave and end. See [Live ride](#live-ride) |
+| 11 PTT, 12 SOS | Next. Their buttons on the live ride say they are not available yet |
 
 Values the backend does not provide yet (member counts, participant counts, distance) are shown as missing, never invented.
 When the backend cannot be reached, each section shows a small inline notice with Retry and the page keeps its layout.
@@ -52,6 +53,30 @@ flutter run --dart-define=GROUPIFY_MAP_TILE_URL=https://tiles.example.com/{z}/{x
 
 The map then accepts taps to place the destination and breakpoints. The value ships inside the app, so never put a private key
 in it. Distances everywhere are straight lines between stops, not road distances.
+
+### Live ride
+
+The live ride screen follows the location ADRs ([ADR-030](../docs/01-architecture/architecture-decisions/ADR-030-ride-location-consent-boundary.md)
+to [ADR-033](../docs/01-architecture/architecture-decisions/ADR-033-ride-scoped-last-known-locations.md)) and the chat ADRs
+([ADR-039](../docs/01-architecture/architecture-decisions/ADR-039-development-ride-chat-flow.md),
+[ADR-040](../docs/01-architecture/architecture-decisions/ADR-040-leader-ride-announcements.md),
+[ADR-043](../docs/01-architecture/architecture-decisions/ADR-043-rider-chat-receipt-flow.md)):
+
+- **Sharing starts only when the rider taps Share.** The app asks for location permission first; if it is refused, nothing is sent
+  and no consent is granted. Then it grants ride consent and sends one point at a time (high accuracy, about every 10 s or 10 m,
+  and a fresh reading after a minute without one). The card says whether it is waiting for a location or when the server last
+  received a point. A failed upload stops sharing and withdraws consent; there is no offline queue.
+- **Sharing stops** with Stop, when the screen closes, before Leave or End, and when the app leaves the foreground. If the server
+  does not confirm the withdrawal, the card says so and offers a retry.
+- **Other riders' positions load only after the rider turns them on** (the riders button or the Participants tab), every 15 s while
+  the screen is open. They are cleared when turned off, when the app leaves the foreground and when a refresh fails. Riders show
+  as a short code because the API has no names for them yet.
+- **Distances are straight lines** (D9): to the next stop, to the destination, and the distance covered by your shared points. No
+  ETA and no turn-by-turn instructions until a routing service is chosen.
+- **Ride chat** loads when opened and refreshes every 10 s while open. Messages sent to the rider are acknowledged as delivered;
+  "read" is sent only from "Mark displayed messages as read". An unclear send keeps the same key and text for Retry, so it cannot
+  arrive twice. Leaders can post announcements.
+- The screen stays awake while it is open. Android declares foreground location only; iOS asks "when in use" only.
 
 ## Check
 

@@ -131,7 +131,17 @@ class ApiClient {
 
   // ---- Communities and rides ----
 
-  Future<void> bootstrap() => _json('POST', '/v1/accounts/bootstrap');
+  /// The rider's Groupify account id (from bootstrap). Ride locations and chat identify riders by this id,
+  /// which differs from the sign-in account id.
+  String? appAccountId;
+
+  /// Creates or resolves the caller's Groupify account and remembers its id.
+  Future<String> bootstrap() async {
+    final data = await _json('POST', '/v1/accounts/bootstrap');
+    final id = _parse(() => data['accountId'] as String);
+    appAccountId = id;
+    return id;
+  }
 
   String _cursor(String? after) => after == null ? '' : '?after=${Uri.encodeQueryComponent(after)}';
 
@@ -199,6 +209,76 @@ class ApiClient {
   Future<RoutePlan> route(String communityId, String rideId) async {
     final data = await _json('GET', '/v1/communities/$communityId/rides/$rideId/route');
     return _parse(() => RoutePlan.fromJson(data as Map<String, dynamic>));
+  }
+
+  // ---- Live ride: location consent, samples, rider positions and chat ----
+
+  String _ride(String communityId, String rideId) => '/v1/communities/$communityId/rides/$rideId';
+
+  Future<bool> locationConsent(String communityId, String rideId) async {
+    final data = await _json('GET', '${_ride(communityId, rideId)}/location-consent');
+    return _parse(() => data['consented'] as bool);
+  }
+
+  /// Grants (only while joined to the active ride) or revokes this rider's consent to share location on the ride.
+  Future<bool> setLocationConsent(String communityId, String rideId, bool consented) async {
+    final data = await _json('PUT', '${_ride(communityId, rideId)}/location-consent', body: {'consented': consented});
+    return _parse(() => data['consented'] as bool);
+  }
+
+  /// Uploads one consented point. A receipt means the server stored it, not that any rider saw it.
+  Future<DateTime> uploadLocation(String communityId, String rideId, {required String sampleId, required DateTime capturedAt,
+      required double latitude, required double longitude, required double accuracyM}) async {
+    final data = await _json('POST', '${_ride(communityId, rideId)}/location-samples', body: {
+      'sampleId': sampleId,
+      'capturedAt': canonicalInstant(capturedAt),
+      'latitude': latitude,
+      'longitude': longitude,
+      'accuracyM': accuracyM,
+    });
+    return _parse(() => DateTime.parse(data['receivedAt'] as String).toLocal());
+  }
+
+  /// Recent positions of consenting riders on an active ride. Pages are drained up to [maxPages]; a longer list fails
+  /// instead of being shown as complete.
+  Future<List<RiderLocation>> riderLocations(String communityId, String rideId, {int maxPages = 20}) async {
+    final all = <RiderLocation>[];
+    String? after;
+    for (var page = 0; page < maxPages; page++) {
+      final data = await _json('GET', '${_ride(communityId, rideId)}/locations${_cursor(after)}');
+      final next = _parse(() {
+        all.addAll((data['locations'] as List).map((e) => RiderLocation.fromJson(e as Map<String, dynamic>)));
+        return data['nextCursor'] as String?;
+      });
+      if (next == null) return all;
+      after = next;
+    }
+    throw ApiException(ApiFailure.protocol);
+  }
+
+  /// The latest (up to 50) messages of an active ride, oldest first.
+  Future<List<ChatMessage>> chatMessages(String communityId, String rideId) async {
+    final data = await _json('GET', '${_ride(communityId, rideId)}/messages?latest=1');
+    return _parse(() => (data['messages'] as List).map((e) => ChatMessage.fromJson(e as Map<String, dynamic>)).toList());
+  }
+
+  /// Stores one message. Retrying with the same key and text returns the original message instead of a duplicate.
+  Future<ChatMessage> sendChatMessage(String communityId, String rideId, {required String requestKey, required String text,
+      bool announcement = false}) async {
+    final data = await _json('POST', '${_ride(communityId, rideId)}/messages${announcement ? '/announcements' : ''}',
+      body: {'requestKey': requestKey, 'text': text});
+    return _parse(() => ChatMessage.fromJson(data['message'] as Map<String, dynamic>));
+  }
+
+  /// Reports that targeted messages reached this app ("delivered") or were shown and confirmed ("read").
+  Future<void> acknowledgeChat(String communityId, String rideId, List<String> messageIds, {String status = 'delivered'}) =>
+      _json('POST', '${_ride(communityId, rideId)}/messages/receipts', body: {'messageIds': messageIds, 'status': status});
+
+  /// For the sender only: how many riders a message was sent to, and how many of their apps acknowledged it.
+  Future<ChatReceipts> chatReceipts(String communityId, String rideId, String messageId) async {
+    final data = await _json('GET', '${_ride(communityId, rideId)}/messages/$messageId/receipts');
+    return _parse(() => ChatReceipts(intended: data['intendedRecipients'] as int, delivered: data['deliveredRecipients'] as int,
+      read: data['readRecipients'] as int));
   }
 
   /// SOS records of a completed ride the caller joined (404 when they never joined it).

@@ -174,3 +174,61 @@ class EmergencyRecord {
     resolvedAt: json['resolvedAt'] == null ? null : DateTime.parse(json['resolvedAt'] as String).toLocal(),
   );
 }
+
+/// A rider's recent position on an active ride. The API exposes no name, only the account id.
+class RiderLocation {
+  RiderLocation({required this.accountId, required this.point, required this.accuracyM, required this.capturedAt, required this.receivedAt});
+  final String accountId;
+  final RidePoint point;
+  final double accuracyM;
+  final DateTime capturedAt;
+  final DateTime receivedAt;
+
+  factory RiderLocation.fromJson(Map<String, dynamic> json) => RiderLocation(
+    accountId: json['accountId'] as String,
+    point: RidePoint((json['latitude'] as num).toDouble(), (json['longitude'] as num).toDouble()),
+    accuracyM: (json['accuracyM'] as num).toDouble(),
+    capturedAt: DateTime.parse(json['capturedAt'] as String).toLocal(),
+    receivedAt: DateTime.parse(json['receivedAt'] as String).toLocal(),
+  );
+}
+
+enum ChatRelation { sender, recipient, other }
+
+class ChatMessage {
+  ChatMessage({required this.id, required this.sequence, required this.senderAccountId, required this.announcement,
+    required this.relation, required this.body, required this.createdAt});
+  final String id;
+  final BigInt sequence;
+  final String senderAccountId;
+  final bool announcement;
+  final ChatRelation relation;
+  final String body;
+  final DateTime createdAt;
+
+  factory ChatMessage.fromJson(Map<String, dynamic> json) => ChatMessage(
+    id: json['id'] as String,
+    sequence: BigInt.parse(json['sequence'] as String),
+    senderAccountId: json['senderAccountId'] as String,
+    announcement: switch (json['kind']) { 'text' => false, 'announcement' => true, _ => throw const FormatException('kind') },
+    relation: switch (json['viewerRelation']) {
+      'sender' => ChatRelation.sender, 'recipient' => ChatRelation.recipient, 'other' => ChatRelation.other,
+      _ => throw const FormatException('viewerRelation') },
+    body: json['body'] as String,
+    createdAt: DateTime.parse(json['createdAt'] as String).toLocal(),
+  );
+}
+
+/// Acknowledgement counts for a message the rider sent. They count app acknowledgements, not people who read it.
+class ChatReceipts {
+  ChatReceipts({required this.intended, required this.delivered, required this.read});
+  final int intended;
+  final int delivered;
+  final int read;
+}
+
+/// A short, stable label for a rider the API identifies only by account id, e.g. "Rider ·3f2a".
+String riderLabel(String accountId) {
+  final compact = accountId.replaceAll('-', '');
+  return 'Rider ·${compact.length <= 4 ? compact : compact.substring(compact.length - 4)}';
+}
