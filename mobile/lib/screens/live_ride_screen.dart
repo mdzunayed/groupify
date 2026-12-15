@@ -11,6 +11,7 @@ import '../api/api_client.dart';
 import '../api/models.dart';
 import '../live/location_sharing.dart';
 import '../live/navigation.dart';
+import '../live/ptt.dart';
 import '../live/ride_chat.dart';
 import '../live/rider_positions.dart';
 import '../live/sos.dart';
@@ -18,6 +19,7 @@ import '../main.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/live_map.dart';
+import 'ptt_screen.dart';
 import 'ride_chat_screen.dart';
 import 'sos_screen.dart';
 
@@ -31,7 +33,7 @@ enum LiveRideExit { left, ended }
 /// and SOS status stop when the screen closes or the app leaves the foreground.
 class LiveRideScreen extends StatefulWidget {
   const LiveRideScreen({super.key, required this.community, required this.rideId, this.positionSource, this.sosStore,
-    this.openSos = false});
+    this.openSos = false, this.openPtt = false});
   final Community community;
   final String rideId;
 
@@ -43,6 +45,9 @@ class LiveRideScreen extends StatefulWidget {
 
   /// Ask to send an SOS as soon as the ride has loaded (the Home screen's SOS button).
   final bool openSos;
+
+  /// Open push-to-talk as soon as the ride has loaded (the Home screen's PTT button).
+  final bool openPtt;
 
   @override
   State<LiveRideScreen> createState() => _LiveRideScreenState();
@@ -56,6 +61,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
   late SosController _sos;
   String? _signedIn;
   bool _sosAsked = false;
+  bool _pttAsked = false;
   AppLifecycleListener? _lifecycle;
   final _map = MapController();
   Timer? _poll;
@@ -163,6 +169,9 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
     if (widget.openSos && !_sosAsked && _closed == null) {
       _sosAsked = true;
       WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _onSos(); });
+    } else if (widget.openPtt && !_pttAsked && _closed == null) {
+      _pttAsked = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _onPtt(); });
     }
     try {
       final route = await _api.route(_c, _r);
@@ -313,6 +322,25 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  /// Push-to-talk is floor control only until a voice service is chosen (OD-06); builds without the preview say so.
+  Future<void> _onPtt() async {
+    if (!pttFloorControl) {
+      _soon('Push-to-talk needs a voice service, which has not been chosen yet. It is not available in this build.');
+      return;
+    }
+    if (_closed != null) {
+      _soon('This ride is no longer open here, so push-to-talk is closed.');
+      return;
+    }
+    final ride = _ride;
+    if (ride == null) {
+      _soon('Push-to-talk is getting ready. Try again in a moment.');
+      return;
+    }
+    await Navigator.of(context).push(MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => PttScreen(
+      communityId: _c, rideId: _r, rideTitle: ride.title, role: _myRole)));
   }
 
   Future<void> _openChat() async {
@@ -622,7 +650,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
               badge: _riders.visible && _riders.refreshedAt != null ? '${others.length}' : null,
               onPressed: _closed == null ? _toggleRiders : null)),
             const Spacer(),
-            _PttButton(onPressed: () => _soon('Push-to-talk is the next screen being built. It is not available yet.')),
+            _PttButton(available: pttFloorControl && _closed == null, onPressed: _onPtt),
             const Spacer(),
             Padding(padding: const EdgeInsets.only(bottom: Space.sm), child: _SosButton(
               active: _sos.unsent || _sos.myActive, onPressed: _onSos)),
@@ -969,11 +997,15 @@ class _ZoomButtons extends StatelessWidget {
 }
 
 class _PttButton extends StatelessWidget {
-  const _PttButton({required this.onPressed});
+  const _PttButton({required this.onPressed, required this.available});
   final VoidCallback onPressed;
 
+  /// Whether the PTT screen opens; otherwise a tap explains why not.
+  final bool available;
+
   @override
-  Widget build(BuildContext context) => Semantics(button: true, label: 'Push to talk, not available yet', excludeSemantics: true,
+  Widget build(BuildContext context) => Semantics(button: true,
+    label: available ? 'Push to talk, floor control only' : 'Push to talk, not available', excludeSemantics: true,
     child: Container(
       width: 112, height: 112, alignment: Alignment.center,
       decoration: BoxDecoration(color: AppColors.brand.withValues(alpha: 0.22), shape: BoxShape.circle),

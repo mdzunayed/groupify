@@ -344,4 +344,43 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pumpAndSettle();
   });
+  testWidgets('the PTT button opens floor control, which says voice is not connected and gives the floor back on close', (tester) async {
+    final calls = <String>[];
+    Map<String, Object?>? speaker;
+    final api = ApiClient(baseUrl: 'https://api.test', tokenProvider: () => 'token', client: MockClient((request) async {
+      calls.add('${request.method} ${request.url.path} ${request.body}');
+      switch ((request.method, request.url.path)) {
+        case ('POST', '/v1/accounts/bootstrap'): return json({'accountId': me});
+        case ('GET', base): return json(rideJson());
+        case ('GET', '$base/route'): return json({'id': r, 'communityId': c, 'revision': 0, 'destination': null, 'breakpoints': []});
+        case ('GET', '$base/emergencies/active'): return noSos();
+        case ('GET', '$base/speaker'): return json({'rideId': r, 'speaker': speaker});
+        case ('POST', '$base/speaker/claim'):
+          speaker = {'accountId': me, 'role': 'Member', 'claimedAt': '2026-12-15T09:30:00.000Z',
+            'control': {'sessionId': (jsonDecode(request.body) as Map)['sessionId'], 'fence': '1'}};
+          return json({'rideId': r, 'speaker': speaker});
+        case ('POST', '$base/speaker/release'):
+          speaker = null;
+          return json({'released': true});
+      }
+      return json({'statusCode': 404}, 404);
+    }));
+    await openLive(tester, api, FakeSource());
+    await tester.tap(find.bySemanticsLabel('Push to talk, floor control only'));
+    await tester.pumpAndSettle();
+    expect(find.text('PTT — Group Channel'), findsOneWidget);
+    expect(find.text('Voice not connected — floor control only'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Tap to talk'));
+    await tester.pumpAndSettle();
+    expect(find.text('You have the floor'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    expect(calls.where((call) => call.startsWith('POST $base/speaker/release')), hasLength(1));
+    expect(speaker, isNull);
+    expect(find.text('PTT — Group Channel'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+  });
 }

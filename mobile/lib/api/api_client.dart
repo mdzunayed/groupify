@@ -347,6 +347,38 @@ class ApiClient {
     });
   }
 
+  // ---- Push-to-talk floor control (no audio yet) ----
+
+  /// Who holds the ride's push-to-talk floor, or null when nobody does.
+  Future<FloorHolder?> floor(String communityId, String rideId) async {
+    final data = await _json('GET', '${_ride(communityId, rideId)}/speaker');
+    return _parse(() => _floorHolder(data, rideId));
+  }
+
+  /// Takes the floor for [sessionId]. Repeating it with the same session returns the same claim. A Leader or Co-leader
+  /// replaces a Member; any other held floor is a conflict.
+  Future<FloorHolder> claimFloor(String communityId, String rideId, String sessionId) async {
+    final data = await _json('POST', '${_ride(communityId, rideId)}/speaker/claim', body: {'sessionId': sessionId});
+    return _parse(() {
+      final holder = _floorHolder(data, rideId);
+      if (holder == null || holder.control?.sessionId != sessionId.toLowerCase()) throw const FormatException('claim');
+      return holder;
+    });
+  }
+
+  /// Gives the floor back. False means it had already changed hands or been released, and nothing changed.
+  Future<bool> releaseFloor(String communityId, String rideId, FloorControl control) async {
+    final data = await _json('POST', '${_ride(communityId, rideId)}/speaker/release',
+      body: {'sessionId': control.sessionId, 'fence': control.fence});
+    return _parse(() => data['released'] as bool);
+  }
+
+  FloorHolder? _floorHolder(dynamic data, String rideId) {
+    if ((data['rideId'] as String).toLowerCase() != rideId.toLowerCase()) throw const FormatException('rideId');
+    final speaker = data['speaker'];
+    return speaker == null ? null : FloorHolder.fromJson(speaker as Map<String, dynamic>);
+  }
+
   // ---- Profile ----
 
   Future<Profile?> profile() async {

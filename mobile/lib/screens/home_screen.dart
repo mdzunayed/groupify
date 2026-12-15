@@ -46,9 +46,9 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) _load();
   }
 
-  Future<void> _openLive(CommunityRide item, {bool sos = false}) async {
+  Future<void> _openLive(CommunityRide item, {bool sos = false, bool ptt = false}) async {
     await Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<LiveRideExit>(
-      builder: (_) => LiveRideScreen(community: item.community, rideId: item.ride.id, openSos: sos)));
+      builder: (_) => LiveRideScreen(community: item.community, rideId: item.ride.id, openSos: sos, openPtt: ptt)));
     if (mounted) _load();
   }
 
@@ -92,7 +92,7 @@ class _HomeScreenState extends State<HomeScreen> {
           const SizedBox(width: Space.md),
           _QuickAction(icon: Icons.route_outlined, label: 'Join Ride', onTap: () => shell.select(AppTab.rides, rides: RidesFilter.upcoming)),
           const SizedBox(width: Space.md),
-          _QuickAction(icon: Icons.sensors, label: 'PTT', onTap: live == null ? null : () => _openLive(live)),
+          _QuickAction(icon: Icons.sensors, label: 'PTT', onTap: live == null ? null : () => _openLive(live, ptt: true)),
           const SizedBox(width: Space.md),
           _QuickAction(icon: Icons.warning_amber_rounded, label: 'SOS', danger: true,
             onTap: live == null ? null : () => _openLive(live, sos: true)),

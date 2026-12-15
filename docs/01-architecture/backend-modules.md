@@ -17,7 +17,7 @@ the current narrow development APIs separately from unfinished product workflows
 | `ProfilesModule` | Active-self text service/controller, ownership/versioned SQL | No cross-user/role override, photo or lifecycle grant |
 | `RidesModule` | Immediate/scheduled creation, route plans, start/end, participation, lifecycle events and active-participant authorization | Scoped development commands and internal services; no media or communication grant |
 | `TrackingModule` | Explicit ride consent, guarded sample upload, recent participant points and manual purge command | Scoped development tracking routes; no background task or production retention schedule |
-| `PttModule` | Internal ride speaker slot, fencing and approved Member preemption | Control-only service; no PTT route, media authorization or audio transport |
+| `PttModule` | Ride speaker slot, fencing, approved Member preemption and development floor-control routes (read, claim, release) | Control only; no media authorization or audio transport |
 | `ChatModule` | Ride text ledger, idempotent sequence allocation and development controller | Current participant HTTP/service; no WebSocket delivery, push or read receipt |
 
 The root composes modules rather than redeclaring their providers/controllers.

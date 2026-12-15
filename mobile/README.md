@@ -19,7 +19,7 @@ Screens follow [`design/Groupify app screens-page by page`](../design/Groupify%2
 | 09 Ride details | Done: overview, route, activity, join / leave / start / end; leaders can edit the route before the start |
 | 10 Live ride | Done: dark map with the route, your shared trail and riders who share; location sharing you switch on; rider positions you choose to see; ride chat; leave and end. See [Live ride](#live-ride) |
 | 12 SOS | Done: confirm step, SOS Activated screen with confirmed status only, red banner and map marker on the live ride, Resolve for Leaders and Co-leaders. See [SOS](#sos) |
-| 11 PTT | Next. Its button on the live ride says it is not available yet |
+| 11 PTT | Floor control only, no voice yet: who has the floor, Tap to talk / Tap to stop, Leaders and Co-leaders can interrupt a Member. A development preview. See [PTT](#ptt) |
 
 Values the backend does not provide yet (member counts, participant counts, distance) are shown as missing, never invented.
 When the backend cannot be reached, each section shows a small inline notice with Retry and the page keeps its layout.
@@ -101,6 +101,21 @@ SOS follows the SOS ADRs ([ADR-053](../docs/01-architecture/architecture-decisio
   foreground or a check fails. A red banner above the sheet shows them; another rider's SOS also appears on the map at its
   last-known point. The app acknowledges an SOS meant for this rider once it shows it. Leaders and Co-leaders can resolve an SOS
   after a confirmation; if the result is unclear, the SOS is checked again before another try.
+
+### PTT
+
+No voice service is chosen yet (OD-06), so the PTT screen (11) is floor control only
+([ADR-063](../docs/01-architecture/architecture-decisions/ADR-063-ptt-floor-control-http.md)). It says "Voice not connected —
+floor control only" and never shows a connected count, a waveform or a microphone prompt.
+
+- **Tap to talk, tap to stop (D3).** One rider at a time has the floor. The screen shows who has it, their role and since when.
+- **Leaders and Co-leaders can interrupt a Member** ("Interrupt and talk"); the Member then sees "Interrupted by Leader". Peers
+  do not interrupt each other.
+- **The floor goes back** when the rider taps Tap to stop, closes the screen or leaves the app. If the app restarted while the
+  rider had the floor, the screen says so and Tap to stop gives it back.
+- While the screen is open it checks who has the floor every 2 s, a few hundred bytes each time; nothing runs in the background.
+- It is a development preview: debug and profile builds show it; a release build needs
+  `--dart-define=GROUPIFY_PTT_FLOOR_CONTROL=true`. Otherwise the PTT button explains that voice is not available yet.
 
 ## Check
 

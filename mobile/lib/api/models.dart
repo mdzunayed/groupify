@@ -225,6 +225,52 @@ class EmergencyReceipts {
   final int acknowledged;
 }
 
+/// The control session and fence that let this rider give the push-to-talk floor back.
+class FloorControl {
+  const FloorControl({required this.sessionId, required this.fence});
+  final String sessionId;
+
+  /// The slot generation as the decimal string the server sent; it is never parsed into a number.
+  final String fence;
+
+  static final _uuid = RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
+  static final _fence = RegExp(r'^[1-9][0-9]{0,18}$');
+
+  factory FloorControl.fromJson(Map<String, dynamic> json) {
+    final sessionId = (json['sessionId'] as String).toLowerCase(), fence = json['fence'] as String;
+    if (json.length != 2 || !_uuid.hasMatch(sessionId) || !_fence.hasMatch(fence)) throw const FormatException('control');
+    return FloorControl(sessionId: sessionId, fence: fence);
+  }
+
+  @override
+  bool operator ==(Object other) => other is FloorControl && other.sessionId == sessionId && other.fence == fence;
+
+  @override
+  int get hashCode => Object.hash(sessionId, fence);
+}
+
+/// Who holds a ride's push-to-talk floor. This is floor control only: no audio is carried yet, so holding the floor does
+/// not mean anyone hears the holder. [control] is present only when the holder is this rider's own account.
+class FloorHolder {
+  FloorHolder({required this.accountId, required this.role, required this.claimedAt, this.control});
+  final String accountId;
+  final CommunityRole role;
+  final DateTime claimedAt;
+  final FloorControl? control;
+
+  bool get mine => control != null;
+
+  factory FloorHolder.fromJson(Map<String, dynamic> json) {
+    final control = json['control'];
+    return FloorHolder(
+      accountId: json['accountId'] as String,
+      role: parseRole(json['role']),
+      claimedAt: DateTime.parse(json['claimedAt'] as String).toLocal(),
+      control: control == null ? null : FloorControl.fromJson(control as Map<String, dynamic>),
+    );
+  }
+}
+
 /// A rider's recent position on an active ride. The API exposes no name, only the account id.
 class RiderLocation {
   RiderLocation({required this.accountId, required this.point, required this.accuracyM, required this.capturedAt, required this.receivedAt});
