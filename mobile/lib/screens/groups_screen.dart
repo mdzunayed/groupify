@@ -1,0 +1,198 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../api/api_client.dart';
+import '../api/models.dart';
+import '../main.dart';
+import '../theme.dart';
+import '../widgets/common.dart';
+import 'community_screen.dart';
+
+enum _GroupsTab { mine, discover }
+
+/// 05 · My Communities.
+class GroupsScreen extends StatefulWidget {
+  const GroupsScreen({super.key});
+
+  @override
+  State<GroupsScreen> createState() => _GroupsScreenState();
+}
+
+class _GroupsScreenState extends State<GroupsScreen> {
+  _GroupsTab _tab = _GroupsTab.mine;
+  List<Community>? _communities;
+  String? _cursor;
+  ApiException? _error;
+  bool _loading = true;
+  bool _loadingMore = false;
+  bool _searching = false;
+  String _query = '';
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_loading && _communities == null && _error == null) _load();
+  }
+
+  Future<void> _load() async {
+    setState(() { _loading = true; _error = null; });
+    final api = AuthScope.read(context).api;
+    try {
+      await api.bootstrap();
+      final page = await api.communities();
+      if (mounted) setState(() { _communities = page.items; _cursor = page.nextCursor; _loading = false; });
+    } on ApiException catch (error) {
+      if (mounted) setState(() { _error = error; _loading = false; });
+    }
+  }
+
+  Future<void> _loadMore() async {
+    if (_cursor == null || _loadingMore) return;
+    setState(() => _loadingMore = true);
+    try {
+      final page = await AuthScope.read(context).api.communities(after: _cursor);
+      if (!mounted) return;
+      final seen = {for (final c in _communities!) c.id};
+      setState(() {
+        _communities = [..._communities!, ...page.items.where((c) => !seen.contains(c.id))];
+        _cursor = page.nextCursor;
+      });
+    } on ApiException catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
+    } finally {
+      if (mounted) setState(() => _loadingMore = false);
+    }
+  }
+
+  Future<void> _create() async {
+    final created = await showModalBottomSheet<Community>(context: context, isScrollControlled: true, showDragHandle: true,
+      backgroundColor: AppColors.surface, builder: (_) => const _CreateCommunitySheet());
+    if (created == null || !mounted) return;
+    setState(() => _communities = [...?_communities?.where((c) => c.id != created.id), created]);
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => CommunityScreen(community: created, startCreating: true)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final communities = _communities;
+    final filter = _query.trim().toLowerCase();
+    final visible = communities == null ? const <Community>[]
+        : filter.isEmpty ? communities : communities.where((c) => c.name.toLowerCase().contains(filter)).toList();
+
+    return PageBody(onRefresh: _load, children: [
+      ScreenTitle('Groups', actions: [
+        HeaderIcon(icon: _searching ? Icons.close : Icons.search, label: _searching ? 'Close search' : 'Search groups',
+          onPressed: communities == null ? null : () => setState(() { _searching = !_searching; _query = ''; })),
+        HeaderIcon(icon: Icons.add, label: 'Create a community', onPressed: communities == null ? null : _create),
+      ]),
+      SegmentTabs<_GroupsTab>(value: _tab, onChanged: (tab) => setState(() => _tab = tab),
+        options: const [(_GroupsTab.mine, 'My Communities'), (_GroupsTab.discover, 'Discover')]),
+      if (_tab == _GroupsTab.discover)
+        const InlineState(icon: Icons.travel_explore, title: 'Discover is coming soon',
+          message: 'Public communities you can join will be listed here. For now, ask a leader to add you.')
+      else ...[
+        if (_searching) TextField(autofocus: true, onChanged: (value) => setState(() => _query = value),
+          decoration: const InputDecoration(hintText: 'Search your groups', prefixIcon: Icon(Icons.search))),
+        if (_loading && communities == null) const InlineState(kind: StateKind.loading, title: 'Finding your communities…'),
+        if (_error != null && communities == null)
+          InlineState(kind: StateKind.error, title: 'Groups could not be loaded', message: _error!.message, actionLabel: 'Retry', onAction: _load),
+        if (communities != null && communities.isEmpty)
+          InlineState(icon: Icons.groups_outlined, title: 'Start your first community',
+            message: 'Name your group to plan rides together. You will lead it.', actionLabel: 'Create', onAction: _create),
+        if (visible.isNotEmpty) Column(children: [
+          for (final community in visible) _CommunityRow(community: community, onTap: () =>
+            Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => CommunityScreen(community: community)))),
+        ]),
+        if (filter.isNotEmpty && communities != null && visible.isEmpty) Text('No groups match “${_query.trim()}”.', style: AppText.muted),
+        if (_cursor != null && filter.isEmpty) OutlinedButton(onPressed: _loadingMore ? null : _loadMore,
+          child: Text(_loadingMore ? 'Loading…' : 'More groups')),
+      ],
+    ]);
+  }
+}
+
+class _CommunityRow extends StatelessWidget {
+  const _CommunityRow({required this.community, required this.onTap});
+  final Community community;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(button: true, label: '${community.name}, ${community.role.label}', excludeSemantics: true, child: InkWell(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: Space.md),
+        decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: AppColors.border))),
+        child: Row(children: [
+          Artwork(seed: community.id, width: 64, height: 64),
+          const SizedBox(width: Space.lg),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(community.name, style: AppText.title.copyWith(fontSize: 18), maxLines: 1, overflow: TextOverflow.ellipsis),
+            const SizedBox(height: Space.xs),
+            Text(community.role.label, style: AppText.muted),
+          ])),
+          const Icon(Icons.chevron_right, color: AppColors.iconMuted),
+        ]),
+      ),
+    ));
+  }
+}
+
+class _CreateCommunitySheet extends StatefulWidget {
+  const _CreateCommunitySheet();
+
+  @override
+  State<_CreateCommunitySheet> createState() => _CreateCommunitySheetState();
+}
+
+class _CreateCommunitySheetState extends State<_CreateCommunitySheet> {
+  final _name = TextEditingController();
+  // A failed creation keeps its key so a retry recovers the same community instead of duplicating it.
+  String? _key;
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final name = _name.text.trim();
+    if (name.isEmpty || name.characters.length > 100) {
+      setState(() => _error = 'Use a name of up to 100 characters.');
+      return;
+    }
+    final navigator = Navigator.of(context);
+    final api = AuthScope.read(context).api;
+    _key ??= newRequestKey();
+    setState(() { _busy = true; _error = null; });
+    try {
+      final created = await api.createCommunity(name, _key!);
+      navigator.pop(created);
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      if (error.kind == ApiFailure.invalid) _key = null;
+      setState(() { _busy = false; _error = error.kind == ApiFailure.invalid ? 'Use a name of up to 100 characters.' : error.message; });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, MediaQuery.viewInsetsOf(context).bottom + Space.xl),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Semantics(header: true, child: const Text('New community', style: AppText.section)),
+        const SizedBox(height: Space.xs),
+        const Text('Give your group a name to start planning rides together. You will lead it.', style: AppText.muted),
+        const SizedBox(height: Space.lg),
+        TextField(controller: _name, autofocus: true, enabled: !_busy && _key == null, maxLength: 100,
+          textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Community name', hintText: 'e.g. Weekend Riders'),
+          onSubmitted: (_) => _submit()),
+        if (_error != null) Text(_error!, style: AppText.muted.copyWith(color: AppColors.dangerText)),
+        const SizedBox(height: Space.lg),
+        FilledButton(onPressed: _busy ? null : _submit, child: Text(_busy ? 'Creating…' : _key != null ? 'Retry' : 'Create community')),
+      ]),
+    );
+  }
+}

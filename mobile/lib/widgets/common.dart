@@ -1,0 +1,195 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../theme.dart';
+
+// ---------- Formatting ----------
+
+const _days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/// "Sun, Jan 26 · 7:00 AM" in the device timezone.
+String rideWhen(DateTime time) {
+  final hour = time.hour % 12 == 0 ? 12 : time.hour % 12;
+  final minute = time.minute.toString().padLeft(2, '0');
+  return '${_days[time.weekday - 1]}, ${_months[time.month - 1]} ${time.day} · $hour:$minute ${time.hour < 12 ? 'AM' : 'PM'}';
+}
+
+String shortDate(DateTime time) => '${_months[time.month - 1]} ${time.day}';
+
+/// "12m ago", "3h ago", "2d ago", else a short date.
+String timeAgo(DateTime time, [DateTime? now]) {
+  final minutes = (now ?? DateTime.now()).difference(time).inMinutes;
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return '${minutes}m ago';
+  final hours = (minutes / 60).round();
+  if (hours < 24) return '${hours}h ago';
+  final days = (hours / 24).round();
+  if (days < 7) return '${days}d ago';
+  return shortDate(time);
+}
+
+String duration(int seconds) {
+  final h = seconds ~/ 3600, m = (seconds % 3600) ~/ 60;
+  return h > 0 ? '${h}h ${m}m' : '${m}m';
+}
+
+String greeting([DateTime? now]) {
+  final hour = (now ?? DateTime.now()).hour;
+  return hour < 5 ? 'Good evening,' : hour < 12 ? 'Good morning,' : hour < 17 ? 'Good afternoon,' : 'Good evening,';
+}
+
+// ---------- Artwork ----------
+
+const _communityArt = ['thumb-mountain.jpg', 'thumb-city.jpg', 'thumb-hills.jpg', 'thumb-crew.jpg'];
+const _rideArt = ['ride-lake.jpg', 'ride-sunset.jpg', 'ride-cycle.jpg'];
+
+/// Decorative illustration for a community or ride, picked stably from its id.
+class Artwork extends StatelessWidget {
+  const Artwork({super.key, required this.seed, this.ride = false, this.width = 64, this.height = 64, this.radius = Radii.lg});
+  final String seed;
+  final bool ride;
+  final double width, height, radius;
+
+  @override
+  Widget build(BuildContext context) {
+    var hash = 0;
+    for (final unit in seed.codeUnits) {
+      hash = (hash * 31 + unit) & 0x7fffffff;
+    }
+    final list = ride ? _rideArt : _communityArt;
+    return ExcludeSemantics(child: ClipRRect(borderRadius: BorderRadius.circular(radius),
+      child: Image.asset('assets/images/${list[hash % list.length]}', width: width, height: height, fit: BoxFit.cover)));
+  }
+}
+
+// ---------- Layout ----------
+
+/// Large tab title with optional back action and trailing icon actions ("Groups  🔍 +").
+class ScreenTitle extends StatelessWidget {
+  const ScreenTitle(this.title, {super.key, this.actions = const [], this.onBack});
+  final String title;
+  final List<Widget> actions;
+  final VoidCallback? onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(height: 56, child: Row(children: [
+      if (onBack != null) Padding(padding: const EdgeInsets.only(right: Space.xs),
+        child: IconButton(onPressed: onBack, tooltip: 'Back', icon: const Icon(Icons.arrow_back), style: IconButton.styleFrom(padding: EdgeInsets.zero))),
+      Expanded(child: Semantics(header: true, child: Text(title, style: onBack == null ? AppText.display : AppText.display.copyWith(fontSize: 26)))),
+      ...actions,
+    ]));
+  }
+}
+
+class HeaderIcon extends StatelessWidget {
+  const HeaderIcon({super.key, required this.icon, required this.label, required this.onPressed});
+  final IconData icon;
+  final String label;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) =>
+      IconButton(onPressed: onPressed, tooltip: label, iconSize: 28, color: AppColors.text, icon: Icon(icon, semanticLabel: label));
+}
+
+/// Pill-in-track switcher ("My Communities · Discover", "Upcoming · My Rides · Past").
+class SegmentTabs<T> extends StatelessWidget {
+  const SegmentTabs({super.key, required this.options, required this.value, required this.onChanged});
+  final List<(T, String)> options;
+  final T value;
+  final ValueChanged<T> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(Space.xs),
+      decoration: BoxDecoration(color: AppColors.surfaceMuted, borderRadius: BorderRadius.circular(Radii.lg)),
+      child: Row(children: [
+        for (final (option, label) in options)
+          Expanded(child: Semantics(selected: option == value, button: true, child: GestureDetector(
+            onTap: () { if (option != value) onChanged(option); },
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              height: 44,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(color: option == value ? AppColors.brand : Colors.transparent, borderRadius: BorderRadius.circular(Radii.md)),
+              child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: 'Montserrat', fontSize: 15,
+                fontWeight: option == value ? FontWeight.w700 : FontWeight.w600, color: option == value ? AppColors.onBrand : AppColors.textMuted)),
+            ),
+          ))),
+      ]),
+    );
+  }
+}
+
+/// Bordered white card with the design's 20 radius.
+class OutlineCard extends StatelessWidget {
+  const OutlineCard({super.key, required this.child, this.onTap, this.padding = const EdgeInsets.all(Space.md), this.semanticLabel});
+  final Widget child;
+  final VoidCallback? onTap;
+  final EdgeInsets padding;
+  final String? semanticLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.xl), side: const BorderSide(color: AppColors.border));
+    return Semantics(label: semanticLabel, button: onTap != null, child: Material(color: AppColors.surface, shape: shape, clipBehavior: Clip.antiAlias,
+      child: InkWell(onTap: onTap, child: Padding(padding: padding, child: child))));
+  }
+}
+
+enum StateKind { loading, empty, error }
+
+/// A quiet state that sits inside a section, so the page keeps the design's layout around it.
+class InlineState extends StatelessWidget {
+  const InlineState({super.key, this.kind = StateKind.empty, this.icon, required this.title, this.message, this.actionLabel, this.onAction});
+  final StateKind kind;
+  final IconData? icon;
+  final String title;
+  final String? message;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final error = kind == StateKind.error;
+    return OutlineCard(padding: const EdgeInsets.all(Space.lg), child: Row(children: [
+      Container(width: 44, height: 44, alignment: Alignment.center,
+        decoration: BoxDecoration(color: error ? AppColors.dangerBackground : AppColors.accentSoft, borderRadius: BorderRadius.circular(Radii.md)),
+        child: kind == StateKind.loading
+            ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.4, color: AppColors.brand))
+            : Icon(icon ?? (error ? Icons.warning_amber_rounded : Icons.route), size: 22, color: error ? AppColors.danger : AppColors.brand)),
+      const SizedBox(width: Space.md),
+      Expanded(child: Semantics(liveRegion: error, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(title, style: AppText.label),
+        if (message != null) Padding(padding: const EdgeInsets.only(top: 2), child: Text(message!, style: AppText.caption.copyWith(fontWeight: FontWeight.w400, height: 1.4))),
+      ]))),
+      if (actionLabel != null && onAction != null) ...[
+        const SizedBox(width: Space.sm),
+        TextButton(onPressed: onAction, style: TextButton.styleFrom(backgroundColor: AppColors.accentSoft, minimumSize: const Size(48, 40),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.md))), child: Text(actionLabel!)),
+      ],
+    ]));
+  }
+}
+
+/// Standard scrollable tab page body: 24 px side padding, centred and capped at 560 wide.
+class PageBody extends StatelessWidget {
+  const PageBody({super.key, required this.children, this.onRefresh, this.gap = Space.lg});
+  final List<Widget> children;
+  final Future<void> Function()? onRefresh;
+  final double gap;
+
+  @override
+  Widget build(BuildContext context) {
+    final list = ListView.separated(
+      padding: EdgeInsets.fromLTRB(Space.xl, MediaQuery.paddingOf(context).top + Space.lg, Space.xl, Space.xxl),
+      physics: const AlwaysScrollableScrollPhysics(),
+      itemCount: children.length,
+      separatorBuilder: (_, _) => SizedBox(height: gap),
+      itemBuilder: (_, index) => Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560), child: children[index])),
+    );
+    return onRefresh == null ? list : RefreshIndicator(onRefresh: onRefresh!, child: list);
+  }
+}

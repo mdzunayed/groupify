@@ -1,0 +1,232 @@
+import 'dart:convert';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:http/http.dart' as http;
+
+import '../config.dart';
+import 'models.dart';
+
+enum ApiFailure { configuration, network, authentication, forbidden, invalid, conflict, notFound, rateLimited, unavailable, protocol }
+
+class ApiException implements Exception {
+  ApiException(this.kind, [this.status]);
+  final ApiFailure kind;
+  final int? status;
+
+  bool get isAccess => kind == ApiFailure.authentication || kind == ApiFailure.forbidden;
+
+  /// A specific, user-facing explanation. "Check your connection" is only said when no response arrived.
+  String get message => switch (kind) {
+    ApiFailure.network => 'Groupify could not reach its service. Check your connection and that the API is running.',
+    ApiFailure.configuration => 'This build is not connected to a Groupify service.',
+    ApiFailure.authentication => 'Your session ended. Please sign in again.',
+    ApiFailure.forbidden => 'Your account cannot access this.',
+    ApiFailure.invalid => 'Check the details and try again.',
+    ApiFailure.conflict => 'This changed in the meantime. Refresh and try again.',
+    ApiFailure.rateLimited => 'Too many attempts. Please wait and try again.',
+    ApiFailure.protocol => 'Groupify received an unexpected response.',
+    _ => 'The Groupify service is temporarily unavailable. Please try again shortly.',
+  };
+
+  @override
+  String toString() => 'ApiException($kind, $status)';
+}
+
+/// Thin client over the existing NestJS REST API. Every call sends the bearer session token and never follows redirects.
+class ApiClient {
+  ApiClient({required this.tokenProvider, http.Client? client, String? baseUrl})
+      : _http = client ?? http.Client(), _base = baseUrl ?? apiBaseUrl;
+  final String? Function() tokenProvider;
+  final http.Client _http;
+  final String _base;
+
+  Uri _uri(String path) {
+    if (_base.isEmpty) throw ApiException(ApiFailure.configuration);
+    return Uri.parse('$_base$path');
+  }
+
+  Future<http.Response> _send(String method, String path, {Object? body, bool auth = true, String? token,
+      Map<String, String> extra = const {}}) async {
+    final bearer = token ?? (auth ? tokenProvider() : null);
+    if (auth && (bearer == null || bearer.isEmpty)) throw ApiException(ApiFailure.authentication);
+    final request = http.Request(method, _uri(path))
+      ..followRedirects = false
+      ..headers.addAll({
+        'Accept': 'application/json',
+        'Cache-Control': 'no-store',
+        if (body != null) 'Content-Type': 'application/json',
+        if (bearer != null) 'Authorization': 'Bearer $bearer',
+        ...extra,
+      });
+    if (body != null) request.body = jsonEncode(body);
+    http.Response response;
+    try {
+      response = await http.Response.fromStream(await _http.send(request).timeout(const Duration(seconds: 20)));
+    } catch (_) {
+      throw ApiException(ApiFailure.network);
+    }
+    final status = response.statusCode;
+    if (status >= 200 && status < 300) return response;
+    throw ApiException(switch (status) {
+      400 || 413 || 415 => ApiFailure.invalid,
+      401 => ApiFailure.authentication,
+      403 => ApiFailure.forbidden,
+      404 => ApiFailure.notFound,
+      409 || 412 => ApiFailure.conflict,
+      429 => ApiFailure.rateLimited,
+      >= 300 && < 400 => ApiFailure.protocol,
+      _ => ApiFailure.unavailable,
+    }, status);
+  }
+
+  Future<dynamic> _json(String method, String path, {Object? body, bool auth = true, String? token, Map<String, String> extra = const {}}) async {
+    final response = await _send(method, path, body: body, auth: auth, token: token, extra: extra);
+    if (response.statusCode == 204 || response.body.isEmpty) return null;
+    try {
+      return jsonDecode(response.body);
+    } catch (_) {
+      throw ApiException(ApiFailure.protocol);
+    }
+  }
+
+  T _parse<T>(T Function() read) {
+    try {
+      return read();
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw ApiException(ApiFailure.protocol);
+    }
+  }
+
+  // ---- Authentication (development username/password + test OTP) ----
+
+  Future<String> register(String username, String displayName, String password) async {
+    final data = await _json('POST', '/v1/auth/register', auth: false, body: {'username': username, 'displayName': displayName, 'password': password});
+    return _parse(() => data['challengeId'] as String);
+  }
+
+  Future<String> login(String username, String password) async {
+    final data = await _json('POST', '/v1/auth/login', auth: false, body: {'username': username, 'password': password});
+    return _parse(() => data['challengeId'] as String);
+  }
+
+  Future<({String token, Account account})> verify(String challengeId, String code) async {
+    final data = await _json('POST', '/v1/auth/verify', auth: false, body: {'challengeId': challengeId, 'code': code});
+    return _parse(() {
+      final token = data['accessToken'] as String;
+      final account = Account.tryParse(data['account']);
+      if (account == null || !RegExp(r'^[A-Za-z0-9_-]{43}$').hasMatch(token)) throw const FormatException();
+      return (token: token, account: account);
+    });
+  }
+
+  Future<Account> session(String token) async {
+    final data = await _json('GET', '/v1/auth/session', auth: false, token: token);
+    return _parse(() => Account.tryParse(data) ?? (throw const FormatException()));
+  }
+
+  Future<void> logout(String token) => _send('POST', '/v1/auth/logout', auth: false, token: token);
+
+  // ---- Communities and rides ----
+
+  Future<void> bootstrap() => _json('POST', '/v1/accounts/bootstrap');
+
+  String _cursor(String? after) => after == null ? '' : '?after=${Uri.encodeQueryComponent(after)}';
+
+  Future<Page<Community>> communities({String? after}) async {
+    final data = await _json('GET', '/v1/me/communities${_cursor(after)}');
+    return _parse(() => Page((data['communities'] as List).map((e) => Community.fromJson(e as Map<String, dynamic>)).toList(),
+      data['nextCursor'] as String?));
+  }
+
+  Future<Community> createCommunity(String name, String key) async {
+    final data = await _json('POST', '/v1/communities', body: {'name': name}, extra: {'Idempotency-Key': key});
+    return _parse(() => Community.fromJson(data as Map<String, dynamic>));
+  }
+
+  Future<({CommunityRole role, Page<Ride> rides})> rides(String communityId, {String? after}) async {
+    final data = await _json('GET', '/v1/communities/$communityId/rides${_cursor(after)}');
+    return _parse(() => (role: parseRole(data['role']),
+      rides: Page((data['rides'] as List).map((e) => Ride.fromJson(e as Map<String, dynamic>)).toList(), data['nextCursor'] as String?)));
+  }
+
+  Future<Page<RideHistoryEntry>> history(String communityId, {String? after}) async {
+    final data = await _json('GET', '/v1/communities/$communityId/rides/history${_cursor(after)}');
+    return _parse(() => Page((data['rides'] as List).map((e) => RideHistoryEntry.fromJson(e as Map<String, dynamic>)).toList(),
+      data['nextCursor'] as String?));
+  }
+
+  Future<RideStatistics> statistics(String communityId) async {
+    final data = await _json('GET', '/v1/communities/$communityId/rides/history/stats');
+    return _parse(() => RideStatistics(completedRides: data['completedRides'] as int, totalDurationSeconds: data['totalDurationSeconds'] as int));
+  }
+
+  Future<({CommunityRole role, Ride ride})> ride(String communityId, String rideId) async {
+    final data = await _json('GET', '/v1/communities/$communityId/rides/$rideId');
+    return _parse(() => (role: parseRole(data['role']), ride: Ride.fromJson(data['ride'] as Map<String, dynamic>)));
+  }
+
+  /// Creates a draft ride. `scheduledFor` null means an immediate ride. The key makes a retry return the same ride.
+  Future<String> createRide(String communityId, DateTime? scheduledFor, String key) async {
+    final body = scheduledFor == null ? {'mode': 'immediate'} : {'mode': 'scheduled', 'scheduledFor': scheduledFor.toUtc().toIso8601String()};
+    final data = await _json('POST', '/v1/communities/$communityId/rides', body: body, extra: {'Idempotency-Key': key});
+    return _parse(() => data['id'] as String);
+  }
+
+  Future<void> rideCommand(String communityId, String rideId, String action) =>
+      _json('POST', '/v1/communities/$communityId/rides/$rideId/$action', body: const {});
+
+  // ---- Profile ----
+
+  Future<Profile?> profile() async {
+    try {
+      final response = await _send('GET', '/v1/me/profile');
+      final Profile profile = _parse(() => _profile(jsonDecode(response.body) as Map<String, dynamic>, response.headers['etag']));
+      return profile;
+    } on ApiException catch (error) {
+      if (error.kind == ApiFailure.notFound) return null;
+      rethrow;
+    }
+  }
+
+  Future<Profile> saveProfile({required String displayName, required RiderType riderType, String? vehicleDescription, Profile? current}) async {
+    final body = {'displayName': displayName, 'riderType': riderType.name, 'vehicleDescription': vehicleDescription};
+    final response = current == null
+        ? await _send('POST', '/v1/me/profile', body: body)
+        : await _send('PATCH', '/v1/me/profile', body: body, extra: {'If-Match': current.etag});
+    return _parse(() => _profile(jsonDecode(response.body) as Map<String, dynamic>, response.headers['etag']));
+  }
+
+  Profile _profile(Map<String, dynamic> json, String? etag) => Profile(
+    displayName: json['displayName'] as String,
+    riderType: json['riderType'] == 'motorcycle' ? RiderType.motorcycle : RiderType.bicycle,
+    vehicleDescription: json['vehicleDescription'] as String?,
+    etag: etag ?? (throw const FormatException()),
+  );
+
+  Future<Uint8List?> profilePhoto() async {
+    final bearer = tokenProvider();
+    if (bearer == null) throw ApiException(ApiFailure.authentication);
+    http.Response response;
+    try {
+      response = await _http.get(_uri('/v1/me/profile/photo'), headers: {'Authorization': 'Bearer $bearer', 'Accept': 'image/png', 'Cache-Control': 'no-store'});
+    } catch (_) {
+      throw ApiException(ApiFailure.network);
+    }
+    if (response.statusCode == 404) return null;
+    if (response.statusCode != 200) throw ApiException(ApiFailure.unavailable, response.statusCode);
+    return response.bodyBytes;
+  }
+}
+
+/// A random RFC 4122 v4 identifier for idempotency keys.
+String newRequestKey() {
+  final random = Random.secure();
+  final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+}
