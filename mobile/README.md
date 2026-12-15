@@ -13,7 +13,7 @@ Screens follow [`design/Groupify app screens-page by page`](../design/Groupify%2
 | 04 Home | Done |
 | 05 Groups (My Communities) | Done; Discover shows "coming soon" |
 | 07 Rides (Upcoming / My Rides / Past) | Done |
-| 13 Profile | Done; Saved Routes and Help show "coming soon" |
+| 13 Profile | Done: profile picture in Settings (add, change, remove; JPEG or PNG up to 3 MB, cropped to a square by the backend); Saved Routes and Help show "coming soon" |
 | 06 Community details | Done; members, announcements and member counts wait for backend support |
 | 08 Create Ride, route planning | Done: title, ride type, date and time or "when the group is ready", destination and breakpoints |
 | 09 Ride details | Done: overview, route, activity, join / leave / start / end; leaders can edit the route before the start |

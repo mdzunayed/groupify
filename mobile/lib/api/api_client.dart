@@ -47,7 +47,7 @@ class ApiClient {
   }
 
   Future<http.Response> _send(String method, String path, {Object? body, bool auth = true, String? token,
-      Map<String, String> extra = const {}}) async {
+      Map<String, String> extra = const {}, Uint8List? bytes, String? contentType}) async {
     final bearer = token ?? (auth ? tokenProvider() : null);
     if (auth && (bearer == null || bearer.isEmpty)) throw ApiException(ApiFailure.authentication);
     final request = http.Request(method, _uri(path))
@@ -55,11 +55,16 @@ class ApiClient {
       ..headers.addAll({
         'Accept': 'application/json',
         'Cache-Control': 'no-store',
-        if (body != null) 'Content-Type': 'application/json',
+        if (body != null || bytes != null) 'Content-Type': contentType ?? 'application/json',
         if (bearer != null) 'Authorization': 'Bearer $bearer',
         ...extra,
       });
-    if (body != null) request.body = jsonEncode(body);
+    if (bytes != null) {
+      // Raw bytes keep the exact Content-Type: the http package adds a charset only to string bodies.
+      request.bodyBytes = bytes;
+    } else if (body != null) {
+      request.body = jsonEncode(body);
+    }
     http.Response response;
     try {
       response = await http.Response.fromStream(await _http.send(request).timeout(const Duration(seconds: 20)));
@@ -316,6 +321,26 @@ class ApiClient {
     etag: etag ?? (throw const FormatException()),
   );
 
+  /// Saves a JPEG or PNG profile picture of at most [maxPhotoBytes]. The server crops it to a 512 px square from its
+  /// centre and keeps a clean PNG copy without the photo's metadata. It needs saved rider details (404 otherwise).
+  Future<void> saveProfilePhoto(Uint8List bytes) async {
+    final type = photoType(bytes);
+    if (type == null || bytes.length > maxPhotoBytes) throw ApiException(ApiFailure.invalid);
+    final response = await _send('PUT', '/v1/me/profile/photo', bytes: bytes, contentType: type);
+    _parse(() {
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      if (data['updated'] != true || !RegExp(r'^[0-9a-f]{64}$').hasMatch(data['digest'] as String)) {
+        throw const FormatException('photo');
+      }
+    });
+  }
+
+  /// Removes the profile picture. Removing a picture that is already gone succeeds.
+  Future<void> removeProfilePhoto() async {
+    final response = await _send('DELETE', '/v1/me/profile/photo');
+    if (response.statusCode != 204) throw ApiException(ApiFailure.protocol, response.statusCode);
+  }
+
   Future<Uint8List?> profilePhoto() async {
     final bearer = tokenProvider();
     if (bearer == null) throw ApiException(ApiFailure.authentication);
@@ -329,6 +354,20 @@ class ApiClient {
     if (response.statusCode != 200) throw ApiException(ApiFailure.unavailable, response.statusCode);
     return response.bodyBytes;
   }
+}
+
+/// The largest picture the server accepts.
+const maxPhotoBytes = 3000000;
+
+/// 'image/jpeg' or 'image/png' from the file's first bytes, or null for any other format.
+String? photoType(Uint8List bytes) {
+  if (bytes.length < 16) return null;
+  if (bytes[0] == 0xff && bytes[1] == 0xd8 && bytes[2] == 0xff) return 'image/jpeg';
+  const png = [137, 80, 78, 71, 13, 10, 26, 10];
+  for (var i = 0; i < png.length; i++) {
+    if (bytes[i] != png[i]) return null;
+  }
+  return 'image/png';
 }
 
 /// A random RFC 4122 v4 identifier for idempotency keys.
