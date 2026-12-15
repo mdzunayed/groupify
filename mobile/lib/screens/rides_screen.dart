@@ -1,0 +1,134 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../api/api_client.dart';
+import '../api/models.dart';
+import '../api/overview.dart';
+import '../main.dart';
+import '../theme.dart';
+import '../widgets/common.dart';
+import 'ride_screen.dart';
+import 'shell.dart';
+
+enum RidesFilter { upcoming, mine, past }
+
+/// 07 · Rides: Upcoming / My Rides / Past across the rider's communities.
+class RidesScreen extends StatefulWidget {
+  const RidesScreen({super.key, this.initialFilter = RidesFilter.upcoming});
+  final RidesFilter initialFilter;
+
+  @override
+  State<RidesScreen> createState() => _RidesScreenState();
+}
+
+class _RidesScreenState extends State<RidesScreen> {
+  late RidesFilter _filter = widget.initialFilter;
+  RiderOverview? _overview;
+  ApiException? _error;
+  bool _loading = true;
+  bool _searching = false;
+  String _query = '';
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_loading && _overview == null && _error == null) _load();
+  }
+
+  Future<void> _load() async {
+    setState(() { _loading = true; _error = null; });
+    try {
+      final overview = await loadOverview(AuthScope.read(context).api, history: true);
+      if (mounted) setState(() { _overview = overview; _loading = false; });
+    } on ApiException catch (error) {
+      if (mounted) setState(() { _error = error; _loading = false; });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final overview = _overview;
+    final cards = <({Ride ride, Community community, String when, String detail})>[
+      if (overview != null && _filter == RidesFilter.upcoming)
+        for (final r in overview.upcoming) (ride: r.ride, community: r.community, when: rideWhen(r.ride.instant), detail: r.community.name),
+      if (overview != null && _filter == RidesFilter.mine)
+        for (final r in overview.upcoming.where((r) => r.ride.joined))
+          (ride: r.ride, community: r.community, when: rideWhen(r.ride.instant), detail: r.community.name),
+      if (overview != null && _filter == RidesFilter.past)
+        for (final h in overview.history) (ride: h.entry.ride, community: h.community,
+          when: rideWhen(h.entry.ride.endedAt ?? h.entry.ride.instant), detail: '${h.community.name} · ${duration(h.entry.durationSeconds)}'),
+    ];
+    final filter = _query.trim().toLowerCase();
+    final visible = filter.isEmpty ? cards
+        : cards.where((c) => '${c.ride.title} ${c.community.name}'.toLowerCase().contains(filter)).toList();
+    final empty = switch (_filter) {
+      RidesFilter.upcoming => ('No upcoming rides', 'Rides planned in your communities will show up here.'),
+      RidesFilter.mine => ("You haven't joined a ride", 'Join an upcoming ride and it will show up here.'),
+      RidesFilter.past => ('No past rides yet', 'Rides you finish will show up here.'),
+    };
+
+    return PageBody(onRefresh: _load, children: [
+      ScreenTitle('Rides', actions: [
+        HeaderIcon(icon: _searching ? Icons.close : Icons.search, label: _searching ? 'Close search' : 'Search rides',
+          onPressed: () => setState(() { _searching = !_searching; _query = ''; })),
+      ]),
+      SegmentTabs<RidesFilter>(value: _filter, onChanged: (value) => setState(() => _filter = value), options: const [
+        (RidesFilter.upcoming, 'Upcoming'), (RidesFilter.mine, 'My Rides'), (RidesFilter.past, 'Past'),
+      ]),
+      if (_searching) TextField(autofocus: true, onChanged: (value) => setState(() => _query = value),
+        decoration: const InputDecoration(hintText: 'Search by ride or community', prefixIcon: Icon(Icons.search))),
+      if (_loading && overview == null) const InlineState(kind: StateKind.loading, title: 'Loading your rides…'),
+      if (_error != null && overview == null)
+        InlineState(kind: StateKind.error, title: 'Rides could not be loaded', message: _error!.message, actionLabel: 'Retry', onAction: _load),
+      if (overview?.partial ?? false)
+        InlineState(kind: StateKind.error, title: 'Some communities did not load', message: 'Rides from those communities are missing.',
+          actionLabel: 'Retry', onAction: _load),
+      for (final card in visible) _RideCard(ride: card.ride, when: card.when,
+        detail: _filter != RidesFilter.past && card.ride.joined ? 'Joined · ${card.detail}' : card.detail,
+        onTap: () async {
+          await Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<void>(builder: (_) => RideScreen(community: card.community, rideId: card.ride.id)));
+          if (mounted) _load();
+        }),
+      if (overview != null && cards.isEmpty)
+        InlineState(icon: _filter == RidesFilter.past ? Icons.history : Icons.calendar_today_outlined, title: empty.$1, message: empty.$2,
+          actionLabel: _filter == RidesFilter.past ? null : 'Groups', onAction: () => ShellScope.of(context).select(AppTab.groups)),
+      if (cards.isNotEmpty && filter.isNotEmpty && visible.isEmpty) Text('No rides match “${_query.trim()}”.', style: AppText.muted),
+      if (overview?.moreCommunities ?? false)
+        const Text('Showing rides from your first 10 communities. Open a community in Groups to see the rest.', style: AppText.muted),
+    ]);
+  }
+}
+
+class _RideCard extends StatelessWidget {
+  const _RideCard({required this.ride, required this.when, required this.detail, required this.onTap});
+  final Ride ride;
+  final String when;
+  final String detail;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return OutlineCard(onTap: onTap, semanticLabel: '${ride.title}, $when, $detail', padding: const EdgeInsets.all(Space.md), child: Row(children: [
+      Artwork(seed: ride.id, ride: true, width: 96, height: 88),
+      const SizedBox(width: Space.lg),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Flexible(child: Text(ride.title, style: AppText.title, maxLines: 1, overflow: TextOverflow.ellipsis)),
+          if (ride.state == RideState.active) Container(
+            margin: const EdgeInsets.only(left: Space.sm),
+            padding: const EdgeInsets.symmetric(horizontal: Space.sm, vertical: 2),
+            decoration: BoxDecoration(color: AppColors.successBackground, borderRadius: BorderRadius.circular(999)),
+            child: const Text('Live', style: TextStyle(fontFamily: 'Montserrat', fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.successText))),
+        ]),
+        const SizedBox(height: 2),
+        Text(when, style: AppText.muted, maxLines: 1, overflow: TextOverflow.ellipsis),
+        const SizedBox(height: Space.xs),
+        Row(children: [
+          Icon(ride.joined ? Icons.check_circle : Icons.person_outline, size: 16, color: ride.joined ? AppColors.successText : AppColors.iconMuted),
+          const SizedBox(width: Space.sm),
+          Expanded(child: Text(detail, style: AppText.muted, maxLines: 1, overflow: TextOverflow.ellipsis)),
+        ]),
+      ])),
+      const Icon(Icons.chevron_right, color: AppColors.iconMuted),
+    ]));
+  }
+}

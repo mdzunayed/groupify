@@ -1,15 +1,16 @@
 import { BadRequestException, Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
 
 import { CommunityAuthorizationService } from "../communities/community-authorization.service";
+import type { RideVehicleType } from "./ride-creation.service";
 
 type RideRow = { id: string; community_id: string; mode: "immediate" | "scheduled"; scheduled_for: Date | null;
-  state: "draft" | "active" | "completed"; created_at: Date; started_at: Date | null; ended_at: Date | null; joined: boolean };
+  title: string | null; vehicle_type: RideVehicleType | null; state: "draft" | "active" | "completed"; created_at: Date; started_at: Date | null; ended_at: Date | null; joined: boolean };
 type HistoryRow = RideRow & { destination: { latitude: number; longitude: number } | null; breakpoint_count: number };
 export type RideSummary = Readonly<{ id: string; communityId: string; mode: RideRow["mode"]; scheduledFor: string | null;
-  state: RideRow["state"]; createdAt: string; startedAt: string | null; endedAt: string | null; joined: boolean }>;
+  title: string | null; vehicleType: RideVehicleType | null; state: RideRow["state"]; createdAt: string; startedAt: string | null; endedAt: string | null; joined: boolean }>;
 export type RideHistoryEntry = Readonly<{ ride: RideSummary; durationSeconds: number; destination: HistoryRow["destination"]; breakpointCount: number }>;
 type StatisticsRow = { completed_rides: string; total_duration_seconds: string; latest_ended_at: Date | null };
-const columns = `r.id, r.community_id, r.mode, r.scheduled_for, r.state, r.created_at, r.started_at, r.ended_at,
+const columns = `r.id, r.community_id, r.mode, r.scheduled_for, r.title, r.vehicle_type, r.state, r.created_at, r.started_at, r.ended_at,
   (r.state = 'active' AND EXISTS (SELECT 1 FROM ride_participants p WHERE p.ride_id = r.id AND p.account_id = $2 AND p.left_at IS NULL)) AS joined`;
 
 function uuid(value: unknown): asserts value is string {
@@ -19,7 +20,7 @@ function uuid(value: unknown): asserts value is string {
 }
 function summary(row: RideRow): RideSummary {
   return Object.freeze({ id: row.id, communityId: row.community_id, mode: row.mode, scheduledFor: row.scheduled_for?.toISOString() ?? null,
-    state: row.state, createdAt: row.created_at.toISOString(), startedAt: row.started_at?.toISOString() ?? null,
+    title: row.title, vehicleType: row.vehicle_type, state: row.state, createdAt: row.created_at.toISOString(), startedAt: row.started_at?.toISOString() ?? null,
     endedAt: row.ended_at?.toISOString() ?? null, joined: row.joined });
 }
 

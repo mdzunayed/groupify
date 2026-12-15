@@ -11,6 +11,7 @@ const { CommunityCreationService } = require("../dist/communities/community-crea
 const { CommunityAuthorizationService } = require("../dist/communities/community-authorization.service.js");
 const { RideCreationService } = require("../dist/rides/ride-creation.service.js");
 const migration = require("../migrations/1794690000000_ride_drafts.cjs");
+const metadataMigration = require("../migrations/1796125200000_ride_metadata.cjs");
 let admin;
 let accounts;
 let communities;
@@ -75,14 +76,37 @@ test("immediate and scheduled creation persist committed drafts under canonical 
   const immediate = await rides.create("leader", community.toUpperCase(), { mode: "immediate" });
   const scheduled = await rides.create("co-leader", community, { mode: "scheduled", scheduledFor: future });
   assert.ok(Object.isFrozen(immediate)); assert.ok(Object.isFrozen(scheduled));
-  assert.deepEqual(immediate, { id: immediate.id, communityId: community, mode: "immediate", scheduledFor: null, state: "draft" });
-  assert.deepEqual(scheduled, { id: scheduled.id, communityId: community, mode: "scheduled", scheduledFor: future.toISOString(), state: "draft" });
+  assert.deepEqual(immediate, { id: immediate.id, communityId: community, mode: "immediate", scheduledFor: null, title: null, vehicleType: null, state: "draft" });
+  assert.deepEqual(scheduled, { id: scheduled.id, communityId: community, mode: "scheduled", scheduledFor: future.toISOString(), title: null, vehicleType: null, state: "draft" });
   const rows = (await admin.query("SELECT id, community_id, created_by, mode, scheduled_for, state FROM rides ORDER BY mode")).rows;
   assert.deepEqual(rows, [
     { id: immediate.id, community_id: community, created_by: leader, mode: "immediate", scheduled_for: null, state: "draft" },
     { id: scheduled.id, community_id: community, created_by: coLeader, mode: "scheduled", scheduled_for: future, state: "draft" },
   ]);
   assert.equal((await admin.query("SELECT count(*)::int AS count FROM community_memberships WHERE community_id = $1", [community])).rows[0].count, 3);
+});
+
+test("ride titles and types persist normalized, and the database refuses out-of-range metadata", async () => {
+  const titled = await rides.create("leader", community, { mode: "immediate", title: "  Cafe\u0301 Hills Ride ", vehicleType: "motorcycle" });
+  assert.equal(titled.title, "Caf\u00e9 Hills Ride"); assert.equal(titled.vehicleType, "motorcycle");
+  const typed = await rides.create("co-leader", community, { mode: "scheduled", scheduledFor: await schedule("2 days"), vehicleType: "bicycle" });
+  assert.equal(typed.title, null); assert.equal(typed.vehicleType, "bicycle");
+  const stored = (await admin.query("SELECT id, title, vehicle_type FROM rides WHERE community_id = $1 ORDER BY title NULLS LAST", [community])).rows;
+  assert.deepEqual(stored, [{ id: titled.id, title: "Caf\u00e9 Hills Ride", vehicle_type: "motorcycle" }, { id: typed.id, title: null, vehicle_type: "bicycle" }]);
+  for (const [column, value] of [["title", ""], ["title", "a".repeat(81)], ["vehicle_type", "car"]]) {
+    await assert.rejects(admin.query(`UPDATE rides SET ${column} = $2 WHERE id = $1`, [titled.id, value]), (error) => error.code === "23514");
+  }
+  for (const input of [{ mode: "immediate", title: "" }, { mode: "immediate", title: "x".repeat(81) }, { mode: "immediate", vehicleType: "car" }]) {
+    await assert.rejects(rides.create("leader", community, input), (error) => error.getStatus() === 400);
+  }
+  assert.equal(await rideCount(), 2);
+  let down;
+  metadataMigration.down({ sql: (value) => { down = value; } });
+  await admin.query("BEGIN");
+  try {
+    await assert.rejects(admin.query(down), (error) => error.code === "P0001" && error.message === "Ride metadata rollback requires no titled or typed rides");
+  } finally { await admin.query("ROLLBACK"); }
+  assert.equal((await admin.query("SELECT title FROM rides WHERE id = $1", [titled.id])).rows[0].title, "Caf\u00e9 Hills Ride");
 });
 
 test("the database clock refuses elapsed schedules and malformed intents without writes", async () => {

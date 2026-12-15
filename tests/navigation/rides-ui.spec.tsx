@@ -22,7 +22,7 @@ function failure(status: number) { return response(status, { statusCode: status,
 function model(role: CommunityRole = 'Leader', initialState: Ride['state'] | null = 'draft', emptyCommunities = false) {
   let currentRole = role;
   let savedRoute = { id, communityId, revision: 0, destination: null as null | { latitude: number; longitude: number }, breakpoints: [] as { latitude: number; longitude: number }[] };
-  let selected: Ride = { id, communityId, mode: 'immediate', scheduledFor: null, state: initialState ?? 'draft', createdAt: instant,
+  let selected: Ride = { id, communityId, mode: 'immediate', scheduledFor: null, title: null, vehicleType: null, state: initialState ?? 'draft', createdAt: instant,
     startedAt: initialState && initialState !== 'draft' ? instant : null, endedAt: initialState === 'completed' ? instant : null, joined: false };
   let exists = initialState !== null;
   let everJoined = initialState === 'completed';
@@ -71,7 +71,7 @@ function model(role: CommunityRole = 'Leader', initialState: Ride['state'] | nul
       const key = headers['Idempotency-Key'];
       if (!receipts.has(key)) {
         selected = { ...selected, mode: body.mode, scheduledFor: body.scheduledFor ?? null };
-        receipts.set(key, { id, communityId, mode: body.mode, scheduledFor: body.scheduledFor ?? null, state: 'draft' });
+        receipts.set(key, { id, communityId, mode: body.mode, scheduledFor: body.scheduledFor ?? null, title: null, vehicleType: null, state: 'draft' });
         exists = true;
       }
       if (rejectCreation) { rejectCreation = false; throw new Error('private-fixture-marker'); }

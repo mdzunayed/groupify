@@ -406,7 +406,7 @@
           "Rides"
         ],
         "summary": "Create a community ride",
-        "description": "Current verified development session, active mapped account and current community Leader/Co-leader membership required. Disabled/misconfigured or production identity unavailable. No query/actor/role/participant selectors. No implicit bootstrap or active communication/location access. Strict immediate or canonical UTC-millisecond scheduled intent; future checked by database clock. Separate unkeyed POSTs create separate drafts. Optional Idempotency-Key enables safe retries of the same creation intention. The original draft creation receipt remains stable after lifecycle transitions.",
+        "description": "Current verified development session, active mapped account and current community Leader/Co-leader membership required. Disabled/misconfigured or production identity unavailable. No query/actor/role/participant selectors. No implicit bootstrap or active communication/location access. Strict immediate or canonical UTC-millisecond scheduled intent; future checked by database clock. Optional title (1 to 80 code points after NFC and trimming) and vehicleType (motorcycle or bicycle) are descriptive only and grant nothing; they are part of the keyed creation intention. Separate unkeyed POSTs create separate drafts. Optional Idempotency-Key enables safe retries of the same creation intention. The original draft creation receipt remains stable after lifecycle transitions.",
         "security": [
           {
             "DevelopmentBearer": []
@@ -3135,6 +3135,20 @@
                 "enum": [
                   "immediate"
                 ]
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "description": "Optional ride title. The server applies Unicode NFC and trims surrounding whitespace; it must keep 1 to 80 code points and no control characters."
+              },
+              "vehicleType": {
+                "type": "string",
+                "enum": [
+                  "motorcycle",
+                  "bicycle"
+                ],
+                "description": "Optional ride type."
               }
             }
           },
@@ -3156,6 +3170,20 @@
                 "type": "string",
                 "format": "date-time",
                 "pattern": "^(?!0000)[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "description": "Optional ride title. The server applies Unicode NFC and trims surrounding whitespace; it must keep 1 to 80 code points and no control characters."
+              },
+              "vehicleType": {
+                "type": "string",
+                "enum": [
+                  "motorcycle",
+                  "bicycle"
+                ],
+                "description": "Optional ride type."
               }
             }
           }
@@ -3176,6 +3204,8 @@
               "communityId",
               "mode",
               "scheduledFor",
+              "title",
+              "vehicleType",
               "state"
             ],
             "properties": {
@@ -3200,6 +3230,23 @@
                   null
                 ]
               },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "nullable": true,
+                "description": "Ride title, or null when none was set."
+              },
+              "vehicleType": {
+                "type": "string",
+                "enum": [
+                  "motorcycle",
+                  "bicycle",
+                  null
+                ],
+                "nullable": true,
+                "description": "Ride type, or null when none was set."
+              },
               "state": {
                 "type": "string",
                 "enum": [
@@ -3216,6 +3263,8 @@
               "communityId",
               "mode",
               "scheduledFor",
+              "title",
+              "vehicleType",
               "state"
             ],
             "properties": {
@@ -3237,6 +3286,23 @@
                 "type": "string",
                 "format": "date-time",
                 "pattern": "^(?!0000)[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "nullable": true,
+                "description": "Ride title, or null when none was set."
+              },
+              "vehicleType": {
+                "type": "string",
+                "enum": [
+                  "motorcycle",
+                  "bicycle",
+                  null
+                ],
+                "nullable": true,
+                "description": "Ride type, or null when none was set."
               },
               "state": {
                 "type": "string",
@@ -3496,6 +3562,8 @@
           "communityId",
           "mode",
           "scheduledFor",
+          "title",
+          "vehicleType",
           "state",
           "createdAt",
           "startedAt",
@@ -3522,6 +3590,23 @@
             "type": "string",
             "format": "date-time",
             "nullable": true
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "nullable": true,
+            "description": "Ride title, or null when none was set."
+          },
+          "vehicleType": {
+            "type": "string",
+            "enum": [
+              "motorcycle",
+              "bicycle",
+              null
+            ],
+            "nullable": true,
+            "description": "Ride type, or null when none was set."
           },
           "state": {
             "type": "string",

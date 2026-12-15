@@ -125,7 +125,7 @@ Each item is a separate branch with an OpenAPI update and integration cases, fol
 |---|---|---|---|
 | B1 | **Community profile**: `description`, `visibility` (private/public), `memberCount`, plus `GET /communities/:id` | 05, 06 | — |
 | B2 | **Members list**: `GET /communities/:id/members`, paged, with display name, role and photo | 06, 09 | OD-14 for privacy |
-| B3 | **Ride metadata**: `title`, `vehicleType` (motorcycle/bicycle), `participantCount`, `leader` summary | 04, 07, 08, 09, 10 | — |
+| B3 | **Ride metadata**: `title`, `vehicleType` (motorcycle/bicycle), `participantCount`, `leader` summary. `title` and `vehicleType` are done ([ADR-061](../01-architecture/architecture-decisions/ADR-061-ride-title-and-type.md)); the participant count and leader summary remain open | 04, 07, 08, 09, 10 | — |
 | B4 | **Named breakpoints and destination**: a `label` on each point, the `routeName` and the straight-line `directDistanceKm` | 08, 09, 10 | — (geocoding needs OD-05) |
 | B5 | **Cross-community "my rides" feed**: upcoming, joined and past rides across every community, so the Rides tab does not need a community picker first | 04, 07, 13 | — |
 | B6 | **Profile summary**: aggregate rides, groups and `memberSince`. "km" needs real distance from samples or routes, so it stays unavailable until B4/OD-05 | 13 | — |

@@ -31,7 +31,9 @@ The insert captures PostgreSQL `clock_timestamp()` once for both the future chec
 and `created_at`. Elapsed/equal schedules fail with a safe400 and no write. No
 scheduling horizon, timezone UI or automatic activation is chosen. All rides have
 `draft` initial state, including immediate rides. Creation returns only the
-immutable committed ID, canonical community ID, mode, scheduledFor and draft state.
+immutable committed ID, canonical community ID, mode, scheduledFor, optional title and
+ride type ([ADR-061](../01-architecture/architecture-decisions/ADR-061-ride-title-and-type.md),
+stored in nullable checked `title` and `vehicle_type` columns) and draft state.
 Unknown fields, caller account/leader/participant/state/tracking selection are
 refused. Creator identity is derived from current authorization and stored only
 as audit metadata; creation assigns no ride Leader or participant.

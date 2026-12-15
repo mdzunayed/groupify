@@ -27,7 +27,8 @@ async function start(stub = true) {
   if (stub) {
     app.get(RideCreationService).create = async (...args) => {
       calls.push(["create", ...args]); const input = args[2];
-      return { id, communityId, mode: input.mode, scheduledFor: input.scheduledFor?.toISOString() ?? null, state: "draft", privateFixtureMarker: "hidden" };
+      return { id, communityId, mode: input.mode, scheduledFor: input.scheduledFor?.toISOString() ?? null, title: input.title?.trim() ?? null,
+        vehicleType: input.vehicleType ?? null, state: "draft", privateFixtureMarker: "hidden" };
     };
     for (const action of ["start", "end"]) app.get(RideLifecycleService)[action] = async (...args) => {
       calls.push([action, ...args]);
@@ -49,11 +50,22 @@ test("ride HTTP commands serialize only committed metadata and convert canonical
   for (const mode of ["immediate", "scheduled"]) {
     const response = await request(url, "create", mode === "immediate" ? { mode } : { mode, scheduledFor: instant });
     assert.equal(response.status, 201);
-    assert.deepEqual(await assertDocumentedResponse(response, path, "post"), { id, communityId, mode, scheduledFor: mode === "immediate" ? null : instant, state: "draft" });
+    assert.deepEqual(await assertDocumentedResponse(response, path, "post"), { id, communityId, mode, scheduledFor: mode === "immediate" ? null : instant,
+      title: null, vehicleType: null, state: "draft" });
     assert.equal(response.headers.get("location"), null); assert.equal(response.headers.get("set-cookie"), null);
   }
   assert.deepEqual(calls[0], ["create", "Bearer fixture-only-marker", communityId, { mode: "immediate" }]);
   assert.deepEqual(calls[1][3], { mode: "scheduled", scheduledFor: new Date(instant) });
+  for (const [body, title, vehicleType] of [[{ mode: "immediate", title: " Sunday Hills Ride ", vehicleType: "motorcycle" }, "Sunday Hills Ride", "motorcycle"],
+    [{ mode: "scheduled", scheduledFor: instant, vehicleType: "bicycle" }, null, "bicycle"], [{ title: "Coast run", mode: "immediate" }, "Coast run", null]]) {
+    const response = await request(url, "create", body);
+    assert.equal(response.status, 201);
+    const value = await assertDocumentedResponse(response, path, "post");
+    assert.equal(value.title, title); assert.equal(value.vehicleType, vehicleType);
+    const { scheduledFor, ...rest } = body;
+    assert.deepEqual(calls.at(-1)[3], scheduledFor ? { ...rest, scheduledFor: new Date(scheduledFor) } : rest);
+  }
+  calls.length = 2;
   for (const action of ["start", "end"]) {
     const response = await request(url, action, {}, { empty: action === "start" });
     assert.equal(response.status, 200);
@@ -68,8 +80,10 @@ test("ride HTTP creation rejects selectors, unsupported intents and noncanonical
   const { url, calls } = await start();
   for (const body of [{}, null, [], { mode: "active" }, { mode: "immediate", accountId: id }, { mode: "immediate", state: "active" },
     { mode: "immediate", scheduledFor: null }, { mode: "scheduled" }, { mode: "scheduled", scheduledFor: 1 },
+    { mode: "immediate", title: null }, { mode: "immediate", title: 5 }, { mode: "immediate", title: ["Ride"] }, { mode: "immediate", vehicleType: null },
+    { mode: "immediate", vehicleType: "car" }, { mode: "immediate", vehicleType: "Bicycle" }, { title: "Ride" }, { vehicleType: "bicycle" },
     ...["2099-01-01T00:00:00Z", "2099-01-01T06:00:00.000+06:00", "2099-02-30T00:00:00.000Z", "2099-01-01T24:00:00.000Z", "0000-01-01T00:00:00.000Z", "+010000-01-01T00:00:00.000Z"].map((scheduledFor) => ({ mode: "scheduled", scheduledFor }))]) {
-    const response = await request(url, "create", body); assert.equal(response.status, 400); await assertDocumentedResponse(response, path, "post");
+    const response = await request(url, "create", body); assert.equal(response.status, 400, JSON.stringify(body)); await assertDocumentedResponse(response, path, "post");
   }
   for (const [extra, status] of [[{ query: "?accountId=private-fixture-marker" }, 400], [{ headers: { "Content-Type": "text/plain" } }, 415], [{ raw: "{" }, 400]]) {
     const response = await request(url, "create", undefined, extra); assert.equal(response.status, status); await assertDocumentedResponse(response, path, "post");
@@ -116,8 +130,11 @@ test("real ride HTTP verification fails closed when disabled or opted in under p
 
 test("ride response contracts refuse extra/private fields, wrong mode/time combinations and state drift", async () => {
   const headers = { "Content-Type": "application/json", "Cache-Control": "no-store", "X-Request-Id": communityId };
-  const draft = { id, communityId, mode: "immediate", scheduledFor: null, state: "draft" };
-  for (const value of [{ ...draft, actorId: id }, { ...draft, state: "active" }, { ...draft, scheduledFor: instant }, { ...draft, mode: "scheduled" }]) {
+  const draft = { id, communityId, mode: "immediate", scheduledFor: null, title: null, vehicleType: null, state: "draft" };
+  await assertDocumentedResponse(new Response(JSON.stringify({ ...draft, title: "Sunday Hills Ride", vehicleType: "bicycle" }), { status: 201, headers }), path, "post");
+  const { title, ...untitled } = draft;
+  for (const value of [{ ...draft, actorId: id }, { ...draft, state: "active" }, { ...draft, scheduledFor: instant }, { ...draft, mode: "scheduled" },
+    untitled, { ...draft, title: "" }, { ...draft, title: "a".repeat(81) }, { ...draft, vehicleType: "car" }]) {
     await assert.rejects(assertDocumentedResponse(new Response(JSON.stringify(value), { status: 201, headers }), path, "post"));
   }
   const active = { id, communityId, state: "active", startedAt: instant, endedAt: null };

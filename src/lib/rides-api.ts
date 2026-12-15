@@ -2,8 +2,9 @@ import { createProfileApi, type ProfileFailure, type ProfileTransport } from "./
 
 export type CommunityRole = "Leader" | "Co-leader" | "Member";
 export type Community = Readonly<{ id: string; name: string; role: CommunityRole }>;
+export type RideVehicleType = "motorcycle" | "bicycle";
 export type Ride = Readonly<{ id: string; communityId: string; mode: "immediate" | "scheduled"; scheduledFor: string | null;
-  state: "draft" | "active" | "completed"; createdAt: string; startedAt: string | null; endedAt: string | null; joined: boolean }>;
+  title: string | null; vehicleType: RideVehicleType | null; state: "draft" | "active" | "completed"; createdAt: string; startedAt: string | null; endedAt: string | null; joined: boolean }>;
 export type RidePoint = Readonly<{ latitude: number; longitude: number }>;
 export type RideHistoryEntry = Readonly<{ ride: Ride; durationSeconds: number; destination: RidePoint | null; breakpointCount: number }>;
 export type RideStatistics = Readonly<{ completedRides: number; totalDurationSeconds: number; latestRideAt: string | null }>;
@@ -79,8 +80,11 @@ function point(value: unknown): RidePoint {
       typeof value.longitude !== "number" || !Number.isFinite(value.longitude) || Math.abs(value.longitude) > 180) fail("protocol");
   return Object.freeze({ latitude: value.latitude, longitude: value.longitude });
 }
+function rideTitle(value: unknown) { return value === null || (typeof value === "string" && value.length > 0 && Array.from(value).length <= 80); }
+function vehicleType(value: unknown) { return value === null || value === "motorcycle" || value === "bicycle"; }
 function ride(value: unknown, communityId: string): Ride {
-  if (!exact(value, "communityId,createdAt,endedAt,id,joined,mode,scheduledFor,startedAt,state") || !uuid(value.id) || value.communityId !== communityId ||
+  if (!exact(value, "communityId,createdAt,endedAt,id,joined,mode,scheduledFor,startedAt,state,title,vehicleType") || !uuid(value.id) || value.communityId !== communityId ||
+      !rideTitle(value.title) || !vehicleType(value.vehicleType) ||
       !["immediate", "scheduled"].includes(value.mode as string) || !["draft", "active", "completed"].includes(value.state as string) ||
       !instant(value.createdAt) || !(value.scheduledFor === null || instant(value.scheduledFor)) ||
       !(value.startedAt === null || instant(value.startedAt)) || !(value.endedAt === null || instant(value.endedAt)) || typeof value.joined !== "boolean" ||
@@ -409,7 +413,8 @@ export function createRidesApi(options: Options) {
     async create(communityId: string, input: RideIntent, key: string, signal?: AbortSignal) {
       identifier(key);
       const value = await request(path(communityId), "POST", input, key, signal);
-      if (!exact(value, "communityId,id,mode,scheduledFor,state") || !uuid(value.id) || value.communityId !== communityId || value.state !== "draft" ||
+      if (!exact(value, "communityId,id,mode,scheduledFor,state,title,vehicleType") || !uuid(value.id) || value.communityId !== communityId || value.state !== "draft" ||
+          value.title !== null || value.vehicleType !== null ||
           value.mode !== input.mode || value.scheduledFor !== (input.mode === "scheduled" ? input.scheduledFor : null)) return fail("protocol");
       return value.id;
     },

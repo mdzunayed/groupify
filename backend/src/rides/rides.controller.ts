@@ -1,7 +1,7 @@
 import { BadRequestException, Body, Controller, HttpCode, Param, Post, Req, Res, UnsupportedMediaTypeException } from "@nestjs/common";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import { RideCreationService } from "./ride-creation.service";
+import { RideCreationService, rideVehicleTypes } from "./ride-creation.service";
 import { RideLifecycleService, type RideLifecycle } from "./ride-lifecycle.service";
 
 @Controller("v1/communities/:communityId/rides")
@@ -25,21 +25,35 @@ export class RidesController {
     const authorization = this.request(request, body, true);
     if (!body || typeof body !== "object" || Array.isArray(body)) throw new BadRequestException("Ride intent is invalid");
     const value = body as Record<string, unknown>;
-    const keys = Object.keys(value).sort().join(",");
+    const own = Object.keys(value);
+    const keys = own.filter((key) => key !== "title" && key !== "vehicleType").sort().join(",");
+    // Title and ride type are optional descriptive fields; the service owns their normalization and limits.
+    const details: Record<string, unknown> = {};
+    if (own.includes("title")) {
+      if (typeof value.title !== "string") throw new BadRequestException("Ride title is invalid");
+      details.title = value.title;
+    }
+    if (own.includes("vehicleType")) {
+      if (typeof value.vehicleType !== "string" || !(rideVehicleTypes as readonly string[]).includes(value.vehicleType)) {
+        throw new BadRequestException("Ride type is invalid");
+      }
+      details.vehicleType = value.vehicleType;
+    }
     let intent;
-    if (value.mode === "immediate" && keys === "mode") intent = { mode: "immediate" };
+    if (value.mode === "immediate" && keys === "mode") intent = { mode: "immediate", ...details };
     else if (value.mode === "scheduled" && keys === "mode,scheduledFor" && typeof value.scheduledFor === "string" &&
         /^(?!0000)[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$/.test(value.scheduledFor)) {
       const scheduledFor = new Date(value.scheduledFor);
       if (!Number.isFinite(scheduledFor.getTime()) || scheduledFor.toISOString() !== value.scheduledFor) throw new BadRequestException("Ride schedule is invalid");
-      intent = { mode: "scheduled", scheduledFor };
+      intent = { mode: "scheduled", scheduledFor, ...details };
     } else throw new BadRequestException("Ride intent is invalid");
     const key = request.headers["idempotency-key"];
     const ride = key === undefined
       ? await this.rides.create(authorization, communityId, intent)
       : await this.rides.create(authorization, communityId, intent, key);
     response.setHeader("Cache-Control", "no-store");
-    return { id: ride.id, communityId: ride.communityId, mode: ride.mode, scheduledFor: ride.scheduledFor, state: ride.state };
+    return { id: ride.id, communityId: ride.communityId, mode: ride.mode, scheduledFor: ride.scheduledFor,
+      title: ride.title, vehicleType: ride.vehicleType, state: ride.state };
   }
 
   private result(response: ServerResponse, ride: RideLifecycle) {

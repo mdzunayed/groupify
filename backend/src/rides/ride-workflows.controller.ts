@@ -6,7 +6,8 @@ import { RideQueryService, type RideSummary } from "./ride-query.service";
 import { RideParticipationService } from "./ride-participation.service";
 
 function summary(ride: RideSummary) {
-  return { id: ride.id, communityId: ride.communityId, mode: ride.mode, scheduledFor: ride.scheduledFor, state: ride.state,
+  return { id: ride.id, communityId: ride.communityId, mode: ride.mode, scheduledFor: ride.scheduledFor,
+    title: ride.title, vehicleType: ride.vehicleType, state: ride.state,
     createdAt: ride.createdAt, startedAt: ride.startedAt, endedAt: ride.endedAt, joined: ride.joined };
 }
 
