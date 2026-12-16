@@ -77,6 +77,12 @@ Use the Node version in the repository's `.nvmrc` and Docker Compose. From `back
 3. Set `DATABASE_URL` to the local `groupify` database using the `groupify` user and the URL-encoded password. Set `REDIS_URL` to `redis://127.0.0.1:6379`. Set `MONGODB_URI` and `MONGODB_DATABASE`, `GROUPIFY_DEV_AUTH_ENABLED=true`, and `NODE_ENV=development` for local account login. The optional `POSTGRES_PORT`, `REDIS_PORT`, and `MONGO_PORT` variables change the published local ports.
 4. Run `npm run migrate:up`, `npm run build`, and `npm start`. The server binds to `127.0.0.1:3000` by default; `HOST` and `PORT` can override this.
 
+Instead of setting the variables in every shell, you can copy `.env.example` to `.env` (git-ignored, never commit it), fill it in,
+and use `npm run migrate:local` and `npm run start:local`, which read it. Variables already set in the shell take precedence.
+If PostgreSQL or MongoDB is already installed on the machine (common on Windows), it holds port 5432 or 27017 and Docker cannot
+start that container: set `POSTGRES_PORT=5433` (or `MONGO_PORT`) for `docker compose up` and use the same port in the URL. Every
+request then answers 503 until `GET /health/ready` returns `{"status":"ok"}`.
+
 In a managed environment whose HTTPS proxy uses a private CA, set `GROUPIFY_CONTAINER_BUILD_CA` to the CA certificate path for `npm run test:container` or `npm run test:integration:docker`. The Docker build mounts it as a BuildKit secret for dependency installation; TLS verification stays enabled and the certificate is not copied into the image.
 
 The checked-in Compose configuration is for local development. Its ports bind to loopback, and its Redis instance has no authentication. Production hosting, access controls, TLS and secret handling must be configured separately; they are not selected or proven by this setup.

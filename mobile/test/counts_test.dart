@@ -128,6 +128,44 @@ void main() {
     expect(find.text('You and 2 others joined'), findsOneWidget);
   });
 
+  testWidgets('Home names the rides in Community Activity and the live ride on its map card', (tester) async {
+    await open(tester, const HomeScreen());
+    expect(find.text('Ride started: Riverside Cycle'), findsOneWidget);
+    // One line per ride, at its latest step: the started ride is not also listed as planned.
+    expect(find.text('Ride started: Sunday Hills Ride'), findsOneWidget);
+    expect(find.text('New ride planned: Sunday Hills Ride'), findsNothing);
+    expect(find.text('New ride planned: Hilltop Sunrise Ride'), findsOneWidget);
+    expect(find.text('Live · Riverside Cycle'), findsOneWidget);
+    expect(find.text('Tap to see riders on the live map'), findsOneWidget);
+    expect(find.textContaining('Scheduled ride'), findsNothing);
+  });
+
+  test('Community Activity never invents a name for an untitled ride', () {
+    final untitled = Ride.fromJson(ride(planned, mountain, 'draft'));
+    expect(activityText(untitled, RideActivity.planned), 'New ride planned');
+    expect(activityText(Ride.fromJson(ride(planned, mountain, 'draft', title: 'Hilltop Sunrise')), RideActivity.planned),
+      'New ride planned: Hilltop Sunrise');
+    expect(activityText(Ride.fromJson(ride(lakeside, mountain, 'completed', title: 'Lakeside Loop')), RideActivity.completed),
+      'Ride completed: Lakeside Loop');
+  });
+
+  testWidgets('Home says when some communities could not load', (tester) async {
+    final partial = ApiClient(baseUrl: 'https://api.test', tokenProvider: () => 'token', client: MockClient((request) async =>
+      switch ((request.method, request.url.path)) {
+        ('POST', '/v1/accounts/bootstrap') => json({'accountId': '33333333-3333-4333-8333-333333333333'}),
+        ('GET', '/v1/me/communities') => json({'communities': [
+          {'id': mountain, 'name': 'Mountain Riders', 'role': 'Member', 'memberCount': 248}], 'nextCursor': null}),
+        _ => json({'statusCode': 503, 'code': 'SERVICE_UNAVAILABLE', 'message': 'Unavailable'}, 503),
+      }));
+    await tester.binding.setSurfaceSize(const Size(430, 1400));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(AuthScope(auth: AuthController(api: partial), child: MaterialApp(theme: buildTheme(),
+      home: ShellScope(select: (_, {rides}) {}, child: const Scaffold(body: HomeScreen())))));
+    await tester.pumpAndSettle();
+    expect(find.textContaining("couldn't load"), findsOneWidget);
+    expect(find.text('No rides planned yet'), findsOneWidget);
+  });
+
   testWidgets('Ride Details counts the participants of a live ride', (tester) async {
     await open(tester, RideScreen(community: Community(id: mountain, name: 'Mountain Riders', role: CommunityRole.member), rideId: hills));
     expect(find.text(' · 18 participants'), findsOneWidget);

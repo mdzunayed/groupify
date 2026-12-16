@@ -12,6 +12,20 @@ import 'ride_screen.dart';
 import 'rides_screen.dart';
 import 'shell.dart';
 
+enum RideActivity { planned, started, completed }
+
+/// One line of Community Activity, naming the ride as in design 04 ("New ride planned: Hilltop Sunrise").
+/// Rides created without a title are described without inventing one.
+String activityText(Ride ride, RideActivity activity) {
+  final name = ride.name?.trim();
+  final named = name != null && name.isNotEmpty;
+  return switch (activity) {
+    RideActivity.planned => named ? 'New ride planned: $name' : 'New ride planned',
+    RideActivity.started => named ? 'Ride started: $name' : 'A ride started',
+    RideActivity.completed => named ? 'Ride completed: $name' : 'A ride was completed',
+  };
+}
+
 /// 04 · Home Dashboard.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -97,11 +111,11 @@ class _HomeScreenState extends State<HomeScreen> {
           _QuickAction(icon: Icons.warning_amber_rounded, label: 'SOS', danger: true,
             onTap: live == null ? null : () => _openLive(live, sos: true)),
         ]),
-        if (live == null && overview != null) Padding(padding: const EdgeInsets.only(top: Space.sm),
+        if (live == null && !(_loading && overview == null)) Padding(padding: const EdgeInsets.only(top: Space.sm),
           child: Text('PTT and SOS turn on when you join a live ride.', style: AppText.caption.copyWith(fontWeight: FontWeight.w400))),
       ]),
 
-      _MapCard(live: live != null, onTap: live == null ? () => shell.select(AppTab.rides) : () => _openLive(live)),
+      _MapCard(live: live?.ride, onTap: live == null ? () => shell.select(AppTab.rides) : () => _openLive(live)),
 
       Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Semantics(header: true, child: const Text('Upcoming Ride', style: AppText.section)),
@@ -115,6 +129,12 @@ class _HomeScreenState extends State<HomeScreen> {
             message: overview.communities.isEmpty ? 'Create or join a community to ride together.' : 'Plan a ride and it will show up here.',
             actionLabel: overview.communities.isEmpty ? 'Groups' : 'Plan',
             onAction: overview.communities.isEmpty ? () => shell.select(AppTab.groups) : _createRide),
+        // Rides from communities that failed to load are missing, not absent: say so rather than look complete.
+        if (overview != null && overview.partial) Padding(padding: const EdgeInsets.only(top: Space.sm), child: Row(children: [
+          Expanded(child: Text("Some of your communities couldn't load, so rides may be missing.",
+            style: AppText.caption.copyWith(fontWeight: FontWeight.w400))),
+          TextButton(onPressed: _loading ? null : _load, child: const Text('Retry')),
+        ])),
       ]),
 
       Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -132,11 +152,11 @@ class _HomeScreenState extends State<HomeScreen> {
         message: 'Community activity appears once your rides load.')];
     }
     final entries = <({CommunityRide item, String text, DateTime at})>[
-      for (final item in overview.rides) ...[
-        (item: item, text: 'New ride planned: ${item.ride.scheduled ? 'Scheduled ride' : 'Immediate ride'}', at: item.ride.createdAt),
-        if (item.ride.startedAt != null) (item: item, text: 'A ride is live now', at: item.ride.startedAt!),
-        if (item.ride.endedAt != null) (item: item, text: 'Ride completed', at: item.ride.endedAt!),
-      ],
+      // Each ride appears once, at its latest step, so one busy ride does not crowd out the rest.
+      for (final item in overview.rides)
+        if (item.ride.endedAt != null) (item: item, text: activityText(item.ride, RideActivity.completed), at: item.ride.endedAt!)
+        else if (item.ride.startedAt != null) (item: item, text: activityText(item.ride, RideActivity.started), at: item.ride.startedAt!)
+        else (item: item, text: activityText(item.ride, RideActivity.planned), at: item.ride.createdAt),
     ]..sort((a, b) => b.at.compareTo(a.at));
     if (entries.isEmpty) {
       return [const InlineState(icon: Icons.groups_outlined, title: 'No recent activity', message: 'New rides in your communities will show up here.')];
@@ -191,31 +211,36 @@ class _QuickAction extends StatelessWidget {
 }
 
 /// The design's "Nearby Riders" map. Rider positions are only shared during an active ride,
-/// so outside one this is an illustration with no markers.
+/// so outside one this is an illustration with no markers. During the rider's live ride it names that ride and
+/// leads to the live map; positions themselves stay on the live screen, where the rider chooses to see them.
 class _MapCard extends StatelessWidget {
   const _MapCard({required this.live, required this.onTap});
-  final bool live;
+  final Ride? live;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Semantics(button: true, label: live ? 'Open your live ride' : 'Start or join a ride', excludeSemantics: true,
+    final ride = live;
+    final caption = ride == null ? 'Riders show here during an active ride' : 'Tap to see riders on the live map';
+    return Semantics(button: true, label: ride == null ? 'Start or join a ride' : 'Open the live map of ${ride.title}',
+      excludeSemantics: true,
       child: OutlineCard(padding: EdgeInsets.zero, onTap: onTap, child: SizedBox(height: 176, child: Stack(fit: StackFit.expand, children: [
         Image.asset('assets/images/map-preview.png', fit: BoxFit.cover),
-        Positioned(top: Space.md, left: Space.md, child: Container(
+        Positioned(top: Space.md, left: Space.md, right: Space.md, child: Align(alignment: Alignment.centerLeft, child: Container(
           padding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.sm),
           decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(999),
             boxShadow: [BoxShadow(color: AppColors.ink.withValues(alpha: 0.08), blurRadius: 8, offset: const Offset(0, 2))]),
-          child: Text(live ? 'Your ride, live' : 'Nearby Riders', style: const TextStyle(fontFamily: 'Montserrat', fontSize: 14, fontWeight: FontWeight.w600)),
-        )),
-        if (live) Align(alignment: const Alignment(0.2, 0.1), child: Container(width: 52, height: 52, alignment: Alignment.center,
+          child: Text(ride == null ? 'Nearby Riders' : 'Live · ${ride.title}', maxLines: 1, overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontFamily: 'Montserrat', fontSize: 14, fontWeight: FontWeight.w600)),
+        ))),
+        if (ride != null) Align(alignment: const Alignment(0.2, 0.1), child: Container(width: 52, height: 52, alignment: Alignment.center,
           decoration: BoxDecoration(color: AppColors.brand.withValues(alpha: 0.2), shape: BoxShape.circle),
           child: Container(width: 36, height: 36, decoration: BoxDecoration(color: AppColors.brand, shape: BoxShape.circle,
-            border: Border.all(color: Colors.white, width: 3)), child: const Icon(Icons.navigation, size: 18, color: Colors.white))))
-        else Positioned(left: Space.md, right: Space.md, bottom: Space.md, child: Center(child: Container(
+            border: Border.all(color: Colors.white, width: 3)), child: const Icon(Icons.navigation, size: 18, color: Colors.white)))),
+        Positioned(left: Space.md, right: Space.md, bottom: Space.md, child: Center(child: Container(
           padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: Space.xs),
           decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.88), borderRadius: BorderRadius.circular(999)),
-          child: const Text('Riders show here during an active ride', style: AppText.caption)))),
+          child: Text(caption, style: AppText.caption, maxLines: 1, overflow: TextOverflow.ellipsis)))),
       ]))));
   }
 }
