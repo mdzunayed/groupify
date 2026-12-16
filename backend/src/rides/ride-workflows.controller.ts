@@ -1,6 +1,7 @@
 import { BadRequestException, Body, Controller, Get, HttpCode, Param, Post, Req, Res, UnsupportedMediaTypeException } from "@nestjs/common";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
+import type { CommunityMember } from "../communities/community-members.service";
 import { pageCursor } from "../http/page-cursor";
 import { RideQueryService, type RideSummary } from "./ride-query.service";
 import { RideParticipationService } from "./ride-participation.service";
@@ -60,8 +61,10 @@ export class RideWorkflowsController {
     pageCursor(request);
     const value = await this.queries.participants(request.headers.authorization, communityId, rideId);
     response.setHeader("Cache-Control", "no-store");
-    return { participants: value.participants.map((member) => ({ accountId: member.accountId, displayName: member.displayName,
-      role: member.role, photoDigest: member.photoDigest })), others: value.others };
+    const member = (entry: CommunityMember) => ({ accountId: entry.accountId, displayName: entry.displayName, role: entry.role,
+      photoDigest: entry.photoDigest });
+    return { participants: value.participants.map(member), others: value.others,
+      plannedBy: value.plannedBy === null ? null : member(value.plannedBy) };
   }
 
   private async change(communityId: string, rideId: string, body: unknown, request: IncomingMessage, response: ServerResponse, joining: boolean) {

@@ -239,7 +239,8 @@ class ApiClient {
   Future<RideRiders> participants(String communityId, String rideId) async {
     final data = await _json('GET', '/v1/communities/$communityId/rides/$rideId/participants');
     return _parse(() => RideRiders((data['participants'] as List).map((e) => Member.fromJson(e as Map<String, dynamic>)).toList(),
-      data['others'] as int));
+      data['others'] as int,
+      plannedBy: data['plannedBy'] == null ? null : Member.fromJson(data['plannedBy'] as Map<String, dynamic>)));
   }
 
   Future<({CommunityRole role, Page<Ride> rides})> rides(String communityId, {String? after}) async {

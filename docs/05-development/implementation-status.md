@@ -29,6 +29,14 @@ See the newest dated entry for `task/p5-retention-policy-contract` and the
 historical commit snapshots; later recorded hosted results supersede their earlier
 pending CI statements. Implementations remain in review; acceptance belongs to the owner.
 
+## 2026-12-16 — Ride Leader on Ride Details
+
+The owner chose to show the rider who planned a ride as its Ride Leader
+([ADR-074](../01-architecture/architecture-decisions/ADR-074-ride-leader-label.md)). The ride participant list now also
+names the planner, under the same visibility rule, with no database change. Ride Details' Overview opens with the design's
+Ride Leader card, and "Your Community" moved below the breakpoints. It is a label only and grants nothing. Backend unit
+(86) and database (182) checks and app tests (164) passed; the container smoke check runs in CI.
+
 ## 2026-12-16 — Riders' names and pictures within their community
 
 Members of a community can now see each other's display names and pictures, and nobody else can

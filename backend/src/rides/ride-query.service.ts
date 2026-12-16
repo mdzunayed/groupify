@@ -69,14 +69,26 @@ export class RideQueryService {
    * The riders of one ride, named for the rest of their community (ADR-073). An active ride lists the riders on it now, as
    * its count does; a completed ride lists everyone who joined it and is still an active member. Anyone counted but not
    * listed, such as a rider who has since left the community, is only counted in `others`. A draft has no riders yet.
+   * `plannedBy` is the member who created the ride, shown as its Ride Leader (ADR-074); it is a label only and grants
+   * nothing, and it is null once they are no longer an active member.
    */
   participants(authorization: unknown, communityId: unknown, rideId: unknown) {
     return this.communities.withMembership(authorization, communityId, async (client, context) => {
       uuid(rideId);
       // One statement, so the list and the count come from the same moment.
-      const result = await client.query<{ state: RideRow["state"]; participant_count: number } & Partial<MemberRow>>(`
-        SELECT r.state, ${participantCount} AS participant_count, listed.account_id, listed.role, listed.display_name, listed.photo_digest
+      type PlannerRow = { planner_id: string | null; planner_role: MemberRow["role"] | null; planner_name: string | null; planner_photo: string | null };
+      const result = await client.query<{ state: RideRow["state"]; participant_count: number } & PlannerRow & Partial<MemberRow>>(`
+        SELECT r.state, ${participantCount} AS participant_count, listed.account_id, listed.role, listed.display_name, listed.photo_digest,
+          planner.account_id AS planner_id, planner.role AS planner_role, planner.display_name AS planner_name, planner.photo_digest AS planner_photo
         FROM rides r
+        LEFT JOIN LATERAL (
+          SELECT m.account_id, m.role, profile.display_name, photo.digest AS photo_digest
+          FROM community_memberships m
+          JOIN accounts a ON a.id = m.account_id AND a.state = 'active'
+          LEFT JOIN rider_profiles profile ON profile.account_id = m.account_id
+          LEFT JOIN rider_profile_photos photo ON photo.account_id = m.account_id
+          WHERE m.community_id = r.community_id AND m.account_id = r.created_by
+        ) planner ON true
         LEFT JOIN LATERAL (
           SELECT p.account_id, m.role, profile.display_name, photo.digest AS photo_digest, p.first_joined_at
           FROM ride_participants p
@@ -93,7 +105,10 @@ export class RideQueryService {
       `, [context.communityId, rideId]);
       if (!result.rows[0]) throw new NotFoundException("Ride is unavailable");
       const participants = Object.freeze(result.rows.filter((row): row is typeof row & MemberRow => row.account_id != null).map(memberOutput));
-      return Object.freeze({ participants, others: Math.max(0, result.rows[0].participant_count - participants.length) });
+      const first = result.rows[0];
+      const plannedBy = first.planner_id === null ? null : memberOutput({ account_id: first.planner_id, role: first.planner_role!,
+        display_name: first.planner_name, photo_digest: first.planner_photo });
+      return Object.freeze({ participants, others: Math.max(0, first.participant_count - participants.length), plannedBy });
     });
   }
 

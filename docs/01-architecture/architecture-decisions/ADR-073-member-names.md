@@ -36,8 +36,8 @@ and the count come from one statement, so they agree.
   leave the ride. Anyone without saved rider details, or never on the list, keeps the short code.
 - Pictures are cached by digest, so an unchanged picture is fetched once and a changed one again.
 
-**Not included.** The designs' Ride Leader card on Ride Details: separate ride leadership is still open (ADR-025), and
-calling a rider needs a phone-sharing decision (D8). Announcements (B7) are also not included.
+**Not included.** The designs' Ride Leader card on Ride Details is [ADR-074](ADR-074-ride-leader-label.md). Calling a
+rider needs a phone-sharing decision (D8). Announcements (B7) are also not included.
 
 **Privacy.** Only current members of the same community see a name or picture, and only the name and picture. Answers
 are `no-store`. If the owner chooses "Only on the same ride", the members routes and the Members chip are removed and

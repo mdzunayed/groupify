@@ -71,9 +71,12 @@ class Member {
 /// The riders of one ride: an active ride lists the riders on it now, a finished ride everyone who joined it and is
 /// still a member. [others] are counted in the ride's total but not named, such as riders who have left the community.
 class RideRiders {
-  RideRiders(this.participants, this.others);
+  RideRiders(this.participants, this.others, {this.plannedBy});
   final List<Member> participants;
   final int others;
+
+  /// The member who planned the ride, shown as its Ride Leader (ADR-074); null once they are no longer a member.
+  final Member? plannedBy;
 }
 
 enum RideState { draft, active, completed }

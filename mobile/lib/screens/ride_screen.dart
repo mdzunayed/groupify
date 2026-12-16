@@ -53,7 +53,7 @@ class _RideScreenState extends State<RideScreen> {
       if (mounted) setState(() => _error = error);
       return;
     }
-    if (_ride?.state != RideState.draft) await _loadRiders();
+    await _loadRiders();
     try {
       final route = await api.route(widget.community.id, widget.rideId);
       if (mounted) setState(() => _route = route);
@@ -238,23 +238,7 @@ class _RideScreenState extends State<RideScreen> {
       total += leg;
     }
     return [
-      const SubHeading('Your Community'),
-      const SizedBox(height: Space.md),
-      Row(children: [
-        ClipOval(child: Artwork(seed: widget.community.id, width: 64, height: 64, radius: 0)),
-        const SizedBox(width: Space.lg),
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(widget.community.name, style: AppText.title.copyWith(fontSize: 18), maxLines: 1, overflow: TextOverflow.ellipsis),
-          Row(children: [
-            Flexible(child: Text('You are ${role == CommunityRole.member ? 'a Member' : 'the ${role.label}'}', style: AppText.muted,
-              maxLines: 1, overflow: TextOverflow.ellipsis)),
-            if (role == CommunityRole.leader) const Padding(padding: EdgeInsets.only(left: Space.xs),
-              child: Icon(Icons.workspace_premium, size: 18, color: Color(0xFFF59E0B), semanticLabel: 'Leader')),
-          ]),
-        ])),
-        RoundIcon(icon: Icons.groups_outlined, label: 'Back to ${widget.community.name}', onPressed: () => Navigator.of(context).pop()),
-      ]),
-      const Padding(padding: EdgeInsets.symmetric(vertical: Space.lg), child: Divider(height: 1, color: AppColors.border)),
+      ..._leader(),
       const SubHeading('Route'),
       const SizedBox(height: Space.sm),
       ..._routeStates(),
@@ -287,9 +271,50 @@ class _RideScreenState extends State<RideScreen> {
             : 'Distances are straight lines between stops, not road distances.', style: AppText.caption),
       ],
       const Padding(padding: EdgeInsets.symmetric(vertical: Space.lg), child: Divider(height: 1, color: AppColors.border)),
+      const SubHeading('Your Community'),
+      const SizedBox(height: Space.md),
+      Row(children: [
+        ClipOval(child: Artwork(seed: widget.community.id, width: 64, height: 64, radius: 0)),
+        const SizedBox(width: Space.lg),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(widget.community.name, style: AppText.title.copyWith(fontSize: 18), maxLines: 1, overflow: TextOverflow.ellipsis),
+          Row(children: [
+            Flexible(child: Text('You are ${role == CommunityRole.member ? 'a Member' : 'the ${role.label}'}', style: AppText.muted,
+              maxLines: 1, overflow: TextOverflow.ellipsis)),
+            if (role == CommunityRole.leader) const Padding(padding: EdgeInsets.only(left: Space.xs),
+              child: Icon(Icons.workspace_premium, size: 18, color: AppColors.crown, semanticLabel: 'Leader')),
+          ]),
+        ])),
+        RoundIcon(icon: Icons.groups_outlined, label: 'Back to ${widget.community.name}', onPressed: () => Navigator.of(context).pop()),
+      ]),
+      const Padding(padding: EdgeInsets.symmetric(vertical: Space.lg), child: Divider(height: 1, color: AppColors.border)),
       const SubHeading('Ride Activity'),
       const SizedBox(height: Space.md),
       ..._activity(ride),
+    ];
+  }
+
+  /// Design 09's Ride Leader: the member who planned the ride. Calling them is not part of rides (D8).
+  List<Widget> _leader() {
+    final leader = _riders?.plannedBy;
+    if (leader == null) return const [];
+    final you = leader.accountId == AuthScope.read(context).api.appAccountId;
+    return [
+      const SubHeading('Ride Leader'),
+      const SizedBox(height: Space.md),
+      Semantics(container: true, label: '${leader.name}${you ? ', you' : ''}, Ride Leader', child: ExcludeSemantics(child: Row(children: [
+        MemberAvatar(communityId: widget.community.id, member: leader, radius: 32),
+        const SizedBox(width: Space.lg),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Flexible(child: Text(you ? '${leader.name} (you)' : leader.name, style: AppText.title.copyWith(fontSize: 18),
+              maxLines: 1, overflow: TextOverflow.ellipsis)),
+            const Padding(padding: EdgeInsets.only(left: Space.xs), child: Icon(Icons.workspace_premium, size: 18, color: AppColors.crown)),
+          ]),
+          const Text('Ride Leader', style: AppText.muted),
+        ])),
+      ]))),
+      const Padding(padding: EdgeInsets.symmetric(vertical: Space.lg), child: Divider(height: 1, color: AppColors.border)),
     ];
   }
 

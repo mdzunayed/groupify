@@ -1203,7 +1203,7 @@
           "Rides"
         ],
         "summary": "List the riders of a community ride",
-        "description": "List the riders of one ride for the rest of their community (ADR-073). Requires current verified development session, active mapped account and current community membership. An active ride lists the riders on it now (joined and not left, still members, with active accounts), as participantCount counts them. A completed ride lists everyone who joined it and is still a member with an active account. A draft has no riders. Riders who are counted but not listed, such as someone who has since left the community, appear only in others. Sorted by role, then first join, then account ID; at most 1000 are listed.",
+        "description": "List the riders of one ride for the rest of their community (ADR-073). Requires current verified development session, active mapped account and current community membership. An active ride lists the riders on it now (joined and not left, still members, with active accounts), as participantCount counts them. A completed ride lists everyone who joined it and is still a member with an active account. A draft has no riders. Riders who are counted but not listed, such as someone who has since left the community, appear only in others. Sorted by role, then first join, then account ID; at most 1000 are listed. plannedBy names the member who created the ride, as its Ride Leader (ADR-074).",
         "security": [
           {
             "DevelopmentBearer": []
@@ -4305,7 +4305,8 @@
         "additionalProperties": false,
         "required": [
           "participants",
-          "others"
+          "others",
+          "plannedBy"
         ],
         "properties": {
           "participants": {
@@ -4319,6 +4320,45 @@
             "type": "integer",
             "minimum": 0,
             "description": "Riders included in the ride's participantCount who are not listed."
+          },
+          "plannedBy": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": false,
+            "required": [
+              "accountId",
+              "displayName",
+              "role",
+              "photoDigest"
+            ],
+            "properties": {
+              "accountId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "displayName": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "nullable": true,
+                "description": "The rider's own profile name; null when the member has not created a profile."
+              },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "Leader",
+                  "Co-leader",
+                  "Member"
+                ]
+              },
+              "photoDigest": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$",
+                "nullable": true,
+                "description": "Changes whenever the picture changes; null when the member has no picture."
+              }
+            },
+            "description": "The member who created the ride, shown as its Ride Leader (ADR-074). A label only: it grants nothing. Null once they are no longer a member with an active account."
           }
         }
       },

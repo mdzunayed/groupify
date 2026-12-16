@@ -67,10 +67,12 @@ ApiClient api(List<String> calls) => ApiClient(baseUrl: 'https://api.test', toke
       ('GET', '/v1/communities/$c/rides/$planned') => json({'role': 'Co-leader', 'ride': ride(planned, 'draft')}),
       ('GET', '/v1/communities/$c/rides/$live/participants') => json({'participants': [
         member(leader, 'Rohan M.', 'Leader', photo: digest), member(me, 'Zunayed', 'Co-leader'), member(tania, 'Tania A.', 'Member'),
-      ], 'others': 0}),
+      ], 'others': 0, 'plannedBy': member(leader, 'Rohan M.', 'Leader', photo: digest)}),
       ('GET', '/v1/communities/$c/rides/$done/participants') => json({'participants': [
         member(leader, 'Rohan M.', 'Leader', photo: digest), member(me, 'Zunayed', 'Co-leader'),
-      ], 'others': 1}),
+      ], 'others': 1, 'plannedBy': null}),
+      ('GET', '/v1/communities/$c/rides/$planned/participants') =>
+        json({'participants': [], 'others': 0, 'plannedBy': member(me, 'Zunayed', 'Co-leader')}),
       ('GET', '/v1/communities/$c/rides/$live/route' || '/v1/communities/$c/rides/$done/route' || '/v1/communities/$c/rides/$planned/route') =>
         json({'id': live, 'communityId': c, 'revision': 0, 'destination': null, 'breakpoints': []}),
       ('GET', '/v1/communities/$c/rides/$live/emergencies/active') => json({'rideId': live, 'emergencies': [], 'nextCursor': null}),
@@ -112,6 +114,8 @@ void main() {
 
   test('members are read with their own names, and riders without details keep a short label', () {
     final named = Member.fromJson(member(leader, 'Rohan M.', 'Leader', photo: digest));
+    // A ride's planner comes with its participants, and may be missing.
+    expect(RideRiders([], 0, plannedBy: named).plannedBy, same(named));
     expect([named.name, named.role, named.photoDigest], ['Rohan M.', CommunityRole.leader, digest]);
     final unnamed = Member.fromJson(member(nameless, null, 'Member'));
     expect([unnamed.name, unnamed.photoDigest], ['Rider ·beef', null]);
@@ -177,6 +181,10 @@ void main() {
     await open(tester, api([]), RideScreen(community: community, rideId: live));
     expect(find.text('Ride Activity'), findsOneWidget);
     expect(find.text('Ride started'), findsOneWidget);
+    // The rider who planned the ride leads it, as in design 09.
+    expect(find.text('Ride Leader'), findsNWidgets(2));
+    expect(find.bySemanticsLabel('Rohan M., Ride Leader'), findsOneWidget);
+    expect(find.text('Your Community'), findsOneWidget);
     await tester.tap(find.text('Participants (3)'));
     await tester.pumpAndSettle();
     expect(find.text('Rohan M.'), findsOneWidget);
@@ -187,19 +195,21 @@ void main() {
 
   testWidgets('a finished ride counts riders who are no longer members without naming them', (tester) async {
     await open(tester, api([]), RideScreen(community: community, rideId: done));
+    // Its planner has left the community, so there is no Ride Leader to show.
+    expect(find.text('Ride Leader'), findsNothing);
     await tester.tap(find.text('Participants (3)'));
     await tester.pumpAndSettle();
     expect(find.text('Rohan M.'), findsOneWidget);
     expect(find.text('1 more rider took part who is no longer in this community.'), findsOneWidget);
   });
 
-  testWidgets('nobody has joined a planned ride yet', (tester) async {
-    final calls = <String>[];
-    await open(tester, api(calls), RideScreen(community: community, rideId: planned));
+  testWidgets('a planned ride shows who will lead it, and nobody has joined it yet', (tester) async {
+    await open(tester, api([]), RideScreen(community: community, rideId: planned));
+    expect(find.bySemanticsLabel('Zunayed, you, Ride Leader'), findsOneWidget);
+    expect(find.text('Zunayed (you)'), findsOneWidget);
     await tester.tap(find.text('Participants'));
     await tester.pumpAndSettle();
     expect(find.text('Nobody has joined yet'), findsOneWidget);
-    expect(calls.where((call) => call.endsWith('/participants')), isEmpty);
   });
 
   testWidgets('the live ride lists riders by name, and chat names who wrote', (tester) async {

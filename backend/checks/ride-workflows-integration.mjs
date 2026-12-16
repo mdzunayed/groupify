@@ -225,28 +225,34 @@ test("ride participants are named by role and join order, and a finished ride ke
   const participantsPath = `${scope}/{rideId}/participants`;
   const riders = async (id, actor = first) => checked(await request(`${base(id)}/participants`, "GET", undefined, actor), 200, participantsPath);
   const ride = await draft();
-  assert.deepEqual(await riders(ride.id, member), { participants: [], others: 0 });
+  assert.deepEqual(await riders(ride.id, member), { participants: [], others: 0, plannedBy: { accountId: accounts[0], displayName: "Rohan M.", role: "Leader", photoDigest: digest } });
   await command(ride.id, "start");
   for (const actor of [member, second, first]) await command(ride.id, "join", actor);
   const leader = { accountId: accounts[0], displayName: "Rohan M.", role: "Leader", photoDigest: digest };
   const coLeader = { accountId: accounts[1], displayName: null, role: "Co-leader", photoDigest: null };
   const rider = { accountId: accounts[2], displayName: "Tania A.", role: "Member", photoDigest: null };
-  assert.deepEqual(await riders(ride.id, member), { participants: [leader, coLeader, rider], others: 0 });
+  assert.deepEqual(await riders(ride.id, member), { participants: [leader, coLeader, rider], others: 0, plannedBy: leader });
+  // The rider who planned a ride is its Ride Leader, shown with their current role.
+  const planned = await draft(undefined, { mode: "immediate" }, second);
+  assert.deepEqual((await riders(planned.id)).plannedBy, coLeader);
   // Roles are the current community roles; within a role, riders follow the order they first joined.
   await admin.query("UPDATE community_memberships SET role = 'Member' WHERE community_id = $1 AND account_id = $2", [community, accounts[1]]);
   const demoted = { ...coLeader, role: "Member" };
-  assert.deepEqual(await riders(ride.id), { participants: [leader, rider, demoted], others: 0 });
+  assert.deepEqual(await riders(ride.id), { participants: [leader, rider, demoted], others: 0, plannedBy: leader });
   await command(ride.id, "leave", second);
-  assert.deepEqual(await riders(ride.id), { participants: [leader, rider], others: 0 });
+  assert.deepEqual(await riders(ride.id), { participants: [leader, rider], others: 0, plannedBy: leader });
   assert.equal((await detail(ride.id)).ride.participantCount, 2);
   await command(ride.id, "end");
-  assert.deepEqual(await riders(ride.id), { participants: [leader, rider, demoted], others: 0 });
+  assert.deepEqual(await riders(ride.id), { participants: [leader, rider, demoted], others: 0, plannedBy: leader });
+  assert.deepEqual((await riders(planned.id)).plannedBy, demoted);
   // Riders who are no longer active members are counted but not named.
   await admin.query("UPDATE accounts SET state = 'deactivated' WHERE id = $1", [accounts[2]]);
-  assert.deepEqual(await riders(ride.id), { participants: [leader, demoted], others: 1 });
+  assert.deepEqual(await riders(ride.id), { participants: [leader, demoted], others: 1, plannedBy: leader });
   await admin.query("DELETE FROM community_memberships WHERE community_id = $1 AND account_id = $2", [community, accounts[1]]);
-  assert.deepEqual(await riders(ride.id), { participants: [leader], others: 2 });
+  assert.deepEqual(await riders(ride.id), { participants: [leader], others: 2, plannedBy: leader });
   assert.equal((await detail(ride.id)).ride.participantCount, 3);
+  // Once the planner is no longer a member, the ride has no Ride Leader to show.
+  assert.equal((await riders(planned.id)).plannedBy, null);
   await checked(await request(`${base(ride.id)}/participants?after=${accounts[0]}`), 400, participantsPath);
   await checked(await request(`${base("invalid")}/participants`), 400, participantsPath);
   await checked(await request(`${base(randomUUID())}/participants`), 404, participantsPath);
