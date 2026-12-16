@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
 
 import { CommunityAuthorizationService } from "../communities/community-authorization.service";
+import { memberOutput, roleRank, type MemberRow } from "../communities/community-members.service";
 import type { RideVehicleType } from "./ride-creation.service";
 
 type RideRow = { id: string; community_id: string; mode: "immediate" | "scheduled"; scheduled_for: Date | null;
@@ -14,15 +15,17 @@ export type RideHistoryEntry = Readonly<{ ride: RideSummary; durationSeconds: nu
 type StatisticsRow = { completed_rides: string; total_duration_seconds: string; latest_ended_at: Date | null };
 // participantCount: on an active ride, the riders on it now (joined and not left, still members, with active accounts, as
 // chat and SOS recipients are chosen); on a completed ride, everyone who joined it; a draft cannot be joined yet.
-const columns = `r.id, r.community_id, r.mode, r.scheduled_for, r.title, r.vehicle_type, r.state, r.created_at, r.started_at, r.ended_at,
-  (r.state = 'active' AND EXISTS (SELECT 1 FROM ride_participants p WHERE p.ride_id = r.id AND p.account_id = $2 AND p.left_at IS NULL)) AS joined,
-  (CASE r.state
+const participantCount = `(CASE r.state
     WHEN 'active' THEN (SELECT COUNT(*) FROM ride_participants counted
       JOIN community_memberships cm ON cm.community_id = r.community_id AND cm.account_id = counted.account_id
       JOIN accounts a ON a.id = counted.account_id AND a.state = 'active'
       WHERE counted.ride_id = r.id AND counted.left_at IS NULL)
     WHEN 'completed' THEN (SELECT COUNT(*) FROM ride_participants counted WHERE counted.ride_id = r.id)
-    ELSE 0 END)::int AS participant_count`;
+    ELSE 0 END)::int`;
+const columns = `r.id, r.community_id, r.mode, r.scheduled_for, r.title, r.vehicle_type, r.state, r.created_at, r.started_at, r.ended_at,
+  (r.state = 'active' AND EXISTS (SELECT 1 FROM ride_participants p WHERE p.ride_id = r.id AND p.account_id = $2 AND p.left_at IS NULL)) AS joined,
+  ${participantCount} AS participant_count`;
+const listedParticipants = 1000;
 
 function uuid(value: unknown): asserts value is string {
   if (typeof value !== "string" || value.length !== 36 || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) {
@@ -59,6 +62,38 @@ export class RideQueryService {
         [context.communityId, context.accountId, rideId]);
       if (!result.rows[0]) throw new NotFoundException("Ride is unavailable");
       return Object.freeze({ role: context.role, ride: summary(result.rows[0]) });
+    });
+  }
+
+  /**
+   * The riders of one ride, named for the rest of their community (ADR-073). An active ride lists the riders on it now, as
+   * its count does; a completed ride lists everyone who joined it and is still an active member. Anyone counted but not
+   * listed, such as a rider who has since left the community, is only counted in `others`. A draft has no riders yet.
+   */
+  participants(authorization: unknown, communityId: unknown, rideId: unknown) {
+    return this.communities.withMembership(authorization, communityId, async (client, context) => {
+      uuid(rideId);
+      // One statement, so the list and the count come from the same moment.
+      const result = await client.query<{ state: RideRow["state"]; participant_count: number } & Partial<MemberRow>>(`
+        SELECT r.state, ${participantCount} AS participant_count, listed.account_id, listed.role, listed.display_name, listed.photo_digest
+        FROM rides r
+        LEFT JOIN LATERAL (
+          SELECT p.account_id, m.role, profile.display_name, photo.digest AS photo_digest, p.first_joined_at
+          FROM ride_participants p
+          JOIN community_memberships m ON m.community_id = r.community_id AND m.account_id = p.account_id
+          JOIN accounts a ON a.id = p.account_id AND a.state = 'active'
+          LEFT JOIN rider_profiles profile ON profile.account_id = p.account_id
+          LEFT JOIN rider_profile_photos photo ON photo.account_id = p.account_id
+          WHERE p.ride_id = r.id AND (r.state = 'completed' OR (r.state = 'active' AND p.left_at IS NULL))
+          ORDER BY ${roleRank("m.role")}, p.first_joined_at, p.account_id
+          LIMIT ${listedParticipants}
+        ) listed ON true
+        WHERE r.community_id = $1 AND r.id = $2
+        ORDER BY ${roleRank("listed.role")}, listed.first_joined_at, listed.account_id
+      `, [context.communityId, rideId]);
+      if (!result.rows[0]) throw new NotFoundException("Ride is unavailable");
+      const participants = Object.freeze(result.rows.filter((row): row is typeof row & MemberRow => row.account_id != null).map(memberOutput));
+      return Object.freeze({ participants, others: Math.max(0, result.rows[0].participant_count - participants.length) });
     });
   }
 

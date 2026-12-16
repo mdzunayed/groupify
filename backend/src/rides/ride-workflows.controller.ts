@@ -53,6 +53,17 @@ export class RideWorkflowsController {
     return { role: value.role, ride: summary(value.ride) };
   }
 
+  @Get(":rideId/participants")
+  async participantList(@Param("communityId") communityId: string, @Param("rideId") rideId: string, @Req() request: IncomingMessage,
+    @Res({ passthrough: true }) response: ServerResponse) {
+    if (request.url?.includes("?")) throw new BadRequestException("Ride selection is invalid");
+    pageCursor(request);
+    const value = await this.queries.participants(request.headers.authorization, communityId, rideId);
+    response.setHeader("Cache-Control", "no-store");
+    return { participants: value.participants.map((member) => ({ accountId: member.accountId, displayName: member.displayName,
+      role: member.role, photoDigest: member.photoDigest })), others: value.others };
+  }
+
   private async change(communityId: string, rideId: string, body: unknown, request: IncomingMessage, response: ServerResponse, joining: boolean) {
     const hasBody = Number(request.headers["content-length"] ?? 0) > 0 || request.headers["transfer-encoding"] !== undefined;
     if (hasBody && request.headers["content-type"]?.split(";")[0].trim().toLowerCase() !== "application/json") {

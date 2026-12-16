@@ -49,6 +49,33 @@ class Community {
     role: parseRole(json['role']), memberCount: (json['memberCount'] as num?)?.toInt());
 }
 
+/// A community member as the other members see them (ADR-073): the name and picture from the rider's own profile.
+class Member {
+  Member({required this.accountId, required this.displayName, required this.role, this.photoDigest});
+  final String accountId;
+
+  /// Null when the rider has not saved their rider details yet.
+  final String? displayName;
+  final CommunityRole role;
+
+  /// Changes whenever the picture changes; null when there is no picture.
+  final String? photoDigest;
+
+  /// The rider's own name, or a short stable label when they have not set one.
+  String get name => displayName ?? riderLabel(accountId);
+
+  factory Member.fromJson(Map<String, dynamic> json) => Member(accountId: json['accountId'] as String,
+    displayName: json['displayName'] as String?, role: parseRole(json['role']), photoDigest: json['photoDigest'] as String?);
+}
+
+/// The riders of one ride: an active ride lists the riders on it now, a finished ride everyone who joined it and is
+/// still a member. [others] are counted in the ride's total but not named, such as riders who have left the community.
+class RideRiders {
+  RideRiders(this.participants, this.others);
+  final List<Member> participants;
+  final int others;
+}
+
 enum RideState { draft, active, completed }
 
 class Ride {

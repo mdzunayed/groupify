@@ -9,6 +9,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../api/api_client.dart';
 import '../api/models.dart';
+import '../api/ride_names.dart';
 import '../live/chat_queue.dart';
 import '../live/location_queue.dart';
 import '../live/location_sharing.dart';
@@ -21,6 +22,7 @@ import '../main.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/live_map.dart';
+import '../widgets/member_avatar.dart';
 import 'ptt_screen.dart';
 import 'ride_chat_screen.dart';
 import 'sos_screen.dart';
@@ -65,6 +67,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
   late ApiClient _api;
   late LocationSharing _sharing;
   late RiderPositions _riders;
+  late RideNames _names;
   late RideChat _chat;
   late SosController _sos;
   String? _signedIn;
@@ -108,6 +111,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
       identity: _signedIn, queue: widget.locationQueue)
       ..addListener(_onSharing);
     _riders = RiderPositions(api: _api, communityId: _c, rideId: _r)..addListener(_changed);
+    _names = RideNames.of(_r)..addListener(_changed);
     // Unsent chat messages are kept per signed-in rider and ride; reading them early lets the chat entries count them.
     _chat = RideChat(api: _api, communityId: _c, rideId: _r, identity: _signedIn, queue: widget.chatQueue)..addListener(_changed);
     unawaited(_chat.loadDrafts());
@@ -177,6 +181,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
       if (mounted) setState(() => _error = error);
       return;
     }
+    unawaited(_names.refresh(_api, _c, _r));
     _checkOpen();
     if (widget.openSos && !_sosAsked && _closed == null) {
       _sosAsked = true;
@@ -202,6 +207,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
       if (!mounted) return;
       setState(() { _ride = result.ride; _role = result.role; });
       _checkOpen();
+      if (_closed == null) unawaited(_names.refresh(_api, _c, _r));
     } on ApiException catch (error) {
       if (!mounted) return;
       if (error.kind == ApiFailure.notFound || error.kind == ApiFailure.forbidden) _close('This ride is no longer available to you.');
@@ -263,6 +269,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
     // Disposing stops collection and attempts to revoke consent after the screen is gone.
     _sharing.dispose();
     _riders.dispose();
+    _names.removeListener(_changed);
     _chat.dispose();
     _sos.dispose();
     _keepAwake(false);
@@ -333,7 +340,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
     }
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text('${riderLabel(rider.accountId)} · ${_riders.isLive(rider) ? 'live, ' : 'last seen '}'
+      ..showSnackBar(SnackBar(content: Text('${_names.name(rider.accountId)} · ${_riders.isLive(rider) ? 'live, ' : 'last seen '}'
           '${agoShort(rider.capturedAt)} · ${accuracy(rider.accuracyM)}')));
   }
 
@@ -525,7 +532,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
                 if (record != null && manager && sos.mine.any((e) => e.id == record.id)) _resolveButton(record),
               ]),
             for (final record in sos.others) _SosItem(
-              title: 'SOS from ${riderLabel(record.triggeredBy)}',
+              title: 'SOS from ${_names.name(record.triggeredBy)}',
               lines: [
                 'Sent at ${clockTime(record.triggeredAt)} (${agoShort(record.triggeredAt)})',
                 if (record.location != null) 'Last known point ${accuracy(record.location!.accuracyM)}, from '
@@ -582,7 +589,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
     if (others.isNotEmpty) {
       final latest = others.first;
       return _SosBanner(
-        title: others.length == 1 ? 'SOS from ${riderLabel(latest.triggeredBy)}' : '${others.length} riders sent an SOS',
+        title: others.length == 1 ? 'SOS from ${_names.name(latest.triggeredBy)}' : '${others.length} riders sent an SOS',
         subtitle: '${others.length == 1 ? 'Sent' : 'Latest'} ${agoShort(latest.triggeredAt)} · '
             '${latest.location == null ? 'location unavailable' : 'last known point ${accuracy(latest.location!.accuracyM)}'}',
         onTap: _showSosList);
@@ -921,16 +928,32 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
         for (final rider in others) _RiderRow(
           icon: _ride?.vehicleType == RiderType.bicycle ? Icons.pedal_bike : Icons.two_wheeler,
           live: _riders.isLive(rider),
-          title: riderLabel(rider.accountId),
+          title: _names.name(rider.accountId),
           subtitle: _riders.isLive(rider)
               ? 'Live · ${agoShort(rider.capturedAt)} · ${accuracy(rider.accuracyM)}'
               : 'Last seen ${agoShort(rider.capturedAt)}',
           trailing: me == null ? null : km(directKm(me.latitude, me.longitude, rider.point.latitude, rider.point.longitude)),
           onTap: () => _showRider(rider)),
         const SizedBox(height: Space.sm),
-        Text('Riders show as a short code until names are available. Points older than 15 minutes are not shown.',
-          style: AppText.caption.copyWith(fontWeight: FontWeight.w400, height: 1.4)),
+        Text('Points older than 15 minutes are not shown.', style: AppText.caption.copyWith(fontWeight: FontWeight.w400, height: 1.4)),
       ],
+      ..._alsoRiding(others),
+    ];
+  }
+
+  /// Riders on the ride who are not on the position list: everyone else while positions are off, and those not sharing
+  /// their location while they are on.
+  List<Widget> _alsoRiding(List<RiderLocation> sharing) {
+    final shown = {_api.appAccountId, for (final rider in sharing) rider.accountId};
+    final rest = [for (final member in _names.latest?.participants ?? const <Member>[]) if (!shown.contains(member.accountId)) member];
+    if (rest.isEmpty) return const [];
+    final positions = _riders.visible && _riders.refreshedAt != null && _riders.error == null;
+    return [
+      const SizedBox(height: Space.lg),
+      Text(positions ? 'Not sharing their location' : 'On this ride', style: AppText.label),
+      const SizedBox(height: Space.xs),
+      for (final member in rest) MemberRow(communityId: _c, member: member),
+      Text('Riders without saved rider details show as a short code.', style: AppText.caption.copyWith(fontWeight: FontWeight.w400, height: 1.4)),
     ];
   }
 

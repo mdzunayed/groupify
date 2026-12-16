@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, afterEach, before, beforeEach, test } from "node:test";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { UnauthorizedException } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
@@ -17,6 +17,7 @@ const migration = require("../migrations/1795395600000_ride_workflows.cjs");
 const first = "Bearer workflow-leader", second = "Bearer workflow-co-leader", member = "Bearer workflow-member";
 const scope = "/v1/communities/{communityId}/rides";
 const eventScope = "/v1/communities/{communityId}/ride-events";
+const memberScope = "/v1/communities/{communityId}/members";
 const empty = { destination: null, breakpoints: [] };
 const plan = { destination: { latitude: 23.8, longitude: 90.4 }, breakpoints: [{ latitude: 23.7, longitude: 90.3 }] };
 const previous = { NODE_ENV: process.env.NODE_ENV, GROUPIFY_DEV_WS_ENABLED: process.env.GROUPIFY_DEV_WS_ENABLED };
@@ -61,6 +62,7 @@ afterEach(async () => {
   await admin.query("DELETE FROM rides WHERE community_id = ANY($1::uuid[])", [communities]);
   await admin.query("DELETE FROM community_memberships WHERE community_id = ANY($1::uuid[])", [communities]);
   await admin.query("DELETE FROM communities WHERE id = ANY($1::uuid[])", [communities]);
+  await admin.query("DELETE FROM rider_profiles WHERE account_id = ANY($1::uuid[])", [accounts]);
   await admin.query("DELETE FROM external_identities WHERE account_id = ANY($1::uuid[])", [accounts]);
   await admin.query("DELETE FROM accounts WHERE id = ANY($1::uuid[])", [accounts]);
 });
@@ -85,6 +87,16 @@ async function command(id, action, actor = first) {
 async function detail(id, actor = first) { return checked(await request(base(id), "GET", undefined, actor), 200, `${scope}/{rideId}`); }
 async function events(after, actor = first, communityId = community) {
   return checked(await request(`/v1/communities/${communityId}/ride-events${after === undefined ? "" : `?after=${after}`}`, "GET", undefined, actor), 200, eventScope);
+}
+async function profile(accountId, displayName, picture) {
+  await admin.query("INSERT INTO rider_profiles (account_id, display_name, rider_type) VALUES ($1, $2, 'motorcycle')", [accountId, displayName]);
+  if (!picture) return null;
+  const digest = createHash("sha256").update(picture).digest("hex");
+  await admin.query("INSERT INTO rider_profile_photos (account_id, png_bytes, digest) VALUES ($1, $2, $3)", [accountId, picture, digest]);
+  return digest;
+}
+function membersOf(communityId, actor = first, query = "") {
+  return request(`/v1/communities/${communityId}/members${query}`, "GET", undefined, actor);
 }
 async function route(id, input, actor = first) {
   return checked(await request(`${base(id)}/route`, input ? "PUT" : "GET", input, actor), 200, `${scope}/{rideId}/route`, input ? "put" : "get");
@@ -152,6 +164,95 @@ test("counts leave out riders who left, members who were removed and deactivated
   assert.equal((await detail((await draft()).id)).ride.participantCount, 0);
   await command(ride.id, "end");
   assert.equal(await count(), 3);
+});
+
+test("members see each other's names and pictures by role, without inactive accounts or outsiders", async () => {
+  const picture = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3]);
+  const digest = await profile(accounts[0], "Rohan M.", picture);
+  await profile(accounts[2], "Tania A.");
+  const leader = { accountId: accounts[0], displayName: "Rohan M.", role: "Leader", photoDigest: digest };
+  const coLeader = { accountId: accounts[1], displayName: null, role: "Co-leader", photoDigest: null };
+  const rider = { accountId: accounts[2], displayName: "Tania A.", role: "Member", photoDigest: null };
+  assert.deepEqual(await checked(await membersOf(community, member), 200, memberScope), { members: [leader, coLeader, rider], nextCursor: null });
+  const photoPath = `${memberScope}/{accountId}/photo`;
+  const photo = (account, actor = member, communityId = community) =>
+    request(`/v1/communities/${communityId}/members/${account}/photo`, "GET", undefined, actor);
+  const shown = await photo(accounts[0]);
+  assert.equal(shown.status, 200);
+  assert.equal(shown.headers.get("content-type"), "image/png");
+  assert.equal(shown.headers.get("cache-control"), "no-store");
+  assert.equal(shown.headers.get("etag"), `"photo-${digest}"`);
+  assert.deepEqual(Buffer.from(await shown.arrayBuffer()), picture);
+  await checked(await photo(accounts[2], first), 404, photoPath);
+  await checked(await photo("not-an-account"), 400, photoPath);
+  for (const query of ["?after=invalid", `?after=${accounts[0]}&after=${accounts[1]}`, "?role=Leader"]) {
+    await checked(await membersOf(community, member, query), 400, memberScope);
+  }
+  assert.deepEqual(await checked(await membersOf(community, member, `?after=${randomUUID()}`), 200, memberScope), { members: [], nextCursor: null });
+  // Another community shows only its own members, and only to them.
+  const other = await fixtureCommunity(member);
+  assert.deepEqual((await checked(await membersOf(other, member), 200, memberScope)).members, [{ ...rider, role: "Leader" }]);
+  await checked(await photo(accounts[0], member, other), 404, photoPath);
+  await checked(await membersOf(other, first), 403, memberScope);
+  await checked(await photo(accounts[2], first, other), 403, photoPath);
+  // An inactive account disappears from the list with its picture, and a removed member sees nothing.
+  await admin.query("UPDATE accounts SET state = 'deactivated' WHERE id = $1", [accounts[0]]);
+  assert.deepEqual((await checked(await membersOf(community, member), 200, memberScope)).members, [coLeader, rider]);
+  await checked(await photo(accounts[0]), 404, photoPath);
+  await admin.query("DELETE FROM community_memberships WHERE community_id = $1 AND account_id = $2", [community, accounts[2]]);
+  await checked(await membersOf(community, member), 403, memberScope);
+  await checked(await photo(accounts[1]), 403, photoPath);
+});
+
+test("member pages hold fifty members each, by role and then account, without repeats", async () => {
+  const extra = (await admin.query("INSERT INTO accounts SELECT FROM generate_series(1, 52) RETURNING id")).rows.map((row) => row.id);
+  accounts.push(...extra);
+  await admin.query("INSERT INTO community_memberships (community_id, account_id, role) SELECT $1, unnest($2::uuid[]), 'Member'", [community, extra]);
+  const firstPage = await checked(await membersOf(community), 200, memberScope);
+  assert.equal(firstPage.members.length, 50);
+  assert.equal(firstPage.nextCursor, firstPage.members[49].accountId);
+  const secondPage = await checked(await membersOf(community, first, `?after=${firstPage.nextCursor}`), 200, memberScope);
+  assert.equal(secondPage.nextCursor, null);
+  const all = [...firstPage.members, ...secondPage.members];
+  const members = [accounts[2], ...extra].sort();
+  assert.deepEqual(all.map((entry) => entry.accountId), [accounts[0], accounts[1], ...members]);
+  assert.deepEqual(all.slice(0, 3).map((entry) => entry.role), ["Leader", "Co-leader", "Member"]);
+});
+
+test("ride participants are named by role and join order, and a finished ride keeps everyone who is still a member", async () => {
+  const digest = await profile(accounts[0], "Rohan M.", Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 4, 5, 6]));
+  await profile(accounts[2], "Tania A.");
+  const participantsPath = `${scope}/{rideId}/participants`;
+  const riders = async (id, actor = first) => checked(await request(`${base(id)}/participants`, "GET", undefined, actor), 200, participantsPath);
+  const ride = await draft();
+  assert.deepEqual(await riders(ride.id, member), { participants: [], others: 0 });
+  await command(ride.id, "start");
+  for (const actor of [member, second, first]) await command(ride.id, "join", actor);
+  const leader = { accountId: accounts[0], displayName: "Rohan M.", role: "Leader", photoDigest: digest };
+  const coLeader = { accountId: accounts[1], displayName: null, role: "Co-leader", photoDigest: null };
+  const rider = { accountId: accounts[2], displayName: "Tania A.", role: "Member", photoDigest: null };
+  assert.deepEqual(await riders(ride.id, member), { participants: [leader, coLeader, rider], others: 0 });
+  // Roles are the current community roles; within a role, riders follow the order they first joined.
+  await admin.query("UPDATE community_memberships SET role = 'Member' WHERE community_id = $1 AND account_id = $2", [community, accounts[1]]);
+  const demoted = { ...coLeader, role: "Member" };
+  assert.deepEqual(await riders(ride.id), { participants: [leader, rider, demoted], others: 0 });
+  await command(ride.id, "leave", second);
+  assert.deepEqual(await riders(ride.id), { participants: [leader, rider], others: 0 });
+  assert.equal((await detail(ride.id)).ride.participantCount, 2);
+  await command(ride.id, "end");
+  assert.deepEqual(await riders(ride.id), { participants: [leader, rider, demoted], others: 0 });
+  // Riders who are no longer active members are counted but not named.
+  await admin.query("UPDATE accounts SET state = 'deactivated' WHERE id = $1", [accounts[2]]);
+  assert.deepEqual(await riders(ride.id), { participants: [leader, demoted], others: 1 });
+  await admin.query("DELETE FROM community_memberships WHERE community_id = $1 AND account_id = $2", [community, accounts[1]]);
+  assert.deepEqual(await riders(ride.id), { participants: [leader], others: 2 });
+  assert.equal((await detail(ride.id)).ride.participantCount, 3);
+  await checked(await request(`${base(ride.id)}/participants?after=${accounts[0]}`), 400, participantsPath);
+  await checked(await request(`${base("invalid")}/participants`), 400, participantsPath);
+  await checked(await request(`${base(randomUUID())}/participants`), 404, participantsPath);
+  await checked(await request(`${base(ride.id)}/participants`, "GET", undefined, second), 403, participantsPath);
+  const other = await fixtureCommunity(first);
+  await checked(await request(`/v1/communities/${other}/rides/${ride.id}/participants`), 404, participantsPath);
 });
 
 test("participant history excludes unjoined rides, requires current membership and keeps scoped cursors", async () => {

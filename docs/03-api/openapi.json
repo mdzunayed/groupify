@@ -21,11 +21,11 @@
     },
     {
       "name": "Profiles",
-      "description": "Active-self-only development profile text. Required picture/media support remains unfinished; no other-user access or profile-complete assertion."
+      "description": "Active-self-only development profile text and picture. Other members of the caller's communities see only the display name and picture, through the community member routes (ADR-073); no profile-complete assertion."
     },
     {
       "name": "Communities",
-      "description": "Development creation by an active mapped rider with initial Leader, plus own-community discovery. Invitations and membership mutation remain unfinished."
+      "description": "Development creation by an active mapped rider with initial Leader, own-community discovery and the member list for current members. Invitations and membership mutation remain unfinished."
     },
     {
       "name": "Rides",
@@ -303,7 +303,7 @@
       "get": {
         "operationId": "getOwnProfilePhoto", "tags": ["Profiles"],
         "summary": "Read the active caller's own profile photo",
-        "description": "Returns only the caller-owned, metadata-stripped 512 by 512 PNG. No-store; no other-user profile-photo access.",
+        "description": "Returns only the caller-owned, metadata-stripped 512 by 512 PNG. No-store. Members who share a community with the caller read the same picture through /v1/communities/{communityId}/members/{accountId}/photo (ADR-073).",
         "security": [{ "DevelopmentBearer": [] }],
         "responses": {
           "200": { "description": "Owned PNG picture", "content": {
@@ -875,6 +875,143 @@
         }
       }
     },
+    "/v1/communities/{communityId}/members": {
+      "get": {
+        "operationId": "listCommunityMembers",
+        "tags": [
+          "Communities"
+        ],
+        "summary": "List a community's members",
+        "description": "List the community's members whose accounts are active, with the display name and picture digest from each rider's own profile (ADR-073). Requires current verified development session, active mapped account and current community membership; names and pictures are shown only to people who share the community. Members without a profile have a null displayName. Pages sort by role (Leader, Co-leader, Member) and then account ID.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Last account ID from the previous page. Unknown or differently scoped cursors return an empty page."
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/CommunityMemberPage"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/members/{accountId}/photo": {
+      "get": {
+        "operationId": "getCommunityMemberPhoto",
+        "tags": [
+          "Communities"
+        ],
+        "summary": "Read a community member's profile picture",
+        "description": "Returns the member's metadata-stripped 512 by 512 PNG, the same picture the member reads at /v1/me/profile/photo. Requires current verified development session, active mapped account and current membership of the same community; the member must also be a current member with an active account. ETag is \"photo-<digest>\", the photoDigest of member and participant lists. No-store; 404 when the member has no picture or is not a current active member.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Member PNG picture",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
     "/v1/communities/{communityId}/rides/history/stats": {
       "get": {
         "operationId": "getDevelopmentParticipantRideStatistics",
@@ -1031,6 +1168,70 @@
         "responses": {
           "200": {
             "$ref": "#/components/responses/RideDetail"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/rides/{rideId}/participants": {
+      "get": {
+        "operationId": "listRideParticipants",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "List the riders of a community ride",
+        "description": "List the riders of one ride for the rest of their community (ADR-073). Requires current verified development session, active mapped account and current community membership. An active ride lists the riders on it now (joined and not left, still members, with active accounts), as participantCount counts them. A completed ride lists everyone who joined it and is still a member with an active account. A draft has no riders. Riders who are counted but not listed, such as someone who has since left the community, appear only in others. Sorted by role, then first join, then account ID; at most 1000 are listed.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RideParticipants"
           },
           "400": {
             "$ref": "#/components/responses/HttpError"
@@ -3901,6 +4102,65 @@
           }
         }
       },
+      "CommunityMember": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "accountId",
+          "displayName",
+          "role",
+          "photoDigest"
+        ],
+        "properties": {
+          "accountId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "displayName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "nullable": true,
+            "description": "The rider's own profile name; null when the member has not created a profile."
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "Leader",
+              "Co-leader",
+              "Member"
+            ]
+          },
+          "photoDigest": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "nullable": true,
+            "description": "Changes whenever the picture changes; null when the member has no picture."
+          }
+        }
+      },
+      "CommunityMemberPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "members",
+          "nextCursor"
+        ],
+        "properties": {
+          "members": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "$ref": "#/components/schemas/CommunityMember"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          }
+        }
+      },
       "RideSummary": {
         "type": "object",
         "additionalProperties": false,
@@ -4037,6 +4297,28 @@
           },
           "ride": {
             "$ref": "#/components/schemas/RideSummary"
+          }
+        }
+      },
+      "RideParticipants": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "participants",
+          "others"
+        ],
+        "properties": {
+          "participants": {
+            "type": "array",
+            "maxItems": 1000,
+            "items": {
+              "$ref": "#/components/schemas/CommunityMember"
+            }
+          },
+          "others": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Riders included in the ride's participantCount who are not listed."
           }
         }
       },
@@ -5401,6 +5683,33 @@
           }
         }
       },
+      "CommunityMemberPage": {
+        "description": "Committed current-member ride workflow result.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/CommunityMemberPage"
+            }
+          }
+        }
+      },
       "RidePage": {
         "description": "Committed current-member ride workflow result.",
         "headers": {
@@ -5451,6 +5760,33 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/RideDetail"
+            }
+          }
+        }
+      },
+      "RideParticipants": {
+        "description": "Committed current-member ride workflow result.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RideParticipants"
             }
           }
         }

@@ -213,6 +213,35 @@ class ApiClient {
     return _parse(() => Community.fromJson(data as Map<String, dynamic>));
   }
 
+  /// One page (up to 50) of a community's members, Leader first, then Co-leaders, then Members.
+  Future<Page<Member>> members(String communityId, {String? after}) async {
+    final data = await _json('GET', '/v1/communities/$communityId/members${_cursor(after)}');
+    return _parse(() => Page((data['members'] as List).map((e) => Member.fromJson(e as Map<String, dynamic>)).toList(),
+      data['nextCursor'] as String?));
+  }
+
+  /// A member's picture, or null when they have none or are no longer a member.
+  Future<Uint8List?> memberPhoto(String communityId, String accountId) async {
+    final bearer = tokenProvider();
+    if (bearer == null) throw ApiException(ApiFailure.authentication);
+    http.Response response;
+    try {
+      response = await _http.get(_uri('/v1/communities/$communityId/members/$accountId/photo'),
+        headers: {'Authorization': 'Bearer $bearer', 'Accept': 'image/png', 'Cache-Control': 'no-store'});
+    } catch (_) {
+      throw ApiException(ApiFailure.network);
+    }
+    if (response.statusCode == 404) return null;
+    if (response.statusCode != 200) throw ApiException(ApiFailure.unavailable, response.statusCode);
+    return response.bodyBytes;
+  }
+
+  Future<RideRiders> participants(String communityId, String rideId) async {
+    final data = await _json('GET', '/v1/communities/$communityId/rides/$rideId/participants');
+    return _parse(() => RideRiders((data['participants'] as List).map((e) => Member.fromJson(e as Map<String, dynamic>)).toList(),
+      data['others'] as int));
+  }
+
   Future<({CommunityRole role, Page<Ride> rides})> rides(String communityId, {String? after}) async {
     final data = await _json('GET', '/v1/communities/$communityId/rides${_cursor(after)}');
     return _parse(() => (role: parseRole(data['role']),

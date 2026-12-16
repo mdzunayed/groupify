@@ -5,10 +5,11 @@ import '../api/models.dart';
 import '../main.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/member_avatar.dart';
 import 'create_ride_screen.dart';
 import 'ride_screen.dart';
 
-enum _CommunityTab { overview, rides, past }
+enum _CommunityTab { overview, members, rides, past }
 
 /// 06 · Community Details. Opening it with a `rideId` goes straight on to that ride.
 class CommunityScreen extends StatefulWidget {
@@ -31,6 +32,10 @@ class _CommunityScreenState extends State<CommunityScreen> {
   RideStatistics? _stats;
   ApiException? _historyError;
   bool _loadingMore = false;
+  List<Member>? _members;
+  String? _membersCursor;
+  ApiException? _membersError;
+  bool _loadingMembers = false;
   bool _started = false;
 
   @override
@@ -67,7 +72,29 @@ class _CommunityScreenState extends State<CommunityScreen> {
           if (mounted) setState(() => _historyError = error);
         }
       }(),
+      _loadMembers(),
     ]);
+  }
+
+  /// The first page of members, or the next one with [more].
+  Future<void> _loadMembers({bool more = false}) async {
+    if (_loadingMembers || (more && _membersCursor == null)) return;
+    final api = AuthScope.read(context).api;
+    setState(() { _loadingMembers = true; _membersError = null; });
+    try {
+      if (api.appAccountId == null) await api.bootstrap();
+      final page = await api.members(widget.community.id, after: more ? _membersCursor : null);
+      if (!mounted) return;
+      final seen = more ? {for (final m in _members!) m.accountId} : const <String>{};
+      setState(() {
+        _members = [if (more) ..._members!, ...page.items.where((m) => !seen.contains(m.accountId))];
+        _membersCursor = page.nextCursor;
+      });
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _membersError = error);
+    } finally {
+      if (mounted) setState(() => _loadingMembers = false);
+    }
   }
 
   Future<void> _loadMore() async {
@@ -156,12 +183,14 @@ class _CommunityScreenState extends State<CommunityScreen> {
           const SizedBox(height: Space.xl),
           ChipTabs<_CommunityTab>(value: _tab, onChanged: (tab) => setState(() => _tab = tab), options: [
             (_CommunityTab.overview, 'Overview'),
+            (_CommunityTab.members, widget.community.memberCount == null ? 'Members' : 'Members (${widget.community.memberCount})'),
             (_CommunityTab.rides, rides == null ? 'Rides' : 'Rides (${rides.length}${_ridesCursor != null ? '+' : ''})'),
             (_CommunityTab.past, 'Past'),
           ]),
           const Padding(padding: EdgeInsets.symmetric(vertical: Space.lg), child: Divider(height: 1, color: AppColors.border)),
           ...switch (_tab) {
             _CommunityTab.overview => _overview(upcoming, role),
+            _CommunityTab.members => _memberList(),
             _CommunityTab.rides => _rideList(role),
             _CommunityTab.past => _past(),
           },
@@ -229,6 +258,26 @@ class _CommunityScreenState extends State<CommunityScreen> {
       for (final ride in rides ?? const <Ride>[]) Padding(padding: const EdgeInsets.only(bottom: Space.md),
         child: RideRow(ride: ride, onTap: () => _openRide(ride.id))),
       if (_ridesCursor != null) OutlinedButton(onPressed: _loadingMore ? null : _loadMore, child: Text(_loadingMore ? 'Loading…' : 'More rides')),
+    ];
+  }
+
+  List<Widget> _memberList() {
+    final members = _members;
+    final me = AuthScope.read(context).api.appAccountId;
+    return [
+      if (members == null && _membersError == null) const InlineState(kind: StateKind.loading, title: 'Loading members…'),
+      if (_membersError != null && members == null) InlineState(kind: StateKind.error, title: 'Members could not be loaded',
+        message: _membersError!.message, actionLabel: 'Retry', onAction: _loadMembers),
+      for (final member in members ?? const <Member>[])
+        MemberRow(communityId: widget.community.id, member: member, you: member.accountId == me),
+      if (_membersError != null && members != null) Padding(padding: const EdgeInsets.only(top: Space.sm),
+        child: Text(_membersError!.message, style: AppText.muted.copyWith(color: AppColors.dangerText))),
+      if (_membersCursor != null) Padding(padding: const EdgeInsets.only(top: Space.md), child: OutlinedButton(
+        onPressed: _loadingMembers ? null : () => _loadMembers(more: true),
+        child: Text(_loadingMembers ? 'Loading…' : 'More members'))),
+      if (members != null) Padding(padding: const EdgeInsets.only(top: Space.md), child: Text(
+        'Names and pictures come from each rider\'s own profile and are shown only to members of this community.',
+        style: AppText.caption.copyWith(fontWeight: FontWeight.w400, height: 1.4))),
     ];
   }
 

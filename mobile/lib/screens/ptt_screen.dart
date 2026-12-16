@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/api_client.dart';
 import '../api/models.dart';
+import '../api/ride_names.dart';
 import '../live/ptt.dart';
 import '../main.dart';
 import '../theme.dart';
@@ -35,6 +36,7 @@ class _PttScreenState extends State<PttScreen> {
   late final PttController _ptt;
   AppLifecycleListener? _lifecycle;
   bool _initialized = false;
+  late RideNames _names;
 
   @override
   void didChangeDependencies() {
@@ -43,6 +45,8 @@ class _PttScreenState extends State<PttScreen> {
     _initialized = true;
     _ptt = PttController(api: AuthScope.read(context).api, communityId: widget.communityId, rideId: widget.rideId,
       role: widget.role, interval: widget.interval)..addListener(_changed);
+    _names = RideNames.of(widget.rideId)..addListener(_changed);
+    unawaited(_names.refresh(AuthScope.read(context).api, widget.communityId, widget.rideId));
     // Nothing can be said from the background (OD-08), so leaving the app gives the floor back.
     _lifecycle = AppLifecycleListener(onHide: _ptt.pause, onShow: _ptt.start);
     _ptt.start();
@@ -58,6 +62,7 @@ class _PttScreenState extends State<PttScreen> {
     _ptt.removeListener(_changed);
     // Closing the screen gives back a floor it holds.
     _ptt.dispose();
+    _names.removeListener(_changed);
     super.dispose();
   }
 
@@ -74,7 +79,7 @@ class _PttScreenState extends State<PttScreen> {
     }
   }
 
-  String _who(FloorHolder holder) => holder.mine ? 'You' : riderLabel(holder.accountId);
+  String _who(FloorHolder holder) => holder.mine ? 'You' : _names.name(holder.accountId);
 
   String _short(ApiException error) => switch (error.kind) {
     ApiFailure.network => 'No connection to Groupify.',

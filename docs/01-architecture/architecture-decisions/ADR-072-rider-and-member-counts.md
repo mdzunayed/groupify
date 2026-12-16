@@ -25,8 +25,8 @@ the tab still lists only riders who share their location, as it says. Groups row
 page says "Private community · 248 members". A community just created has no count in its creation answer, so it shows
 the rider's role until the list loads again.
 
-**Not included.** Who the riders and members are (the designs' Participants and Members lists): showing other riders'
-names needs the privacy decision OD-14. Sign-ups before a ride starts are also not included.
+**Not included.** Who the riders and members are (the designs' Participants and Members lists) is
+[ADR-073](ADR-073-member-names.md). Sign-ups before a ride starts are also not included.
 
 **Privacy.** Counts are aggregates, shown only to current members who can already read the community's rides.
 

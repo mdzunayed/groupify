@@ -2,7 +2,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../api/api_client.dart';
+import '../api/member_pictures.dart';
 import '../api/models.dart';
+import '../api/ride_names.dart';
 import 'account_data.dart';
 
 enum AuthStatus { loading, signedOut, signedIn, unavailable }
@@ -192,6 +194,9 @@ class AuthController extends ChangeNotifier {
   void _setSignedOut() {
     _token = null;
     account = null;
+    // Other riders' names and pictures are for this account's communities only.
+    RideNames.clear();
+    clearMemberPictures();
     status = AuthStatus.signedOut;
     notifyListeners();
   }

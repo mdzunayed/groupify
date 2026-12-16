@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/api_client.dart';
 import '../api/models.dart';
+import '../api/ride_names.dart';
 import '../live/ride_chat.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
@@ -31,11 +32,14 @@ class _RideChatScreenState extends State<RideChatScreen> {
   int _shown = 0;
 
   RideChat get _chat => widget.chat;
+  late final RideNames _names = RideNames.of(widget.chat.rideId);
 
   @override
   void initState() {
     super.initState();
     _chat.addListener(_changed);
+    _names.addListener(_changed);
+    unawaited(_names.refresh(_chat.api, _chat.communityId, _chat.rideId));
     // Opening notifies the live screen underneath, which must not happen while this route is being built.
     WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _chat.openChat(); });
     _lifecycle = AppLifecycleListener(onHide: _chat.close, onShow: _chat.openChat);
@@ -45,6 +49,7 @@ class _RideChatScreenState extends State<RideChatScreen> {
   void dispose() {
     _lifecycle.dispose();
     _chat.removeListener(_changed);
+    _names.removeListener(_changed);
     // Closing clears the messages; it runs after this route is torn down, when listeners may rebuild.
     final chat = _chat;
     scheduleMicrotask(chat.close);
@@ -97,7 +102,7 @@ class _RideChatScreenState extends State<RideChatScreen> {
     final items = <Widget>[
       for (final (i, draft) in drafts.indexed.toList().reversed) _PendingBubble(pending: draft, oldest: i == 0,
         onRetry: chat.retry, onDiscard: () => chat.discard(draft)),
-      for (final message in messages.reversed) _Bubble(message: message,
+      for (final message in messages.reversed) _Bubble(message: message, sender: _names.name(message.senderAccountId),
         onTap: message.relation == ChatRelation.sender ? () => _showReceipts(message) : null),
     ];
     final ended = chat.ended;
@@ -162,8 +167,9 @@ String _clock(DateTime time) {
 }
 
 class _Bubble extends StatelessWidget {
-  const _Bubble({required this.message, this.onTap});
+  const _Bubble({required this.message, required this.sender, this.onTap});
   final ChatMessage message;
+  final String sender;
   final VoidCallback? onTap;
 
   @override
@@ -172,7 +178,7 @@ class _Bubble extends StatelessWidget {
     final announcement = message.announcement;
     final background = announcement ? const Color(0xFFFFF7E6) : mine ? AppColors.brand : AppColors.surfaceMuted;
     final foreground = mine && !announcement ? Colors.white : AppColors.text;
-    final who = mine ? 'You' : riderLabel(message.senderAccountId);
+    final who = mine ? 'You' : sender;
     return Align(alignment: mine ? Alignment.centerRight : Alignment.centerLeft, child: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 420),
       child: Padding(padding: const EdgeInsets.only(bottom: Space.md), child: Column(

@@ -5,11 +5,12 @@ import '../api/models.dart';
 import '../main.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/member_avatar.dart';
 import '../widgets/route_preview.dart';
 import 'live_ride_screen.dart';
 import 'route_edit_screen.dart';
 
-enum _RideTab { overview, route, activity }
+enum _RideTab { overview, participants, route }
 
 /// 09 · Ride Details, with the action that fits the rider's role and the ride's state.
 class RideScreen extends StatefulWidget {
@@ -30,6 +31,8 @@ class _RideScreenState extends State<RideScreen> {
   ApiException? _routeError;
   List<EmergencyRecord>? _emergencies;
   bool _emergenciesUnavailable = false;
+  RideRiders? _riders;
+  ApiException? _ridersError;
   bool _busy = false;
   bool _started = false;
 
@@ -50,6 +53,7 @@ class _RideScreenState extends State<RideScreen> {
       if (mounted) setState(() => _error = error);
       return;
     }
+    if (_ride?.state != RideState.draft) await _loadRiders();
     try {
       final route = await api.route(widget.community.id, widget.rideId);
       if (mounted) setState(() => _route = route);
@@ -64,6 +68,18 @@ class _RideScreenState extends State<RideScreen> {
         // Only riders who joined a completed ride may read its SOS record.
         if (mounted) setState(() => _emergenciesUnavailable = true);
       }
+    }
+  }
+
+  Future<void> _loadRiders() async {
+    final api = AuthScope.read(context).api;
+    setState(() => _ridersError = null);
+    try {
+      if (api.appAccountId == null) await api.bootstrap();
+      final riders = await api.participants(widget.community.id, widget.rideId);
+      if (mounted) setState(() => _riders = riders);
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _ridersError = error);
     }
   }
 
@@ -188,14 +204,16 @@ class _RideScreenState extends State<RideScreen> {
         Flexible(child: Text(' · $who', style: AppText.body.copyWith(color: AppColors.textMuted), overflow: TextOverflow.ellipsis)),
       ]),
       const SizedBox(height: Space.xl),
-      SegmentTabs<_RideTab>(value: _tab, onChanged: (tab) => setState(() => _tab = tab), options: const [
-        (_RideTab.overview, 'Overview'), (_RideTab.route, 'Route'), (_RideTab.activity, 'Activity'),
+      SegmentTabs<_RideTab>(value: _tab, onChanged: (tab) => setState(() => _tab = tab), options: [
+        (_RideTab.overview, 'Overview'),
+        (_RideTab.participants, ride.state != RideState.draft && count != null ? 'Participants ($count)' : 'Participants'),
+        (_RideTab.route, 'Route'),
       ]),
       const SizedBox(height: Space.xl),
       ...switch (_tab) {
         _RideTab.overview => _overview(ride, role),
+        _RideTab.participants => _participants(ride),
         _RideTab.route => _routeTab(),
-        _RideTab.activity => _activity(ride),
       },
     ];
   }
@@ -268,6 +286,37 @@ class _RideScreenState extends State<RideScreen> {
         Text(road != null ? 'Distances follow the road for ${road.mode.label}.'
             : 'Distances are straight lines between stops, not road distances.', style: AppText.caption),
       ],
+      const Padding(padding: EdgeInsets.symmetric(vertical: Space.lg), child: Divider(height: 1, color: AppColors.border)),
+      const SubHeading('Ride Activity'),
+      const SizedBox(height: Space.md),
+      ..._activity(ride),
+    ];
+  }
+
+  List<Widget> _participants(Ride ride) {
+    if (ride.state == RideState.draft) {
+      return const [InlineState(icon: Icons.group_outlined, title: 'Nobody has joined yet',
+        message: 'Riders join once the leader starts the ride.')];
+    }
+    final riders = _riders;
+    final me = AuthScope.read(context).api.appAccountId;
+    final others = riders?.others ?? 0;
+    return [
+      if (riders == null && _ridersError == null) const InlineState(kind: StateKind.loading, title: 'Loading participants…'),
+      if (_ridersError != null) InlineState(kind: StateKind.error, title: 'Participants could not be loaded', message: _ridersError!.message,
+        actionLabel: 'Retry', onAction: _loadRiders),
+      if (riders != null && riders.participants.isEmpty && others == 0) InlineState(icon: Icons.group_outlined,
+        title: ride.state == RideState.active ? 'Nobody is on the ride right now' : 'Nobody joined this ride',
+        message: ride.state == RideState.active ? 'Riders show up here as they join.' : null),
+      for (final member in riders?.participants ?? const <Member>[])
+        MemberRow(communityId: widget.community.id, member: member, you: member.accountId == me),
+      if (riders != null && others > 0) Padding(padding: const EdgeInsets.only(top: Space.sm), child: Text(
+        ride.state == RideState.completed
+            ? '$others more ${others == 1 ? 'rider' : 'riders'} took part who ${others == 1 ? 'is' : 'are'} no longer in this community.'
+            : 'And $others more ${others == 1 ? 'rider' : 'riders'}.', style: AppText.muted)),
+      if (riders != null && (riders.participants.isNotEmpty || others > 0)) Padding(padding: const EdgeInsets.only(top: Space.md),
+        child: Text(ride.state == RideState.active ? 'Riders on the ride now, leaders first.' : 'Everyone who joined this ride, leaders first.',
+          style: AppText.caption.copyWith(fontWeight: FontWeight.w400))),
     ];
   }
 

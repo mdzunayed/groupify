@@ -29,6 +29,17 @@ See the newest dated entry for `task/p5-retention-policy-contract` and the
 historical commit snapshots; later recorded hosted results supersede their earlier
 pending CI statements. Implementations remain in review; acceptance belongs to the owner.
 
+## 2026-12-16 — Riders' names and pictures within their community
+
+Members of a community can now see each other's display names and pictures, and nobody else can
+([ADR-073](../01-architecture/architecture-decisions/ADR-073-member-names.md)). This waits on the owner's answer to the
+names question, and follows its recommended option. New read-only routes list a community's members, return a member's
+picture, and list a ride's riders under the same rules as its count. There is no database change. The community page
+gains the design's "Members (n)" chip. Ride Details has the design's Overview, Participants (n) and Route tabs, with
+the activity list kept in Overview. The live ride, chat and push-to-talk name riders instead of short codes. Backend
+unit (86), database (182) and HTTP checks and app tests (164) passed. The container smoke check could not build its
+image here, for the same proxy certificate reason as before; it runs in CI.
+
 ## 2026-12-16 — Rider and member counts
 
 Ride summaries now carry `participantCount` and the community list carries `memberCount`

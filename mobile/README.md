@@ -116,7 +116,9 @@ to [ADR-035](../docs/01-architecture/architecture-decisions/ADR-035-adaptive-for
   does not confirm the withdrawal, the card says so and offers a retry.
 - **Other riders' positions load only after the rider turns them on** (the riders button or the Participants tab), every 15 s while
   the screen is open. They are cleared when turned off, when the app leaves the foreground and when a refresh fails. Riders show
-  as a short code because the API has no names for them yet.
+  by the name from their own profile, which only members of the same community see
+  ([ADR-073](../docs/01-architecture/architecture-decisions/ADR-073-member-names.md)); a rider without saved details shows as a
+  short code.
 - **Distances follow the planned road** when the route has one
   ([ADR-071](../docs/01-architecture/architecture-decisions/ADR-071-live-road-distances.md)): the next stop and Remaining are
   measured along it from the point on it closest to you. More than 250 m from the road, or where it passes you twice and your

@@ -132,7 +132,7 @@ Each item is a separate branch with an OpenAPI update and integration cases, fol
 | ID | Addition | Needed by | Depends on |
 |---|---|---|---|
 | B1 | **Community profile**: `description`, `visibility` (private/public), `memberCount`, plus `GET /communities/:id`. `memberCount` is done in the community list ([ADR-072](../01-architecture/architecture-decisions/ADR-072-rider-and-member-counts.md)); the rest remains open | 05, 06 | — |
-| B2 | **Members list**: `GET /communities/:id/members`, paged, with display name, role and photo | 06, 09 | OD-14 for privacy |
+| B2 | **Members list**: `GET /communities/:id/members`, paged, with display name, role and photo, plus ride participant lists. Done in review ([ADR-073](../01-architecture/architecture-decisions/ADR-073-member-names.md)), waiting on the owner's answer about showing names within the community | 06, 09, 10 | OD-14 for privacy |
 | B3 | **Ride metadata**: `title`, `vehicleType` (motorcycle/bicycle), `participantCount`, `leader` summary. `title` and `vehicleType` are done ([ADR-061](../01-architecture/architecture-decisions/ADR-061-ride-title-and-type.md)), and so is the participant count ([ADR-072](../01-architecture/architecture-decisions/ADR-072-rider-and-member-counts.md)); the leader summary remains open | 04, 07, 08, 09, 10 | — |
 | B4 | **Named breakpoints and destination**: a `label` on each point, the `routeName` and the straight-line `directDistanceKm` | 08, 09, 10 | — (geocoding needs OD-05) |
 | B5 | **Cross-community "my rides" feed**: upcoming, joined and past rides across every community, so the Rides tab does not need a community picker first | 04, 07, 13 | — |

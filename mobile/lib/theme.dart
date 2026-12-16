@@ -21,6 +21,8 @@ class AppColors {
   static const dangerBackground = Color(0xFFFEF2F2);
   static const dangerBorder = Color(0xFFFCA5A5);
   static const ink = Color(0xFF0B0B0D);
+  /// The Leader's crown (design 09); an icon colour only, never text.
+  static const crown = Color(0xFFF5A623);
 }
 
 class Space {
