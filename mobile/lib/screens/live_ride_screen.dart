@@ -618,7 +618,8 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
     final summary = [
       'Live ride map.',
       if (route == null || route.isEmpty) 'No route shown.' else
-        '${route.breakpoints.length} breakpoints${route.destination == null ? '' : ' and a destination'}.',
+        '${route.breakpoints.length} breakpoints${route.destination == null ? '' : ' and a destination'}'
+            '${route.road == null ? '' : ', joined by the road'}.',
       if (me != null) 'Your position is shown.',
       if (_riders.visible) '${others.length} other riders shown; the Participants tab lists them.',
       if (_sosOnMap.isNotEmpty) '${_sosOnMap.length} SOS ${_sosOnMap.length == 1 ? 'location' : 'locations'} shown; the SOS banner lists them.',
@@ -821,7 +822,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
       const SizedBox(height: Space.sm),
       Row(children: [
         Expanded(child: Text(
-          me != null ? 'Straight-line distances · ETA needs road routing'
+          me != null ? 'Straight-line distances · no ETA'
               : _route == null ? (_routeUnavailable ? 'The route could not be loaded.' : 'Loading the route…')
               : _route!.isEmpty ? 'No route was set for this ride.' : 'Share your location to see distances.',
           style: AppText.caption.copyWith(fontWeight: FontWeight.w400))),
@@ -846,7 +847,8 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
         const Text('To destination and the next stop are straight-line ("direct") distances from your last point, not road '
           'distances.', style: AppText.muted),
         const SizedBox(height: Space.sm),
-        const Text('ETA and turn-by-turn directions need a road routing service, which is not set up yet.', style: AppText.muted),
+        const Text('ETA and turn-by-turn directions are not part of rides yet. The road on the map is the route the leader '
+          'planned.', style: AppText.muted),
       ]),
     )));
   }
@@ -914,7 +916,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
         : [
             '${route.breakpoints.length} ${route.breakpoints.length == 1 ? 'breakpoint' : 'breakpoints'}'
                 '${route.destination == null ? '' : ' and a destination'}',
-            if (stops.length > 1) '${km(total)} between stops (direct)',
+            if (stops.length > 1) route.road != null ? '${km(route.road!.km)} by road' : '${km(total)} between stops (direct)',
           ].join(' · ');
     final open = _closed == null;
     return [

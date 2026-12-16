@@ -71,7 +71,7 @@ class _RideScreenState extends State<RideScreen> {
 
   Future<void> _editRoute() async {
     final saved = await Navigator.of(context).push(MaterialPageRoute<RoutePlan>(
-      builder: (_) => RouteEditScreen(community: widget.community, rideId: widget.rideId, plan: _route!)));
+      builder: (_) => RouteEditScreen(community: widget.community, rideId: widget.rideId, plan: _route!, vehicle: _ride?.vehicleType)));
     if (!mounted) return;
     if (saved != null) {
       setState(() => _route = saved);
@@ -205,10 +205,13 @@ class _RideScreenState extends State<RideScreen> {
   List<Widget> _overview(Ride ride, CommunityRole role) {
     final route = _route;
     final stops = route?.stops ?? const <RidePoint>[];
+    final road = route?.road;
+    // How far each stop is from the one before: along the saved road when there is one, in a straight line otherwise.
     double total = 0;
     final legs = <double>[];
     for (var i = 0; i < stops.length; i++) {
-      final leg = i == 0 ? 0.0 : directKm(stops[i - 1].latitude, stops[i - 1].longitude, stops[i].latitude, stops[i].longitude);
+      final leg = i == 0 ? 0.0 : road != null ? road.legs[i - 1].km
+          : directKm(stops[i - 1].latitude, stops[i - 1].longitude, stops[i].latitude, stops[i].longitude);
       legs.add(leg);
       total += leg;
     }
@@ -238,7 +241,7 @@ class _RideScreenState extends State<RideScreen> {
         const SizedBox(width: Space.md),
         Expanded(child: Text(route.isEmpty ? 'No route saved yet'
             : [
-                if (stops.length > 1) '${km(total)} between stops',
+                if (stops.length > 1) road != null ? '${km(total)} by road' : '${km(total)} between stops',
                 switch (route.destination) {
                   null => 'No destination yet', RidePoint(name: final name?) => 'To $name', _ => 'Destination set' },
               ].join(' · '), style: AppText.body)),
@@ -255,10 +258,11 @@ class _RideScreenState extends State<RideScreen> {
         for (var i = 0; i < stops.length; i++) Padding(padding: const EdgeInsets.symmetric(vertical: Space.xs), child: Text(
           '${route.destination != null && i == stops.length - 1
               ? (stops[i].name == null ? 'Destination' : 'Destination: ${stops[i].name}')
-              : '${i + 1}. ${stops[i].name ?? 'Stop ${i + 1}'}'}${i == 0 ? '' : ' (${km(legs[i])} from stop $i)'}',
+              : '${i + 1}. ${stops[i].name ?? 'Stop ${i + 1}'}'}${i == 0 ? '' : ' (${km(legs[i])} ${road != null ? 'by road ' : ''}from stop $i)'}',
           style: AppText.body)),
         const SizedBox(height: Space.xs),
-        const Text('Distances are straight lines between stops, not road distances.', style: AppText.caption),
+        Text(road != null ? 'Distances follow the road for ${road.mode.label}.'
+            : 'Distances are straight lines between stops, not road distances.', style: AppText.caption),
       ],
     ];
   }
@@ -276,7 +280,8 @@ class _RideScreenState extends State<RideScreen> {
           _Legend(color: AppColors.text, label: 'Destination'),
         ]),
         const SizedBox(height: Space.sm),
-        const Text('Stops in saved order, joined by straight lines. Map imagery and road directions come later.', style: AppText.caption),
+        Text(route.road != null ? 'Stops in saved order, joined by the road for ${route.road!.mode.label}.'
+            : 'Stops in saved order, joined by straight lines.', style: AppText.caption),
       ],
       if (_canEditRoute) Padding(padding: const EdgeInsets.only(top: Space.lg), child: OutlinedButton.icon(onPressed: _busy ? null : _editRoute,
         icon: const Icon(Icons.edit_location_alt_outlined), label: Text(route!.isEmpty ? 'Set the route' : 'Edit the route'))),

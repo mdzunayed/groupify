@@ -37,4 +37,6 @@ app/API exposure and map-provider decisions remain pending. Planned-coordinate
 retention and erasure require explicit treatment before broader exposure.
 
 Update, 2026-12-16: each stop may also carry an optional place name, saved and revised with its coordinates
-([ADR-069](ADR-069-route-stop-names.md)).
+([ADR-069](ADR-069-route-stop-names.md)). The road between the stops, found by the leader's phone with Geoapify, is saved
+beside the plan in `rides.route_road` with the same replacement and revision
+([ADR-070](ADR-070-road-routes.md)).

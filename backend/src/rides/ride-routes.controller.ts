@@ -10,7 +10,9 @@ export class RideRoutesController {
   private respond(response: ServerResponse, route: RideRoute) {
     response.setHeader("Cache-Control", "no-store");
     return { id: route.id, communityId: route.communityId, revision: route.revision,
-      destination: route.destination === null ? null : stopResponse(route.destination), breakpoints: route.breakpoints.map(stopResponse) };
+      destination: route.destination === null ? null : stopResponse(route.destination), breakpoints: route.breakpoints.map(stopResponse),
+      road: route.road === null ? null : { mode: route.road.mode,
+        legs: route.road.legs.map((leg) => ({ distanceMeters: leg.distanceMeters, points: leg.points })) } };
   }
 
   @Get()

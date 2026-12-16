@@ -1,7 +1,7 @@
 # ADR-069 — Stop names on the saved route
 
 **Status:** In review. The owner approved this database change on 2026-12-16 ("Save road routes and stop names on the
-server": "Yes, save both"). Road routes follow in a separate change.
+server": "Yes, save both"). Road routes follow in a separate change ([ADR-070](ADR-070-road-routes.md)).
 
 **Decision.** A destination or breakpoint may carry an optional place name, such as "Riverside Cafe". The name lives
 inside the existing `rides.route_plan` JSON, next to the stop's latitude and longitude, so it is saved, revised and kept

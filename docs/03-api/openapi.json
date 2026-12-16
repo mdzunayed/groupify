@@ -690,7 +690,7 @@
           "Rides"
         ],
         "summary": "Read a community ride route",
-        "description": "Current verified development session, active account and current community membership required. Reads are available to community members. Replacement requires current Leader/Co-leader authority, draft state and matching expectedRevision. Replacement atomically saves a complete destination/breakpoint plan and increments revision. Reload after an uncertain write before reconciling. Query selectors are refused.",
+        "description": "Current verified development session, active account and current community membership required. Reads are available to community members. Replacement requires current Leader/Co-leader authority, draft state and matching expectedRevision. Replacement atomically saves a complete destination/breakpoint plan, with its optional road route, and increments revision; a replacement without a road route clears the saved one. Reload after an uncertain write before reconciling. Query selectors are refused.",
         "security": [
           {
             "DevelopmentBearer": []
@@ -752,7 +752,7 @@
           "Rides"
         ],
         "summary": "Replace a draft ride route",
-        "description": "Current verified development session, active account and current community membership required. Reads are available to community members. Replacement requires current Leader/Co-leader authority, draft state and matching expectedRevision. Replacement atomically saves a complete destination/breakpoint plan and increments revision. Reload after an uncertain write before reconciling. Query selectors are refused.",
+        "description": "Current verified development session, active account and current community membership required. Reads are available to community members. Replacement requires current Leader/Co-leader authority, draft state and matching expectedRevision. Replacement atomically saves a complete destination/breakpoint plan, with its optional road route, and increments revision; a replacement without a road route clears the saved one. Reload after an uncertain write before reconciling. Query selectors are refused.",
         "security": [
           {
             "DevelopmentBearer": []
@@ -3658,6 +3658,29 @@
           }
         }
       },
+      "RideRoadLeg": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "distanceMeters",
+          "points"
+        ],
+        "properties": {
+          "distanceMeters": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 20000000,
+            "description": "Length of this leg along the road, in metres."
+          },
+          "points": {
+            "type": "string",
+            "minLength": 4,
+            "maxLength": 60000,
+            "pattern": "^[?-~]+$",
+            "description": "The leg's line as an encoded polyline with six decimal places (latitude first), from one stop to the next. It must decode to at least 2 points inside WGS84; a whole road route keeps to 5,000 points and 60,000 characters."
+          }
+        }
+      },
       "RideRouteReplacement": {
         "type": "object",
         "additionalProperties": false,
@@ -3705,6 +3728,33 @@
             "items": {
               "$ref": "#/components/schemas/RidePoint"
             }
+          },
+          "road": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "mode",
+              "legs"
+            ],
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "motorcycle",
+                  "bicycle"
+                ],
+                "description": "The road profile the route was found for, from the ride's vehicle type."
+              },
+              "legs": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "$ref": "#/components/schemas/RideRoadLeg"
+                }
+              }
+            },
+            "nullable": true,
+            "description": "Optional road route for these stops, which the leader's phone gets from its map service: one leg for each pair of consecutive stops (the breakpoints in order, then the destination). Null or omitted saves the route without one, which clears any saved road route."
           }
         }
       },
@@ -3716,7 +3766,8 @@
           "communityId",
           "revision",
           "destination",
-          "breakpoints"
+          "breakpoints",
+          "road"
         ],
         "properties": {
           "id": {
@@ -3766,6 +3817,33 @@
             "items": {
               "$ref": "#/components/schemas/RideStop"
             }
+          },
+          "road": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "mode",
+              "legs"
+            ],
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "motorcycle",
+                  "bicycle"
+                ],
+                "description": "The road profile the route was found for, from the ride's vehicle type."
+              },
+              "legs": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "$ref": "#/components/schemas/RideRoadLeg"
+                }
+              }
+            },
+            "nullable": true,
+            "description": "The road route saved with these stops: one leg for each pair of consecutive stops (the breakpoints in order, then the destination), or null when the route was saved without one."
           }
         }
       },

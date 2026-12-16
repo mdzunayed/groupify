@@ -5,8 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../theme.dart';
 
-/// Draws the saved stops on a plain coordinate canvas: numbered breakpoints in order and the destination,
-/// joined by dotted straight lines. It loads no map tiles (no provider is approved yet) and shows no road geometry.
+/// Draws the saved stops on a plain coordinate canvas: numbered breakpoints in order and the destination, joined by the
+/// saved road route when there is one and by dotted straight lines otherwise. It loads no map tiles.
 class RoutePreview extends StatelessWidget {
   const RoutePreview({super.key, required this.plan, this.height = 260});
   final RoutePlan plan;
@@ -16,13 +16,21 @@ class RoutePreview extends StatelessWidget {
   Widget build(BuildContext context) {
     final stops = plan.stops.length;
     return Semantics(
-      label: plan.isEmpty ? 'No route saved' : 'Route preview with ${plan.breakpoints.length} breakpoints${plan.destination == null ? '' : ' and a destination'}',
+      label: plan.isEmpty ? 'No route saved' : 'Route preview with ${plan.breakpoints.length} breakpoints'
+          '${plan.destination == null ? '' : ' and a destination'}${plan.road == null ? '' : ', joined by the road'}',
       child: ClipRRect(borderRadius: BorderRadius.circular(Radii.xl), child: Container(
         height: height,
         decoration: BoxDecoration(color: AppColors.canvas, border: Border.all(color: AppColors.border), borderRadius: BorderRadius.circular(Radii.xl)),
         child: stops == 0
             ? const Center(child: Text('No route saved yet', style: AppText.muted))
-            : CustomPaint(painter: _RoutePainter(plan), size: Size.infinite),
+            : Stack(children: [
+                Positioned.fill(child: CustomPaint(painter: _RoutePainter(plan))),
+                // The road comes from Geoapify, built on OpenStreetMap data, whose terms ask for this credit.
+                if (plan.road != null) Positioned(left: Space.sm, bottom: Space.sm, child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: Space.sm, vertical: 2),
+                  decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.85), borderRadius: BorderRadius.circular(Radii.sm)),
+                  child: const Text('Road by Geoapify · © OpenStreetMap contributors', style: AppText.caption))),
+              ]),
       )),
     );
   }
@@ -43,21 +51,35 @@ class _RoutePainter extends CustomPainter {
     }
 
     final points = plan.stops;
-    final meanLat = points.map((p) => p.latitude).reduce((a, b) => a + b) / points.length;
+    final road = plan.road;
+    // The view fits the stops and the road between them.
+    final shown = [...points, for (final leg in road?.legs ?? const <RoadLeg>[]) ...leg.points];
+    final meanLat = shown.map((p) => p.latitude).reduce((a, b) => a + b) / shown.length;
     final scaleX = math.cos(meanLat * math.pi / 180);
-    final xs = points.map((p) => p.longitude * scaleX).toList(), ys = points.map((p) => p.latitude).toList();
+    final xs = shown.map((p) => p.longitude * scaleX).toList(), ys = shown.map((p) => p.latitude).toList();
     final minX = xs.reduce(math.min), maxX = xs.reduce(math.max), minY = ys.reduce(math.min), maxY = ys.reduce(math.max);
     const pad = 40.0;
     final spanX = math.max(maxX - minX, 1e-9), spanY = math.max(maxY - minY, 1e-9);
     final scale = math.min((size.width - pad * 2) / spanX, (size.height - pad * 2) / spanY);
     final offsetX = (size.width - spanX * scale) / 2, offsetY = (size.height - spanY * scale) / 2;
-    Offset at(int i) => points.length == 1
+    Offset at(RidePoint p) => shown.length == 1
         ? size.center(Offset.zero)
-        : Offset(offsetX + (xs[i] - minX) * scale, size.height - (offsetY + (ys[i] - minY) * scale));
+        : Offset(offsetX + (p.longitude * scaleX - minX) * scale, size.height - (offsetY + (p.latitude - minY) * scale));
 
     final line = Paint()..color = AppColors.brand..strokeWidth = 3..strokeCap = StrokeCap.round;
+    final roadLine = Paint()..color = AppColors.brand..strokeWidth = 4..style = PaintingStyle.stroke..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
     for (var i = 0; i + 1 < points.length; i++) {
-      final a = at(i), b = at(i + 1);
+      if (road != null) {
+        final leg = road.legs[i].points.map(at).toList();
+        final path = Path()..moveTo(leg.first.dx, leg.first.dy);
+        for (final point in leg.skip(1)) {
+          path.lineTo(point.dx, point.dy);
+        }
+        canvas.drawPath(path, roadLine);
+        continue;
+      }
+      final a = at(points[i]), b = at(points[i + 1]);
       final length = (b - a).distance;
       final direction = (b - a) / math.max(length, 1);
       for (double d = 0; d < length; d += 12) {
@@ -67,7 +89,7 @@ class _RoutePainter extends CustomPainter {
 
     for (var i = 0; i < points.length; i++) {
       final isDestination = plan.destination != null && i == points.length - 1;
-      final center = at(i);
+      final center = at(points[i]);
       canvas.drawCircle(center, 16, Paint()..color = Colors.white);
       canvas.drawCircle(center, 13, Paint()..color = isDestination ? AppColors.text : AppColors.brand);
       if (isDestination) {

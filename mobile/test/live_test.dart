@@ -934,7 +934,8 @@ void main() {
       await room.discard(room.drafts.first);
       await pumpEventQueue();
       expect(tries(), 2);
-      expect((server.bodies.last as Map)['text'], 'See you there');
+      // Chat checks for new messages every 5 ms here, so a check can come after the send: read the send's own body.
+      expect((server.bodies[server.calls.lastIndexWhere((call) => call.startsWith('POST'))] as Map)['text'], 'See you there');
       expect(room.drafts, isEmpty);
       room.close();
       room.dispose();

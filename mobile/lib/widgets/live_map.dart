@@ -21,9 +21,9 @@ class LiveMapColors {
 
 LatLng latLng(RidePoint p) => LatLng(p.latitude, p.longitude);
 
-/// The live ride map on Geoapify's dark style: the planned route as dotted straight legs, the rider's own shared trail as
-/// a solid line, other riders who share their location, other riders' SOS at their last-known points, and this phone's
-/// latest reading. A build without a map key draws a coordinate grid and a scale bar on a dark background instead of
+/// The live ride map on Geoapify's dark style: the planned route along its saved road (or as dotted straight legs when it
+/// was saved without one), the rider's own shared trail as a solid line, other riders who share their location, other
+/// riders' SOS at their last-known points, and this phone's latest reading. A build without a map key draws a coordinate grid and a scale bar on a dark background instead of
 /// streets.
 class LiveMap extends StatelessWidget {
   const LiveMap({super.key, required this.controller, required this.route, required this.me, required this.trails,
@@ -61,6 +61,7 @@ class LiveMap extends StatelessWidget {
   /// Everything worth fitting on screen.
   static List<LatLng> content(RoutePlan? route, Fix? me, List<RiderLocation> riders, [List<EmergencyRecord> sos = const []]) => [
     ...?route?.stops.map(latLng),
+    for (final leg in route?.road?.legs ?? const <RoadLeg>[]) ...leg.points.map(latLng),
     if (me != null) LatLng(me.latitude, me.longitude),
     for (final rider in riders) latLng(rider.point),
     for (final record in sos) if (record.location != null) latLng(record.location!.point),
@@ -82,6 +83,7 @@ class LiveMap extends StatelessWidget {
     final stops = route?.stops ?? const <RidePoint>[];
     final breakpoints = route?.breakpoints ?? const <RidePoint>[];
     final destination = route?.destination;
+    final road = route?.road;
     final fit = fitFor(content(route, me, riders, sos), padding);
     final alerts = [for (final record in sos) if (record.location != null) record];
     final here = me;
@@ -102,8 +104,12 @@ class LiveMap extends StatelessWidget {
       children: [
         if (imagery != null) mapTileLayer(context, imagery, MapStyle.dark) else const _Graticule(),
         if (stops.length > 1) PolylineLayer(polylines: [
-          Polyline(points: stops.map(latLng).toList(), color: LiveMapColors.route.withValues(alpha: 0.9), strokeWidth: 4,
-            pattern: StrokePattern.dotted(spacingFactor: 2)),
+          if (road != null)
+            for (final leg in road.legs) Polyline(points: leg.points.map(latLng).toList(), color: LiveMapColors.route.withValues(alpha: 0.6),
+              strokeWidth: 5, strokeCap: StrokeCap.round, strokeJoin: StrokeJoin.round)
+          else
+            Polyline(points: stops.map(latLng).toList(), color: LiveMapColors.route.withValues(alpha: 0.9), strokeWidth: 4,
+              pattern: StrokePattern.dotted(spacingFactor: 2)),
         ]),
         if (trails.any((t) => t.length > 1)) PolylineLayer(polylines: [
           for (final trail in trails) if (trail.length > 1)
@@ -134,7 +140,8 @@ class LiveMap extends StatelessWidget {
         if (imagery == null) const Scalebar(alignment: Alignment.bottomLeft, padding: EdgeInsets.fromLTRB(20, 20, 20, 130),
           textStyle: TextStyle(fontFamily: 'Montserrat', color: Color(0xCCFFFFFF), fontSize: 12, fontWeight: FontWeight.w600),
           lineColor: Color(0xCCFFFFFF), strokeWidth: 2, length: ScalebarLength.s),
-        if (imagery != null) MapCredits(dark: true, alignment: Alignment.bottomLeft, padding: creditsPadding),
+        // The saved road also comes from Geoapify and OpenStreetMap, so it keeps the credits even without map imagery.
+        if (imagery != null || road != null) MapCredits(dark: true, alignment: Alignment.bottomLeft, padding: creditsPadding),
       ],
     )));
   }

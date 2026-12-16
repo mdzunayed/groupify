@@ -64,7 +64,14 @@ and a short pause in typing, because each search costs one of the free plan's da
 to Geoapify. A picked place also names the stop, and a tap on a stop in the list names or renames it; the server keeps the
 names with the route ([ADR-069](../docs/01-architecture/architecture-decisions/ADR-069-route-stop-names.md)). Each map
 shows the credits Geoapify's free plan, OpenMapTiles and OpenStreetMap ask for, then folds them into an (i) button after
-five seconds. Distances everywhere are straight lines between stops, not road distances.
+five seconds.
+
+With the same key, the planner asks Geoapify's Routing API for the road between each pair of consecutive stops, for a
+motorcycle or a bicycle from the ride type, and the server saves it with the route
+([ADR-070](../docs/01-architecture/architecture-decisions/ADR-070-road-routes.md)). It asks once editing pauses for
+0.6 seconds, one leg at a time and each leg once while the screen is open, because every leg costs one of the free plan's
+daily credits. Ride Details and the live map then draw the saved road and give distances along it; without a road (no key,
+no connection or no road found) stops are joined by straight lines and distances say so.
 
 ### Account tools
 

@@ -7,10 +7,11 @@ import '../theme.dart';
 import 'common.dart';
 import 'map_imagery.dart';
 import 'place_search.dart';
+import 'road_planner.dart';
 import 'route_preview.dart';
 
 /// A route being edited: breakpoints in riding order and an optional destination, each with an optional place name.
-/// The backend stores exactly this (no start point and no road geometry).
+/// The backend stores exactly this (no start point). A [RoadPlanner] finds the road between the stops.
 class RouteDraft extends ChangeNotifier {
   RouteDraft({RidePoint? destination, List<RidePoint> breakpoints = const []}) : _breakpoints = [...breakpoints] {
     _destination = destination;
@@ -29,7 +30,6 @@ class RouteDraft extends ChangeNotifier {
   bool get isEmpty => _destination == null && _breakpoints.isEmpty;
   bool get canAddBreakpoint => _breakpoints.length < maxBreakpoints;
   List<RidePoint> get stops => [..._breakpoints, ?_destination];
-  RoutePlan get plan => RoutePlan(revision: 0, destination: _destination, breakpoints: breakpoints);
 
   /// Straight-line kilometres from the first stop through each stop in order.
   double get directKmTotal {
@@ -135,16 +135,20 @@ String? placeStopName(String raw) {
 }
 
 /// Route planning body: what a search pick or map tap adds, place search and the map (or a plain canvas when the build
-/// has no map key), coordinate entry and the ordered stop list.
+/// has no map key), coordinate entry and the ordered stop list. With a [road] planner, the lines and distances between
+/// stops follow the road once it is found.
 class RoutePlanner extends StatefulWidget {
   const RoutePlanner({super.key, required this.draft, this.enabled = true, this.initialTarget = RouteTarget.destination,
-    this.search});
+    this.search, this.road});
   final RouteDraft draft;
   final bool enabled;
   final RouteTarget initialTarget;
 
   /// Place search; by default the build's, which needs the map key.
   final PlaceSearch? search;
+
+  /// Finds the road between [draft]'s stops. Without it, stops are joined by straight lines.
+  final RoadPlanner? road;
 
   @override
   State<RoutePlanner> createState() => RoutePlannerState();
@@ -217,10 +221,12 @@ class RoutePlannerState extends State<RoutePlanner> {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(listenable: widget.draft, builder: (context, _) {
+    final road = widget.road;
+    return ListenableBuilder(listenable: Listenable.merge([widget.draft, ?road]), builder: (context, _) {
       final draft = widget.draft;
       final imagery = mapImagery;
       final search = _search;
+      final legs = road?.legs ?? const <RoadLeg?>[];
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text(search != null && imagery != null ? 'Search or tap the map to add' : search != null ? 'Search or add by coordinates'
             : imagery != null ? 'Tap the map to add' : 'Add by coordinates', style: AppText.label),
@@ -250,29 +256,57 @@ class RoutePlannerState extends State<RoutePlanner> {
           const SizedBox(height: Space.md),
         ],
         if (imagery != null)
-          _TileMap(draft: draft, imagery: imagery, controller: _map, onReady: () => _mapReady = true, onTap: _place)
+          _TileMap(draft: draft, legs: legs, imagery: imagery, controller: _map, onReady: () => _mapReady = true, onTap: _place)
         else
-          RoutePreview(plan: draft.plan, height: 240),
+          RoutePreview(plan: RoutePlan(revision: 0, destination: draft.destination, breakpoints: draft.breakpoints, road: road?.road),
+            height: 240),
         const SizedBox(height: Space.sm),
-        Text(imagery != null
-            ? 'Stops are joined by straight lines in order. Road directions are not part of planning yet.'
-            : 'Map imagery is not set up in this build, so the canvas only shows your stops. Copy coordinates from any maps app, '
-              'for example 23.8103, 90.4125.',
-          style: AppText.caption),
+        if (imagery != null) _RoadStatusLine(road: road)
+        else const Text('Map imagery is not set up in this build, so the canvas only shows your stops. Copy coordinates from any '
+            'maps app, for example 23.8103, 90.4125.', style: AppText.caption),
         const SizedBox(height: Space.md),
         OutlinedButton.icon(onPressed: widget.enabled ? enterCoordinates : null, icon: const Icon(Icons.edit_location_alt_outlined),
           label: Text(_target == RouteTarget.destination ? 'Enter destination coordinates' : 'Enter breakpoint coordinates')),
         const SizedBox(height: Space.xl),
-        RouteStopList(draft: draft, enabled: widget.enabled),
+        RouteStopList(draft: draft, legs: legs, enabled: widget.enabled),
       ]);
     });
   }
 }
 
-/// Breakpoints in order with move and remove controls, then the destination. Tapping a stop names it.
+/// What the lines between stops on the planning map show: the road once it is found, straight lines until then.
+class _RoadStatusLine extends StatelessWidget {
+  const _RoadStatusLine({required this.road});
+  final RoadPlanner? road;
+
+  @override
+  Widget build(BuildContext context) {
+    final road = this.road;
+    if (road == null || !road.canFind) return const Text('Stops are joined by straight lines in order.', style: AppText.caption);
+    return switch (road.status) {
+      RoadStatus.finding => const Row(children: [
+        SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+        SizedBox(width: Space.sm),
+        Expanded(child: Text('Finding the road between stops…', style: AppText.caption)),
+      ]),
+      RoadStatus.failed => Semantics(liveRegion: true, child: Row(children: [
+        Expanded(child: Text('The road between some stops could not be found, so they are joined by straight lines.',
+          style: AppText.caption.copyWith(color: AppColors.dangerText))),
+        TextButton(onPressed: road.retry, child: const Text('Try again')),
+      ])),
+      RoadStatus.none || RoadStatus.ready => Text('Lines between stops follow the road for ${road.mode.label}.', style: AppText.caption),
+    };
+  }
+}
+
+/// Breakpoints in order with move and remove controls, then the destination. Tapping a stop names it. Each stop after the
+/// first shows how far it is from the one before: along the road when its leg has one, in a straight line otherwise.
 class RouteStopList extends StatelessWidget {
-  const RouteStopList({super.key, required this.draft, this.enabled = true});
+  const RouteStopList({super.key, required this.draft, this.legs = const [], this.enabled = true});
   final RouteDraft draft;
+
+  /// The road of each leg, in order, or null for a leg without one.
+  final List<RoadLeg?> legs;
   final bool enabled;
 
   Future<void> _name(BuildContext context, String title, String? name, ValueChanged<String?> apply) async {
@@ -284,12 +318,17 @@ class RouteStopList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final stops = draft.stops;
-    String leg(int i) => i == 0 ? '' : '\n${km(directKm(stops[i - 1].latitude, stops[i - 1].longitude, stops[i].latitude, stops[i].longitude))} from stop $i';
+    final roads = [for (var i = 0; i + 1 < stops.length; i++) i < legs.length ? legs[i] : null];
+    String leg(int i) => i == 0 ? ''
+        : roads[i - 1] != null ? '\n${km(roads[i - 1]!.km)} by road from stop $i'
+        : '\n${km(directKm(stops[i - 1].latitude, stops[i - 1].longitude, stops[i].latitude, stops[i].longitude))} from stop $i';
+    final byRoad = roads.isNotEmpty && roads.every((road) => road != null);
     final breakpoints = draft.breakpoints;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Row(children: [
         Expanded(child: SubHeading('Stops (${stops.length})')),
-        if (stops.length > 1) Text('${km(draft.directKmTotal)} straight-line', style: AppText.muted),
+        if (stops.length > 1) Text(byRoad ? '${km(roads.fold(0.0, (total, road) => total + road!.km))} by road'
+            : '${km(draft.directKmTotal)} straight-line', style: AppText.muted),
       ]),
       const SizedBox(height: Space.sm),
       if (stops.isEmpty) const Text('No stops yet. Set where the ride ends, then add breakpoints on the way.', style: AppText.muted),
@@ -322,8 +361,9 @@ class RouteStopList extends StatelessWidget {
           IconButton(tooltip: 'Remove destination', onPressed: enabled ? () => draft.setDestination(null) : null, icon: const Icon(Icons.close)),
         ],
       ),
-      if (stops.length > 1) const Padding(padding: EdgeInsets.only(top: Space.sm),
-        child: Text('Distances are straight lines between stops, not road distances.', style: AppText.caption)),
+      if (stops.length > 1 && !byRoad) Padding(padding: const EdgeInsets.only(top: Space.sm), child: Text(
+        roads.any((road) => road != null) ? 'Distances without "by road" are straight lines between stops.'
+            : 'Distances are straight lines between stops, not road distances.', style: AppText.caption)),
     ]);
   }
 }
@@ -419,10 +459,13 @@ class _NameSheetState extends State<_NameSheet> {
   );
 }
 
-/// Interactive map on Geoapify's light style, only built when the build has a map key.
+/// Interactive map on Geoapify's light style, only built when the build has a map key. A leg with its road found follows
+/// the road in a solid line; the others are dotted straight lines.
 class _TileMap extends StatelessWidget {
-  const _TileMap({required this.draft, required this.imagery, required this.controller, required this.onReady, required this.onTap});
+  const _TileMap({required this.draft, required this.legs, required this.imagery, required this.controller, required this.onReady,
+    required this.onTap});
   final RouteDraft draft;
+  final List<RoadLeg?> legs;
   final MapImagery imagery;
   final MapController controller;
   final VoidCallback onReady;
@@ -458,7 +501,13 @@ class _TileMap extends StatelessWidget {
         children: [
           mapTileLayer(context, imagery, MapStyle.light),
           if (stops.length > 1) PolylineLayer(polylines: [
-            Polyline(points: stops, color: AppColors.brand, strokeWidth: 4, pattern: StrokePattern.dotted(spacingFactor: 2)),
+            for (var i = 0; i + 1 < stops.length; i++)
+              if (i < legs.length && legs[i] != null)
+                Polyline(points: [for (final point in legs[i]!.points) at(point)], color: AppColors.brand, strokeWidth: 5,
+                  borderColor: Colors.white, borderStrokeWidth: 2, strokeCap: StrokeCap.round, strokeJoin: StrokeJoin.round)
+              else
+                Polyline(points: [stops[i], stops[i + 1]], color: AppColors.brand, strokeWidth: 4,
+                  pattern: StrokePattern.dotted(spacingFactor: 2)),
           ]),
           MarkerLayer(markers: [
             for (var i = 0; i < breakpoints.length; i++) Marker(point: at(breakpoints[i]), width: 32, height: 32, child: _Pin(

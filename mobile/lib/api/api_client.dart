@@ -249,13 +249,15 @@ class ApiClient {
   }
 
   /// Replaces a planned ride's whole route. `expectedRevision` must match the saved route, or the server answers with a conflict.
+  /// Saves the stops and, when [road] is given, the road between them. A save without a road clears the saved one.
   Future<RoutePlan> saveRoute(String communityId, String rideId,
-      {required int expectedRevision, required RidePoint? destination, required List<RidePoint> breakpoints}) async {
+      {required int expectedRevision, required RidePoint? destination, required List<RidePoint> breakpoints, RoadRoute? road}) async {
     Map<String, Object> point(RidePoint p) => {'latitude': p.latitude, 'longitude': p.longitude, 'name': ?p.name};
     final data = await _json('PUT', '/v1/communities/$communityId/rides/$rideId/route', body: {
       'expectedRevision': expectedRevision,
       'destination': destination == null ? null : point(destination),
       'breakpoints': [for (final p in breakpoints) point(p)],
+      'road': ?road?.toJson(),
     });
     return _parse(() => RoutePlan.fromJson(data as Map<String, dynamic>));
   }

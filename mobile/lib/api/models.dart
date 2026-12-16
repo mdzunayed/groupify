@@ -1,6 +1,8 @@
 /// Data shapes returned by the Groupify backend (see docs/03-api/openapi.json).
 library;
 
+import 'polyline.dart';
+
 class Account {
   Account({required this.accountId, required this.username, required this.displayName});
   final String accountId;
@@ -151,23 +153,98 @@ class RidePoint {
   RidePoint named(String? name) => RidePoint(latitude, longitude, name: name);
 }
 
-/// The saved route: an ordered list of breakpoints and an optional destination, each stop with an optional name. No start
-/// point and no road geometry.
+/// The saved route: an ordered list of breakpoints and an optional destination, each stop with an optional name, and the
+/// road between the stops when the leader's phone found it. No start point.
 class RoutePlan {
-  RoutePlan({required this.revision, required this.destination, required this.breakpoints});
+  RoutePlan({required this.revision, required this.destination, required this.breakpoints, this.road});
   final int revision;
   final RidePoint? destination;
   final List<RidePoint> breakpoints;
 
-  factory RoutePlan.fromJson(Map<String, dynamic> json) => RoutePlan(
-    revision: json['revision'] as int,
-    destination: json['destination'] == null ? null : RidePoint.fromJson(json['destination'] as Map<String, dynamic>),
-    breakpoints: (json['breakpoints'] as List).map((e) => RidePoint.fromJson(e as Map<String, dynamic>)).toList(),
-  );
+  /// The road between the stops, with one leg for each pair of consecutive stops, or null when the route was saved
+  /// without one: the stops are then joined by straight lines.
+  final RoadRoute? road;
+
+  factory RoutePlan.fromJson(Map<String, dynamic> json) {
+    final destination = json['destination'] == null ? null : RidePoint.fromJson(json['destination'] as Map<String, dynamic>);
+    final breakpoints = (json['breakpoints'] as List).map((e) => RidePoint.fromJson(e as Map<String, dynamic>)).toList();
+    return RoutePlan(revision: json['revision'] as int, destination: destination, breakpoints: breakpoints,
+      road: RoadRoute.tryParse(json['road'], stops: breakpoints.length + (destination == null ? 0 : 1)));
+  }
 
   /// Breakpoints in order, then the destination.
   List<RidePoint> get stops => [...breakpoints, ?destination];
   bool get isEmpty => destination == null && breakpoints.isEmpty;
+}
+
+/// Which roads a road route follows: those for a motorcycle or for a bicycle, from the ride's type. A ride without a
+/// type follows motorcycle roads.
+enum RoadMode {
+  motorcycle('a motorcycle'),
+  bicycle('a bicycle');
+
+  const RoadMode(this.label);
+
+  /// "a motorcycle", as in "follows the road for a motorcycle".
+  final String label;
+
+  static RoadMode of(RiderType? type) => type == RiderType.bicycle ? bicycle : motorcycle;
+}
+
+/// The road between two consecutive stops: its length and its line from one stop towards the next.
+class RoadLeg {
+  const RoadLeg({required this.distanceMeters, required this.points});
+  final int distanceMeters;
+
+  /// At least two points. The line starts and ends on the road nearest each stop.
+  final List<RidePoint> points;
+
+  double get km => distanceMeters / 1000;
+}
+
+/// The road between a route's stops, which the leader's phone found with Geoapify and saved with the route (ADR-070):
+/// one leg for each pair of consecutive stops, the breakpoints in order and then the destination.
+class RoadRoute {
+  RoadRoute({required this.mode, required this.legs});
+  final RoadMode mode;
+  final List<RoadLeg> legs;
+
+  /// The whole road from the first stop to the last.
+  double get km => legs.fold(0, (total, leg) => total + leg.distanceMeters) / 1000;
+
+  /// The road route in [json] for a route with [stops] stops, or null when there is none. A road route that does not
+  /// fit the stops or cannot be read is left out, so the stops show joined by straight lines rather than not at all.
+  static RoadRoute? tryParse(Object? json, {required int stops}) {
+    if (json is! Map) return null;
+    try {
+      final mode = switch (json['mode']) { 'motorcycle' => RoadMode.motorcycle, 'bicycle' => RoadMode.bicycle, _ => null };
+      final legs = [
+        for (final leg in json['legs'] as List)
+          RoadLeg(distanceMeters: ((leg as Map)['distanceMeters'] as num).toInt(), points: decodePolyline(leg['points'] as String)),
+      ];
+      if (mode == null || legs.isEmpty || legs.length != stops - 1 || legs.any((leg) => leg.points.length < 2)) return null;
+      return RoadRoute(mode: mode, legs: legs);
+    } on Object {
+      return null;
+    }
+  }
+
+  Map<String, Object> toJson() => {
+    'mode': mode.name,
+    'legs': [for (final leg in legs) {'distanceMeters': leg.distanceMeters, 'points': encodePolyline(leg.points)}],
+  };
+
+  /// Whether [other] is the same road route, as the server would save it.
+  bool sameAs(RoadRoute? other) {
+    if (other == null || mode != other.mode || legs.length != other.legs.length) return false;
+    for (var i = 0; i < legs.length; i++) {
+      if (legs[i].distanceMeters != other.legs[i].distanceMeters ||
+          encodePolyline(legs[i].points) != encodePolyline(other.legs[i].points)) {
+        return false;
+      }
+    }
+    return true;
+  }
 }
 
 /// How the viewer relates to an SOS: they sent it, they were on the ride when it was sent, or they joined later.

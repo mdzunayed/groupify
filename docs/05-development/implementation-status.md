@@ -29,6 +29,19 @@ See the newest dated entry for `task/p5-retention-policy-contract` and the
 historical commit snapshots; later recorded hosted results supersede their earlier
 pending CI statements. Implementations remain in review; acceptance belongs to the owner.
 
+## 2026-12-16 — Road routes saved with the route
+
+With the owner's approval of the database change, the route follows the road
+([ADR-070](../01-architecture/architecture-decisions/ADR-070-road-routes.md)). While a leader plans, the phone asks
+Geoapify for the road between each pair of consecutive stops (motorcycle or bicycle roads, from the ride type), after a
+short pause in editing and once per leg, and saves it with the stops in the new `rides.route_road` column. The planning
+map draws the road and gives each stop's distance "by road"; a road that cannot be found leaves straight lines, says so
+and offers "Try again". Ride Details shows the road length and each stop's road distance and draws the road; the live map
+draws it under the rider's trail. Live distances to the next stop and the destination stay straight-line, and there is
+still no ETA or turn-by-turn (decision D9). Backend unit, database and HTTP checks, app tests and a browser check with
+stand-in tiles and roads passed; the container smoke check could not pull its base image here (Docker Hub rate limit) and
+runs in CI.
+
 ## 2026-12-16 — Stop names saved with the route
 
 With the owner's approval of the database change, each destination and breakpoint can carry an optional place name

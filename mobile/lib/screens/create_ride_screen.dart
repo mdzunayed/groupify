@@ -6,6 +6,7 @@ import '../main.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/map_imagery.dart';
+import '../widgets/road_planner.dart';
 import '../widgets/route_editor.dart';
 
 enum _CreateTab { details, route }
@@ -28,6 +29,7 @@ class CreateRideScreen extends StatefulWidget {
 class _CreateRideScreenState extends State<CreateRideScreen> {
   final _title = TextEditingController();
   final _draft = RouteDraft();
+  late final _road = RoadPlanner(draft: _draft, mode: RoadMode.of(_type));
   final _planner = GlobalKey<RoutePlannerState>();
   _CreateTab _tab = _CreateTab.details;
   late Community _community = widget.initial;
@@ -52,13 +54,20 @@ class _CreateRideScreenState extends State<CreateRideScreen> {
   void initState() {
     super.initState();
     _title.addListener(_changed);
+    // The Details tab shows the route's length, which follows the road once it is found.
+    _road.addListener(_roadChanged);
   }
 
   @override
   void dispose() {
     _title.dispose();
+    _road.dispose();
     _draft.dispose();
     super.dispose();
+  }
+
+  void _roadChanged() {
+    if (mounted) setState(() {});
   }
 
   /// Any change to what would be created needs a new request key.
@@ -157,10 +166,15 @@ class _CreateRideScreenState extends State<CreateRideScreen> {
       }
     }
     if (!_draft.isEmpty) {
+      // The road is saved with the stops when it is found in time; without it, riders see straight lines between stops.
+      await _road.settle().timeout(const Duration(seconds: 30), onTimeout: () {});
+      if (!mounted) return;
+      final road = _road.road;
       try {
         final saved = await api.route(_community.id, _rideId!);
-        if (!_draft.sameAs(saved)) {
-          await api.saveRoute(_community.id, _rideId!, expectedRevision: saved.revision, destination: _draft.destination, breakpoints: _draft.breakpoints);
+        if (!_draft.sameAs(saved) || !(road?.sameAs(saved.road) ?? saved.road == null)) {
+          await api.saveRoute(_community.id, _rideId!, expectedRevision: saved.revision, destination: _draft.destination,
+            breakpoints: _draft.breakpoints, road: road);
         }
       } on ApiException catch (error) {
         if (!mounted) return;
@@ -188,7 +202,7 @@ class _CreateRideScreenState extends State<CreateRideScreen> {
             SegmentTabs<_CreateTab>(value: _tab, onChanged: (tab) => setState(() => _tab = tab),
               options: const [(_CreateTab.details, 'Ride Details'), (_CreateTab.route, 'Route')]),
             const SizedBox(height: Space.xl),
-            if (_tab == _CreateTab.details) ..._details() else RoutePlanner(key: _planner, draft: _draft, enabled: !_busy),
+            if (_tab == _CreateTab.details) ..._details() else RoutePlanner(key: _planner, draft: _draft, road: _road, enabled: !_busy),
           ],
         ))),
       ]),
@@ -232,7 +246,7 @@ class _CreateRideScreenState extends State<CreateRideScreen> {
         for (final (type, icon) in [(RiderType.motorcycle, Icons.two_wheeler), (RiderType.bicycle, Icons.pedal_bike)]) ...[
           if (type == RiderType.bicycle) const SizedBox(width: Space.md),
           Expanded(child: _TypeCard(label: type.label, icon: icon, selected: _type == type,
-            onTap: _locked ? null : () { setState(() => _type = type); _changed(); })),
+            onTap: _locked ? null : () { setState(() => _type = type); _road.mode = RoadMode.of(type); _changed(); })),
         ],
       ]),
       const SizedBox(height: Space.xl),
@@ -250,7 +264,10 @@ class _CreateRideScreenState extends State<CreateRideScreen> {
                   null => 'No destination yet', RidePoint(name: final name?) => 'To $name', _ => 'Destination set' },
                 if (breakpoints.isNotEmpty) '${breakpoints.length} breakpoint${breakpoints.length == 1 ? '' : 's'}',
               ].join(' · '),
-        detail: _draft.stops.length > 1 ? '${km(_draft.directKmTotal)} in straight lines between stops' : null),
+        detail: _draft.stops.length <= 1 ? null : switch (_road.road) {
+          final road? => '${km(road.km)} by road',
+          null => '${km(_draft.directKmTotal)} in straight lines between stops',
+        }),
       const SizedBox(height: Space.xl),
       Text.rich(const TextSpan(text: 'Breakpoints ', style: AppText.title, children: [
         TextSpan(text: '(Optional)', style: TextStyle(fontWeight: FontWeight.w400, color: AppColors.textMuted)),

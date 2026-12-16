@@ -8,8 +8,8 @@ All routes require the current verified development Bearer session and an active
 | --- | --- |
 | `GET /rides` and `GET /rides/{rideId}` | Newest-first paginated metadata and own current joined state |
 | `POST /rides` | Immediate or scheduled draft with optional UUID `Idempotency-Key` |
-| `GET /rides/{rideId}/route` | Optional destination, ordered breakpoints and route revision; each stop has `name`, null when unnamed |
-| `PUT /rides/{rideId}/route` | Complete draft-only replacement using `expectedRevision`; each point may carry an optional `name` |
+| `GET /rides/{rideId}/route` | Optional destination, ordered breakpoints, route revision and `road`; each stop has `name`, null when unnamed, and `road` is null when the route has none |
+| `PUT /rides/{rideId}/route` | Complete draft-only replacement using `expectedRevision`; each point may carry an optional `name`, and the optional `road` (one leg per pair of consecutive stops) is saved with the stops, while a replacement without it clears it ([ADR-070](../01-architecture/architecture-decisions/ADR-070-road-routes.md)) |
 | `POST /rides/{rideId}/start` and `/end` | Explicit idempotent lifecycle transitions |
 | `POST /rides/{rideId}/join` and `/leave` | Explicit active-only participation |
 | `GET /ride-events` | Baseline cursor or up to 50 committed created/started/ended events after a decimal cursor |
@@ -20,4 +20,4 @@ The client requests the event baseline before loading a community's ride list. F
 
 Creation also accepts an optional `title` (1 to 80 code points after NFC and trimming) and an optional `vehicleType` (`motorcycle` or `bicycle`); every ride payload returns both, as `null` when unset. They are descriptive only and are part of the keyed creation intention ([ADR-061](../01-architecture/architecture-decisions/ADR-061-ride-title-and-type.md)). Scheduled creation requires a canonical UTC millisecond instant in the future according to the database clock. Both modes require explicit start. A keyed creation retry returns its original draft receipt even after the ride advances; the client reads detail for the current state. Reuse with a different intention conflicts. Unkeyed POSTs remain independent creations. Route writes are whole-plan and revision checked. After an uncertain command outcome the app requires refresh before another command.
 
-The broader repository now has development location, chat and SOS flows documented in their own API records. Production identity, auto-start, cancellation/reopening, active rerouting, licensed route geometry, background location, audio PTT, push alerts, member invitations and deletion remain unfinished. Historical participation rows are not current active capability. Physical-device MongoDB login and ride evidence remain required for release.
+The broader repository now has development location, chat and SOS flows documented in their own API records. Production identity, auto-start, cancellation/reopening, active rerouting, background location, audio PTT, push alerts, member invitations and deletion remain unfinished. Historical participation rows are not current active capability. Physical-device MongoDB login and ride evidence remain required for release.

@@ -6,6 +6,7 @@ import { UnauthorizedException } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import pg from "pg";
 import { assertDocumentedResponse } from "./api-contract.mjs";
+import { leg } from "./polyline.mjs";
 
 const require = createRequire(import.meta.url);
 const { AppModule } = require("../dist/app.module.js");
@@ -99,8 +100,10 @@ test("current memberships support discovery, route editing, explicit participati
   assert.equal(planned.ride.title, "Sunday Hills Ride"); assert.equal(planned.ride.vehicleType, "motorcycle");
   const listed = await checked(await request(base(), "GET", undefined, member), 200, scope);
   assert.deepEqual(listed.rides.find((entry) => entry.id === ride.id), planned.ride);
-  const saved = await route(ride.id, { expectedRevision: 0, ...plan, destination: { ...plan.destination, name: " Lakeview Point " } }, second);
+  const road = { mode: "motorcycle", legs: [leg(plan.breakpoints[0], plan.destination, 15400)] };
+  const saved = await route(ride.id, { expectedRevision: 0, ...plan, destination: { ...plan.destination, name: " Lakeview Point " }, road }, second);
   assert.deepEqual(saved.destination, { ...plan.destination, name: "Lakeview Point" });
+  assert.deepEqual(saved.road, road);
   assert.deepEqual(saved.breakpoints, [{ ...plan.breakpoints[0], name: null }]);
   assert.deepEqual(await route(ride.id, undefined, member), saved);
   await command(ride.id, "start");
@@ -290,7 +293,10 @@ test("route HTTP saves enforce revisions and state while response schemas reject
   const headers = { "Content-Type": "application/json", "Cache-Control": "no-store", "X-Request-Id": randomUUID() };
   for (const body of [{ ...saved, privateField: true }, { ...saved, destination: { latitude: 91, longitude: 0, name: null } }, { ...saved, revision: -1 },
     { ...saved, destination: { ...saved.destination, name: "" } }, { ...saved, destination: { ...saved.destination, name: "x".repeat(81) } },
-    { ...saved, breakpoints: [{ latitude: 23.7, longitude: 90.3 }] }]) {
+    { ...saved, breakpoints: [{ latitude: 23.7, longitude: 90.3 }] }, { ...saved, road: undefined },
+    { ...saved, road: { mode: "drive", legs: [{ distanceMeters: 1, points: "_p~iF~ps|U" }] } },
+    { ...saved, road: { mode: "bicycle", legs: [] } }, { ...saved, road: { mode: "bicycle", legs: [{ distanceMeters: -1, points: "_p~iF~ps|U" }] } },
+    { ...saved, road: { mode: "bicycle", legs: [{ distanceMeters: 1, points: "_p~iF ~ps|U" }] } }]) {
     await assert.rejects(assertDocumentedResponse(new Response(JSON.stringify(body), { headers }), `${scope}/{rideId}/route`));
   }
 });
