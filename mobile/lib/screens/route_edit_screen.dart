@@ -73,7 +73,7 @@ class _RouteEditScreenState extends State<RouteEditScreen> {
               Expanded(child: Semantics(header: true, child: Text('Edit Route', style: AppText.display.copyWith(fontSize: 30)))),
             ]),
             const SizedBox(height: Space.xl),
-            RoutePlanner(draft: _draft, road: _road, enabled: !_busy),
+            RoutePlanner(draft: _draft, road: _road, enabled: !_busy, offerSavedRoutes: true),
           ],
         ))),
       ]),

@@ -114,6 +114,7 @@ export async function eraseDueAccount(candidate: Candidate, identity: Developmen
       WHERE speaker_account_id = $1`, [accountId]);
     await client.query("DELETE FROM ride_participants WHERE account_id = $1", [accountId]);
     await client.query("DELETE FROM ride_going WHERE account_id = $1", [accountId]);
+    await client.query("DELETE FROM saved_routes WHERE account_id = $1", [accountId]);
     await client.query("DELETE FROM ride_creation_requests WHERE account_id = $1", [accountId]);
     await client.query("DELETE FROM community_creation_requests WHERE account_id = $1", [accountId]);
     await client.query(`UPDATE rides SET created_by = CASE WHEN created_by = $1 THEN $2 ELSE created_by END,

@@ -29,6 +29,15 @@ See the newest dated entry for `task/p5-retention-policy-contract` and the
 historical commit snapshots; later recorded hosted results supersede their earlier
 pending CI statements. Implementations remain in review; acceptance belongs to the owner.
 
+## 2026-12-16 — Saved routes
+
+Saved Routes, the last item on the owner's feature list, is built ([ADR-078](../01-architecture/architecture-decisions/ADR-078-saved-routes.md)).
+A rider saves a ride's route from its Route tab under a name, sees their saved routes in Profile › Saved Routes (which
+said "Coming soon") and can delete them, and planning a ride offers "Use a saved route", which fills in the stops and
+their road. A new `saved_routes` table reuses the ride route checks, keeps at most 50 per rider, is deleted on erasure,
+and refuses rollback while any route is saved. Backend unit (94) and database (189) checks and app tests (187) passed; the
+container smoke check runs in CI.
+
 ## 2026-12-16 — Recorded ride distance
 
 The owner chose to record ride distance next ([ADR-077](../01-architecture/architecture-decisions/ADR-077-ride-distance.md)).

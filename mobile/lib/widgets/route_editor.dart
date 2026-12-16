@@ -9,6 +9,7 @@ import 'map_imagery.dart';
 import 'place_search.dart';
 import 'road_planner.dart';
 import 'route_preview.dart';
+import 'saved_routes.dart';
 
 /// A route being edited: breakpoints in riding order and an optional destination, each with an optional place name.
 /// The backend stores exactly this (no start point). A [RoadPlanner] finds the road between the stops.
@@ -49,6 +50,15 @@ class RouteDraft extends ChangeNotifier {
       if (!same(_breakpoints[i], plan.breakpoints[i])) return false;
     }
     return true;
+  }
+
+  /// Replaces every stop at once, as when a saved route is used. Breakpoints past [maxBreakpoints] are left out.
+  void replace({required RidePoint? destination, required List<RidePoint> breakpoints}) {
+    _destination = destination;
+    _breakpoints
+      ..clear()
+      ..addAll(breakpoints.take(maxBreakpoints));
+    notifyListeners();
   }
 
   void addBreakpoint(RidePoint point) {
@@ -139,7 +149,7 @@ String? placeStopName(String raw) {
 /// stops follow the road once it is found.
 class RoutePlanner extends StatefulWidget {
   const RoutePlanner({super.key, required this.draft, this.enabled = true, this.initialTarget = RouteTarget.destination,
-    this.search, this.road});
+    this.search, this.road, this.offerSavedRoutes = false});
   final RouteDraft draft;
   final bool enabled;
   final RouteTarget initialTarget;
@@ -149,6 +159,9 @@ class RoutePlanner extends StatefulWidget {
 
   /// Finds the road between [draft]'s stops. Without it, stops are joined by straight lines.
   final RoadPlanner? road;
+
+  /// Whether to offer the rider's saved routes (ADR-078), which needs the signed-in app around it.
+  final bool offerSavedRoutes;
 
   @override
   State<RoutePlanner> createState() => RoutePlannerState();
@@ -267,6 +280,11 @@ class RoutePlannerState extends State<RoutePlanner> {
         const SizedBox(height: Space.md),
         OutlinedButton.icon(onPressed: widget.enabled ? enterCoordinates : null, icon: const Icon(Icons.edit_location_alt_outlined),
           label: Text(_target == RouteTarget.destination ? 'Enter destination coordinates' : 'Enter breakpoint coordinates')),
+        if (widget.offerSavedRoutes) ...[
+          const SizedBox(height: Space.sm),
+          OutlinedButton.icon(onPressed: widget.enabled ? () => useSavedRoute(context, draft, road) : null,
+            icon: const Icon(Icons.bookmark_border), label: const Text('Use a saved route')),
+        ],
         const SizedBox(height: Space.xl),
         RouteStopList(draft: draft, legs: legs, enabled: widget.enabled),
       ]);

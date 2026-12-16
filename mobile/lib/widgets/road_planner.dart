@@ -91,6 +91,14 @@ class RoadPlanner extends ChangeNotifier {
     _savedId = [for (var i = 0; i + 1 < stops.length; i++) _key(stops[i], stops[i + 1], saved.mode)].join('|');
   }
 
+  /// Takes the legs of [road], found earlier for the draft's current stops, as when a saved route is used, so nothing
+  /// is asked again. A road found for the other vehicle's roads is not used: those legs are found for this one.
+  void adopt(RoadRoute? road) {
+    if (_disposed || road == null) return;
+    _seed(road);
+    _changed();
+  }
+
   /// The road of each leg in order (from stop 1 to stop 2 first), or null for a leg whose road is not found yet.
   List<RoadLeg?> get legs => [for (final key in _keys) _legs[key]];
 

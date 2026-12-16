@@ -247,6 +247,29 @@ class RoutePlan {
   bool get isEmpty => destination == null && breakpoints.isEmpty;
 }
 
+/// A route the rider keeps to plan a later ride on (ADR-078): a name, the stops and the road between them. It is the
+/// rider's own; nobody else sees it.
+class SavedRoute {
+  SavedRoute({required this.id, required this.name, required this.destination, required this.breakpoints, this.road, required this.createdAt});
+  final String id;
+  final String name;
+  final RidePoint? destination;
+  final List<RidePoint> breakpoints;
+  final RoadRoute? road;
+  final DateTime createdAt;
+
+  factory SavedRoute.fromJson(Map<String, dynamic> json) {
+    final destination = json['destination'] == null ? null : RidePoint.fromJson(json['destination'] as Map<String, dynamic>);
+    final breakpoints = (json['breakpoints'] as List).map((e) => RidePoint.fromJson(e as Map<String, dynamic>)).toList();
+    return SavedRoute(id: json['id'] as String, name: json['name'] as String, destination: destination, breakpoints: breakpoints,
+      road: RoadRoute.tryParse(json['road'], stops: breakpoints.length + (destination == null ? 0 : 1)),
+      createdAt: DateTime.parse(json['createdAt'] as String));
+  }
+
+  /// Breakpoints in order, then the destination.
+  List<RidePoint> get stops => [...breakpoints, ?destination];
+}
+
 /// Which roads a road route follows: those for a motorcycle or for a bicycle, from the ride's type. A ride without a
 /// type follows motorcycle roads.
 enum RoadMode {

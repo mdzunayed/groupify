@@ -9,6 +9,7 @@ import '../main.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import 'rides_screen.dart';
+import 'saved_routes_screen.dart';
 import 'settings_screen.dart';
 import 'shell.dart';
 
@@ -120,7 +121,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
       Column(children: [
         MenuRow(icon: Icons.route_outlined, label: 'My Rides', onTap: () => shell.select(AppTab.rides, rides: RidesFilter.mine)),
         MenuRow(icon: Icons.people_outline, label: 'Joined Groups', onTap: () => shell.select(AppTab.groups)),
-        const MenuRow(icon: Icons.bookmark_border, label: 'Saved Routes', detail: 'Coming soon'),
+        MenuRow(icon: Icons.bookmark_border, label: 'Saved Routes',
+          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SavedRoutesScreen()))),
         MenuRow(icon: Icons.settings_outlined, label: 'Settings', onTap: _openSettings),
         const MenuRow(icon: Icons.help_outline, label: 'Help & Support', detail: 'Coming soon'),
       ]),

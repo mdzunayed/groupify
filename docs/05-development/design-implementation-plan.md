@@ -142,7 +142,7 @@ Each item is a separate branch with an OpenAPI update and integration cases, fol
 | B9 | **PTT HTTP/WebSocket exposure** of the existing `ptt/speaker-slot.service`: who is speaking, request and release the slot, connected count | 10, 11 | OD-06 audio transport for real audio |
 | B10 | **Discover and join** public communities | 05 Discover | OD-14 invitations and join policy |
 | B11 | **SOS self-cancel ("I'm safe")** | 12 | D7 / OD-18 |
-| B12 | **Saved routes** | 13 | D8 |
+| B12 | **Saved routes**: a rider keeps a route's stops and road under a name and plans a later ride on it. Done in review ([ADR-078](../01-architecture/architecture-decisions/ADR-078-saved-routes.md)) | 08, 09, 13 | — |
 | B13 | **"Going" on planned rides**: members say they are coming, so planned rides show "18 going" and list who. Done in review ([ADR-076](../01-architecture/architecture-decisions/ADR-076-ride-going.md)) | 04, 07, 09 | — |
 | B13 | **Phone/SMS OTP** | 03 | D2 / OD-04 |
 
@@ -254,7 +254,7 @@ The order follows the user journey. Each page lists what the design shows, what 
 - **Exists**: a single long editor page with photo, name, vehicle, deactivate and delete.
 - **Work**:
   - Profile becomes a summary page: avatar (photo API), name, role line, and stats from B6. "km" shows "—" with an explanation until distance exists.
-  - Menu rows: My Rides (Rides tab, My Rides segment), Joined Groups (Groups tab), Saved Routes (hidden or "Coming soon", D8), Settings and Help.
+  - Menu rows: My Rides (Rides tab, My Rides segment), Joined Groups (Groups tab), Saved Routes (the rider's own saved routes, [ADR-078](../01-architecture/architecture-decisions/ADR-078-saved-routes.md)), Settings and Help.
   - The existing editor moves to `profile/edit.tsx`.
   - `settings.tsx` holds account details, location sharing defaults, notifications, appearance (only once D5 is decided), Sign out, and the "Danger zone" with the existing deactivate and delete flows moved unchanged.
   - `help.tsx` is static help plus a contact link.

@@ -7,6 +7,7 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/member_avatar.dart';
 import '../widgets/route_preview.dart';
+import '../widgets/saved_routes.dart';
 import 'live_ride_screen.dart';
 import 'route_edit_screen.dart';
 
@@ -391,6 +392,10 @@ class _RideScreenState extends State<RideScreen> {
       ],
       if (_canEditRoute) Padding(padding: const EdgeInsets.only(top: Space.lg), child: OutlinedButton.icon(onPressed: _busy ? null : _editRoute,
         icon: const Icon(Icons.edit_location_alt_outlined), label: Text(route!.isEmpty ? 'Set the route' : 'Edit the route'))),
+      // Any rider can keep a route they liked, to plan a later ride on it (ADR-078).
+      if (route != null && !route.isEmpty) Padding(padding: const EdgeInsets.only(top: Space.md), child: OutlinedButton.icon(
+        onPressed: () => saveRouteForLater(context, route, suggested: _ride?.name ?? route.destination?.name),
+        icon: const Icon(Icons.bookmark_add_outlined), label: const Text('Save route'))),
     ];
   }
 

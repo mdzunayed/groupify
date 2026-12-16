@@ -17,6 +17,7 @@ const { RideRouteService } = require("../dist/rides/ride-route.service.js");
 const migration = require("../migrations/1795392000000_ride_route_plan.cjs");
 const namesMigration = require("../migrations/1796128800000_ride_route_stop_names.cjs");
 const roadMigration = require("../migrations/1796132400000_ride_route_road.cjs");
+const savedMigration = require("../migrations/1796146800000_saved_routes.cjs");
 const empty = { destination: null, breakpoints: [] };
 const plan = { destination: { latitude: 23.8, longitude: 90.4 },
   breakpoints: [{ latitude: -90, longitude: -180 }, { latitude: 90, longitude: 180 }, { latitude: -90, longitude: -180 }] };
@@ -326,14 +327,19 @@ test("the road route migration refuses rollback while a ride has a road route", 
   const down = sql(roadMigration.down);
   await routes.replace("leader", community, ride.id, { expectedRevision: 0, ...plan, road });
   await admin.query("BEGIN");
-  try { await assert.rejects(admin.query(down), (error) => error.code === "P0001" && error.message === "Road route rollback requires rides without saved road routes"); }
-  finally { await admin.query("ROLLBACK"); }
+  try {
+    await admin.query(sql(savedMigration.down));
+    await assert.rejects(admin.query(down), (error) => error.code === "P0001" && error.message === "Road route rollback requires rides without saved road routes");
+  } finally { await admin.query("ROLLBACK"); }
   await routes.replace("leader", community, ride.id, { expectedRevision: 1, ...plan });
   await admin.query("BEGIN");
   try {
+    // Saved routes reuse the road route check, so they roll back first and reapply last.
+    await admin.query(sql(savedMigration.down));
     await admin.query(down);
     assert.equal(Object.hasOwn(await row(ride.id), "route_road"), false);
     await admin.query(up);
+    await admin.query(sql(savedMigration.up));
     assert.equal((await row(ride.id)).route_road, null);
   } finally { await admin.query("ROLLBACK"); }
   assert.deepEqual((await routes.get("leader", community, ride.id)).breakpoints, plan.breakpoints);
@@ -349,6 +355,7 @@ test("migration preserves existing rides and refuses downgrade after editing or 
   await admin.query("BEGIN");
   try {
     // Later migrations roll back first and reapply last, as node-pg-migrate orders them.
+    await admin.query(sql(savedMigration.down));
     await admin.query(sql(roadMigration.down));
     await admin.query(sql(namesMigration.down));
     await admin.query(down);
@@ -356,6 +363,7 @@ test("migration preserves existing rides and refuses downgrade after editing or 
     await admin.query(up);
     await admin.query(sql(namesMigration.up));
     await admin.query(sql(roadMigration.up));
+    await admin.query(sql(savedMigration.up));
     assert.deepEqual(await row(ride.id), before);
     await admin.query("COMMIT");
   } catch (error) { await admin.query("ROLLBACK"); throw error; }

@@ -299,6 +299,28 @@ class ApiClient {
     return _parse(() => RoutePlan.fromJson(data as Map<String, dynamic>));
   }
 
+  // ---- Saved routes: the rider's own (ADR-078) ----
+
+  /// The rider's saved routes, newest first.
+  Future<List<SavedRoute>> savedRoutes() async {
+    final data = await _json('GET', '/v1/me/routes');
+    return _parse(() => [for (final e in data['routes'] as List) SavedRoute.fromJson(e as Map<String, dynamic>)]);
+  }
+
+  /// Saves a route under [name]. A rider keeps at most 50; one more is refused as a conflict.
+  Future<SavedRoute> saveRouteForLater(String name, {required RidePoint? destination, required List<RidePoint> breakpoints, RoadRoute? road}) async {
+    Map<String, Object> point(RidePoint p) => {'latitude': p.latitude, 'longitude': p.longitude, 'name': ?p.name};
+    final data = await _json('POST', '/v1/me/routes', body: {
+      'name': name,
+      'destination': destination == null ? null : point(destination),
+      'breakpoints': [for (final p in breakpoints) point(p)],
+      'road': ?road?.toJson(),
+    });
+    return _parse(() => SavedRoute.fromJson(data as Map<String, dynamic>));
+  }
+
+  Future<void> deleteSavedRoute(String id) => _send('DELETE', '/v1/me/routes/$id');
+
   Future<void> rideCommand(String communityId, String rideId, String action) =>
       _json('POST', '/v1/communities/$communityId/rides/$rideId/$action', body: const {});
 

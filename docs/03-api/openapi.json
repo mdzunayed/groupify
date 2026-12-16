@@ -819,6 +819,156 @@
         }
       }
     },
+    "/v1/me/routes": {
+      "get": {
+        "operationId": "listOwnSavedRoutes",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "List the caller's saved routes, newest first",
+        "description": "Current verified development session and active account required. A saved route is the caller's own (ADR-078): a name, the stops and the optional road route between them, to plan a later ride on. Nobody else can read it. A rider keeps at most 50; saving one more is refused with 409. Query selectors are refused.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/SavedRoutes"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      },
+      "post": {
+        "operationId": "saveOwnRoute",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "Save a route",
+        "description": "Current verified development session and active account required. A saved route is the caller's own (ADR-078): a name, the stops and the optional road route between them, to plan a later ride on. Nobody else can read it. A rider keeps at most 50; saving one more is refused with 409. Query selectors are refused.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavedRouteInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "$ref": "#/components/responses/SavedRoute"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/me/routes/{routeId}": {
+      "delete": {
+        "operationId": "deleteOwnSavedRoute",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "Delete one of the caller's saved routes",
+        "description": "Current verified development session and active account required. A saved route is the caller's own (ADR-078): a name, the stops and the optional road route between them, to plan a later ride on. Nobody else can read it. A rider keeps at most 50; saving one more is refused with 409. Query selectors are refused. A route that is not the caller's is reported as absent (404).",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "routeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Saved route deleted",
+            "headers": {
+              "X-Request-Id": {
+                "required": true,
+                "schema": {
+                  "$ref": "#/components/schemas/RequestId"
+                }
+              },
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
     "/v1/me/communities": {
       "get": {
         "operationId": "listMyDevelopmentCommunities",
@@ -4176,6 +4326,190 @@
           }
         }
       },
+      "SavedRouteInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "destination",
+          "breakpoints"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "description": "The route's name, such as \"Sunday Hills Loop\". The server applies Unicode NFC and trims surrounding whitespace; it must keep 1 to 80 code points and no control characters."
+          },
+          "destination": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "latitude",
+              "longitude"
+            ],
+            "properties": {
+              "latitude": {
+                "type": "number",
+                "minimum": -90,
+                "maximum": 90
+              },
+              "longitude": {
+                "type": "number",
+                "minimum": -180,
+                "maximum": 180
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "nullable": true,
+                "description": "Optional place name of the stop, such as \"Riverside Cafe\". The server applies Unicode NFC and trims surrounding whitespace; it must keep 1 to 80 code points and no control characters. Null or omitted means the stop has no name."
+              }
+            },
+            "nullable": true
+          },
+          "breakpoints": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RidePoint"
+            }
+          },
+          "road": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "mode",
+              "legs"
+            ],
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "motorcycle",
+                  "bicycle"
+                ],
+                "description": "The road profile the route was found for, from the ride's vehicle type."
+              },
+              "legs": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "$ref": "#/components/schemas/RideRoadLeg"
+                }
+              }
+            },
+            "nullable": true,
+            "description": "Optional road route for these stops: one leg for each pair of consecutive stops (the breakpoints in order, then the destination). Null or omitted saves the stops alone."
+          }
+        },
+        "description": "A route to save. It needs at least one stop: a destination or a breakpoint."
+      },
+      "SavedRoute": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "destination",
+          "breakpoints",
+          "road",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "destination": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "latitude",
+              "longitude",
+              "name"
+            ],
+            "properties": {
+              "latitude": {
+                "type": "number",
+                "minimum": -90,
+                "maximum": 90
+              },
+              "longitude": {
+                "type": "number",
+                "minimum": -180,
+                "maximum": 180
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "nullable": true,
+                "description": "Place name of the stop, such as \"Riverside Cafe\", or null when it has none."
+              }
+            },
+            "nullable": true
+          },
+          "breakpoints": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RideStop"
+            }
+          },
+          "road": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "mode",
+              "legs"
+            ],
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "motorcycle",
+                  "bicycle"
+                ],
+                "description": "The road profile the route was found for, from the ride's vehicle type."
+              },
+              "legs": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "$ref": "#/components/schemas/RideRoadLeg"
+                }
+              }
+            },
+            "nullable": true,
+            "description": "The road route saved with these stops, or null when the route was saved without one."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SavedRoutePage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "routes"
+        ],
+        "properties": {
+          "routes": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "$ref": "#/components/schemas/SavedRoute"
+            }
+          }
+        }
+      },
       "RideRoute": {
         "type": "object",
         "additionalProperties": false,
@@ -5978,6 +6312,60 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/RideCompleted"
+            }
+          }
+        }
+      },
+      "SavedRoute": {
+        "description": "The saved route.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/SavedRoute"
+            }
+          }
+        }
+      },
+      "SavedRoutes": {
+        "description": "The caller's saved routes, newest first.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/SavedRoutePage"
             }
           }
         }

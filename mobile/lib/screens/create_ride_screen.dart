@@ -8,6 +8,7 @@ import '../widgets/common.dart';
 import '../widgets/map_imagery.dart';
 import '../widgets/road_planner.dart';
 import '../widgets/route_editor.dart';
+import '../widgets/saved_routes.dart';
 
 enum _CreateTab { details, route }
 
@@ -202,7 +203,7 @@ class _CreateRideScreenState extends State<CreateRideScreen> {
             SegmentTabs<_CreateTab>(value: _tab, onChanged: (tab) => setState(() => _tab = tab),
               options: const [(_CreateTab.details, 'Ride Details'), (_CreateTab.route, 'Route')]),
             const SizedBox(height: Space.xl),
-            if (_tab == _CreateTab.details) ..._details() else RoutePlanner(key: _planner, draft: _draft, road: _road, enabled: !_busy),
+            if (_tab == _CreateTab.details) ..._details() else RoutePlanner(key: _planner, draft: _draft, road: _road, enabled: !_busy, offerSavedRoutes: true),
           ],
         ))),
       ]),
@@ -268,6 +269,10 @@ class _CreateRideScreenState extends State<CreateRideScreen> {
           final road? => '${km(road.km)} by road',
           null => '${km(_draft.directKmTotal)} in straight lines between stops',
         }),
+      Align(alignment: Alignment.centerLeft, child: TextButton.icon(onPressed: _busy ? null : () async {
+        await useSavedRoute(context, _draft, _road);
+        if (mounted) setState(() {});
+      }, icon: const Icon(Icons.bookmark_border), label: const Text('Use a saved route'))),
       const SizedBox(height: Space.xl),
       Text.rich(const TextSpan(text: 'Breakpoints ', style: AppText.title, children: [
         TextSpan(text: '(Optional)', style: TextStyle(fontWeight: FontWeight.w400, color: AppColors.textMuted)),

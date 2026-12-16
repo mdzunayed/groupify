@@ -17,7 +17,7 @@ type RouteRow = { id: string; community_id: string; state: "draft" | "active" | 
 const stopNameMaxLength = 80;
 
 /** Optional stop name, the ride title rule: NFC, trimmed, 1-80 code points and no control or lone surrogate characters. */
-function stopName(value: unknown): string {
+export function stopName(value: unknown): string {
   if (typeof value !== "string") throw new BadRequestException("Ride point is invalid");
   const normalized = value.normalize("NFC").trim();
   if (!normalized || Array.from(normalized).length > stopNameMaxLength || /[\p{Cc}\p{Cs}]/u.test(normalized)) {
@@ -26,7 +26,7 @@ function stopName(value: unknown): string {
   return normalized;
 }
 
-function point(input: unknown): RidePoint {
+export function point(input: unknown): RidePoint {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new BadRequestException("Ride point is invalid");
   const value = input as Record<string, unknown>;
   if (Object.keys(value).filter((key) => key !== "name").sort().join(",") !== "latitude,longitude" ||
@@ -71,7 +71,7 @@ export function polylinePoints(text: string): number | null {
   return count;
 }
 
-function road(input: unknown, stops: number): RoadRoute | null {
+export function road(input: unknown, stops: number): RoadRoute | null {
   if (input === undefined || input === null) return null;
   if (typeof input !== "object" || Array.isArray(input)) throw new BadRequestException("Road route is invalid");
   const value = input as Record<string, unknown>;
