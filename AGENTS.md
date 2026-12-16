@@ -19,6 +19,9 @@ flutter run --dart-define=GROUPIFY_API_URL=http://127.0.0.1:3000   # see mobile/
   screens come from `assets/brand` through `scripts/export-flutter-launch-assets.sh`.
 - Build-time settings are `--dart-define` values (`mobile/lib/config.dart`); they ship inside the app, so never put a secret
   in one.
+- Map tiles come from Geoapify's free plan ([ADR-067](docs/01-architecture/architecture-decisions/ADR-067-geoapify-map-tiles.md)).
+  `GROUPIFY_GEOAPIFY_KEY` is the app's own map key, which ships inside the app like any map key and is restricted in the
+  Geoapify project; never put a server key in the app, and never commit a key.
 
 ## Backend (`backend/`)
 

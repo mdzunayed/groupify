@@ -2,6 +2,8 @@
 
 **Status: Proposed.** An OpenStreetMap-based ecosystem is approved; individual providers are open.
 
+**Update, 2026-12-16:** the owner chose Geoapify's free plan for map tiles in the Flutter app ([ADR-067](ADR-067-geoapify-map-tiles.md)). Routing and geocoding remain open here.
+
 **Options considered:** MapLibre React Native with licensed MapTiler tiles and a separately selected routing/geocoding service; a commercial integrated provider such as Mapbox; self-hosted OSM-derived tiles, routing and geocoding.
 
 **Recommendation and reasoning:** Evaluate MapLibre as a renderer, licensed MapTiler as a tile candidate and openrouteservice as a routing/geocoding candidate, with independent verification of Bangladesh coverage, licensing, quotas, attribution, allowed caching and offline terms. Renderer, map data, tile service, routing and geocoding are distinct choices and can be replaced separately.

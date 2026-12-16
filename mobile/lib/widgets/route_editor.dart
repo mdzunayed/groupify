@@ -3,9 +3,9 @@ import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
-import '../config.dart';
 import '../theme.dart';
 import 'common.dart';
+import 'map_imagery.dart';
 import 'route_preview.dart';
 
 /// A route being edited: breakpoints in riding order and an optional destination.
@@ -132,8 +132,9 @@ class RoutePlannerState extends State<RoutePlanner> {
   Widget build(BuildContext context) {
     return ListenableBuilder(listenable: widget.draft, builder: (context, _) {
       final draft = widget.draft;
+      final imagery = mapImagery;
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(hasMapTiles ? 'Tap the map to add' : 'Add by coordinates', style: AppText.label),
+        Text(imagery != null ? 'Tap the map to add' : 'Add by coordinates', style: AppText.label),
         const SizedBox(height: Space.sm),
         Wrap(spacing: Space.sm, runSpacing: Space.sm, children: [
           for (final (target, label, icon) in [
@@ -154,12 +155,12 @@ class RoutePlannerState extends State<RoutePlanner> {
             ),
         ]),
         const SizedBox(height: Space.md),
-        if (hasMapTiles)
-          _TileMap(draft: draft, onTap: _place)
+        if (imagery != null)
+          _TileMap(draft: draft, imagery: imagery, onTap: _place)
         else
           RoutePreview(plan: draft.plan, height: 240),
         const SizedBox(height: Space.sm),
-        Text(hasMapTiles
+        Text(imagery != null
             ? 'Stops are joined by straight lines in order. Road directions are not part of planning yet.'
             : 'Map imagery is not set up in this build, so the canvas only shows your stops. Copy coordinates from any maps app, '
               'for example 23.8103, 90.4125.',
@@ -241,10 +242,11 @@ class _StopRow extends StatelessWidget {
   ]));
 }
 
-/// Interactive map, only built when a tile provider is configured for this build.
+/// Interactive map on Geoapify's light style, only built when the build has a map key.
 class _TileMap extends StatelessWidget {
-  const _TileMap({required this.draft, required this.onTap});
+  const _TileMap({required this.draft, required this.imagery, required this.onTap});
   final RouteDraft draft;
+  final MapImagery imagery;
   final ValueChanged<RidePoint> onTap;
 
   // Dhaka, the launch market, when there is nothing to centre on.
@@ -259,7 +261,7 @@ class _TileMap extends StatelessWidget {
     // "Enter coordinates" instead, so the map itself is left out of the semantics tree.
     return Semantics(
       label: 'Route map with ${draft.breakpoints.length} breakpoints${draft.destination == null ? '' : ' and a destination'}. '
-          'Use Enter coordinates to add a stop.',
+          'Use Enter coordinates to add a stop. ${MapImagery.credit}',
       child: ClipRRect(borderRadius: BorderRadius.circular(Radii.xl), child: SizedBox(height: 320, child: ExcludeSemantics(child: FlutterMap(
         options: MapOptions(
           initialCenter: stops.isEmpty ? _fallbackCenter : stops.first,
@@ -273,7 +275,7 @@ class _TileMap extends StatelessWidget {
           onTap: (_, point) => onTap(roundedPoint(point.latitude, point.longitude)),
         ),
         children: [
-          TileLayer(urlTemplate: mapTileUrl, userAgentPackageName: 'com.groupify.groupify'),
+          mapTileLayer(context, imagery, MapStyle.light),
           if (stops.length > 1) PolylineLayer(polylines: [
             Polyline(points: stops, color: AppColors.brand, strokeWidth: 4, pattern: StrokePattern.dotted(spacingFactor: 2)),
           ]),
@@ -284,7 +286,7 @@ class _TileMap extends StatelessWidget {
             if (draft.destination != null) Marker(point: at(draft.destination!), width: 32, height: 32,
               child: const _Pin(color: AppColors.text, child: Icon(Icons.flag, size: 16, color: Colors.white))),
           ]),
-          if (mapAttribution.isNotEmpty) SimpleAttributionLayer.singleLink(text: mapAttribution, backgroundColor: Colors.white.withValues(alpha: 0.85)),
+          const MapCredits(dark: false),
         ],
       )))),
     );

@@ -42,18 +42,24 @@ Debug builds default to `http://127.0.0.1:3000` when `GROUPIFY_API_URL` is not s
 
 ### Map imagery
 
-No map provider is approved yet ([ADR-005](../docs/01-architecture/architecture-decisions/ADR-005-mapping.md),
-[ADR-029](../docs/01-architecture/architecture-decisions/ADR-029-map-renderer-foundation.md)), so by default route planning draws a
-plain coordinate canvas, makes no tile request, and leaders add stops by pasting coordinates. To try a provider you are licensed
-to use, pass its raster tile template and the attribution it requires:
+Map tiles come from Geoapify's free plan
+([ADR-067](../docs/01-architecture/architecture-decisions/ADR-067-geoapify-map-tiles.md)): a light style on the route
+planning map and a dark one on the live ride. Pass the Groupify project's app key from
+[Geoapify](https://myprojects.geoapify.com/) when you build or run:
 
 ```bash
-flutter run --dart-define=GROUPIFY_MAP_TILE_URL=https://tiles.example.com/{z}/{x}/{y}.png \
-  --dart-define=GROUPIFY_MAP_ATTRIBUTION="© Example Maps"
+flutter run -d chrome --web-port 5000 --dart-define=GROUPIFY_API_URL=http://127.0.0.1:3000 \
+  --dart-define=GROUPIFY_GEOAPIFY_KEY=<app key>
 ```
 
-The map then accepts taps to place the destination and breakpoints. The value ships inside the app, so never put a private key
-in it. Distances everywhere are straight lines between stops, not road distances.
+Phones and browsers ask Geoapify for tiles themselves, so this key ships inside the app, like any map key. Give the app its
+own key and keep any key meant for a server out of the app, restrict the app key in the Geoapify project (an HTTP Origin
+filter with the web app's address once it is hosted), and never commit a key. Without a key the maps draw a plain coordinate canvas and make no tile request, and leaders add stops by entering
+coordinates.
+
+With tiles, leaders tap the map to place the destination and breakpoints. Each map shows the credits Geoapify's free plan,
+OpenMapTiles and OpenStreetMap ask for, then folds them into an (i) button after five seconds. Distances everywhere are
+straight lines between stops, not road distances.
 
 ### Account tools
 

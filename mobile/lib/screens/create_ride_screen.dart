@@ -2,10 +2,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/api_client.dart';
 import '../api/models.dart';
-import '../config.dart';
 import '../main.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/map_imagery.dart';
 import '../widgets/route_editor.dart';
 
 enum _CreateTab { details, route }
@@ -244,7 +244,7 @@ class _CreateRideScreenState extends State<CreateRideScreen> {
       const SizedBox(height: Space.xl),
       const _Label('Route'),
       _FieldButton(icon: Icons.location_on_outlined, trailing: Icons.chevron_right, onTap: () => _openRoute(),
-        text: !hasRoute ? (hasMapTiles ? 'Set Route on Map' : 'Set Route')
+        text: !hasRoute ? (mapImagery != null ? 'Set Route on Map' : 'Set Route')
             : [
                 _draft.destination == null ? 'No destination yet' : 'Destination set',
                 if (breakpoints.isNotEmpty) '${breakpoints.length} breakpoint${breakpoints.length == 1 ? '' : 's'}',
@@ -264,7 +264,7 @@ class _CreateRideScreenState extends State<CreateRideScreen> {
           icon: const Icon(Icons.close, color: AppColors.iconMuted)),
       ])),
       if (_draft.canAddBreakpoint) _DashedButton(label: 'Add Breakpoint', onTap: _busy ? null
-          : () => _openRoute(target: RouteTarget.breakpoint, enterCoordinates: !hasMapTiles)),
+          : () => _openRoute(target: RouteTarget.breakpoint, enterCoordinates: mapImagery == null)),
     ];
   }
 }

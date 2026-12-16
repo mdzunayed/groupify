@@ -29,6 +29,17 @@ See the newest dated entry for `task/p5-retention-policy-contract` and the
 historical commit snapshots; later recorded hosted results supersede their earlier
 pending CI statements. Implementations remain in review; acceptance belongs to the owner.
 
+## 2026-12-16 — Map tiles from Geoapify
+
+The owner asked for Groupify to be built for free and chose Geoapify's free plan for map tiles
+([ADR-067](../01-architecture/architecture-decisions/ADR-067-geoapify-map-tiles.md)). With a Geoapify key in the build
+(`--dart-define=GROUPIFY_GEOAPIFY_KEY`), route planning draws the light `osm-bright` map and the live ride the dark
+`dark-matter` map, with `@2x` tiles on high-density screens and the Geoapify, OpenMapTiles and OpenStreetMap credits,
+which fold into an (i) button after five seconds. Without a key the maps keep the coordinate canvas. The live map no
+longer turns blurry when it fits the route as it opens. Tests and a browser check with stand-in tiles passed; no real
+Geoapify tile was loaded in this environment. Road routes, place search, saving routes on the server (a database change
+for the owner to approve) and device checks with the real key are open. P8 remains In Progress.
+
 ## 2026-12-15 — Expo app removed; Flutter checks in CI
 
 The owner chose Flutter on the existing NestJS backend and asked for the Expo app to be removed once the Flutter app

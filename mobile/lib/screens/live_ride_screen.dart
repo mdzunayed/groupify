@@ -632,6 +632,9 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
             controller: _map, route: route, me: me, trails: _sharing.trails, riders: others, isLive: _riders.isLive,
             vehicle: _ride?.vehicleType, onRiderTap: _showRider, padding: _fitPadding(context), summary: summary,
             sos: _sosOnMap, onSosTap: (_) => _showSosList(),
+            // The (i) is centred just above the riders button (60 px, Space.lg + 4 + Space.md up; the map runs 28 px under
+            // the sheet), and the credits open above it, clear of the talk button.
+            creditsPadding: const EdgeInsets.only(left: Space.lg + 8, bottom: 28 + Space.lg + 4 + Space.md + 60 + Space.xs),
             onGesture: () { if (_follow) setState(() => _follow = false); },
             onReady: () {
               _mapReady = true;

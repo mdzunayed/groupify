@@ -22,18 +22,13 @@ String checkedApiBaseUrl(String value, {required bool allowLocalHttp}) {
   return uri.toString().replaceFirst(RegExp(r'/+$'), '');
 }
 
-/// Optional raster map tiles for route planning, as an XYZ template such as https://tiles.example.com/{z}/{x}/{y}.png.
-/// There is no default provider (ADR-005, ADR-029): without this define the planner draws a plain coordinate canvas
-/// and makes no tile request. Only configure a provider whose terms, attribution and Bangladesh coverage were approved,
-/// and never put a private key in it because the value ships inside the app.
-const mapTileUrl = String.fromEnvironment('GROUPIFY_MAP_TILE_URL');
-
-/// Attribution text the configured tile provider requires, shown on the map.
-const mapAttribution = String.fromEnvironment('GROUPIFY_MAP_ATTRIBUTION');
+/// The app's Geoapify key for map tiles (ADR-067). Phones and browsers ask Geoapify for tiles themselves, so this key
+/// ships inside the app like any map key: it is the app's own key, restricted in the Geoapify project (an HTTP Origin
+/// filter for the web app), never a key meant for a server. Without it the maps draw a plain coordinate canvas and make
+/// no tile request.
+const geoapifyKey = String.fromEnvironment('GROUPIFY_GEOAPIFY_KEY');
 
 /// Account deactivation, deletion requests and recovery. The backend serves these routes only on development and test
 /// servers that set GROUPIFY_DEV_ACCOUNT_LIFECYCLE_ENABLED=true (deletion also needs GROUPIFY_DEV_ACCOUNT_ERASURE_ENABLED=true),
 /// so the controls stay hidden unless the build passes --dart-define=GROUPIFY_DEV_ACCOUNT_LIFECYCLE=true.
 const accountLifecycle = bool.fromEnvironment('GROUPIFY_DEV_ACCOUNT_LIFECYCLE');
-
-bool get hasMapTiles => mapTileUrl.startsWith('https://') || (!kReleaseMode && mapTileUrl.startsWith('http://'));

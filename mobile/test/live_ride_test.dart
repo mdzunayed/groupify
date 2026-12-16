@@ -13,6 +13,7 @@ import 'package:groupify/live/sos.dart';
 import 'package:groupify/screens/live_ride_screen.dart';
 import 'package:groupify/screens/ride_chat_screen.dart';
 import 'package:groupify/theme.dart';
+import 'package:groupify/widgets/map_imagery.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
@@ -277,6 +278,35 @@ void main() {
     expect(await queue.read('local.$c.$r'), isEmpty);
     // Nothing was sent: chat was never opened.
     expect(calls.where((call) => call.contains('/messages')), isEmpty);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('with map imagery, the credits sit above the riders button and open clear of the talk button', (tester) async {
+    debugMapImagery = MapImagery.fromKey('0123456789abcdef0123456789abcdef');
+    addTearDown(() => debugMapImagery = null);
+    final api = ApiClient(baseUrl: 'https://api.test', tokenProvider: () => 'token', client: MockClient((request) async {
+      return switch ((request.method, request.url.path)) {
+        ('POST', '/v1/accounts/bootstrap') => json({'accountId': me}),
+        ('GET', base) => json(rideJson()),
+        ('GET', '$base/route') => json({'id': r, 'communityId': c, 'revision': 1, 'destination': {'latitude': 23.88, 'longitude': 90.38},
+          'breakpoints': [{'latitude': 23.75, 'longitude': 90.38}]}),
+        ('GET', '$base/emergencies/active') => noSos(),
+        _ => json({'statusCode': 404}, 404),
+      };
+    }));
+    await openLive(tester, api, FakeSource());
+
+    final riders = tester.getRect(find.bySemanticsLabel('Show rider positions'));
+    final talk = tester.getRect(find.bySemanticsLabel(RegExp('^Push to talk')));
+    final button = tester.getRect(find.byTooltip('Hide map credits'));
+    final credits = tester.getRect(find.ancestor(of: find.textContaining('Powered by', findRichText: true),
+      matching: find.byType(Container)).first);
+    expect(button.center.dx, riders.center.dx);
+    expect(button.bottom, lessThanOrEqualTo(riders.top));
+    expect(credits.bottom, lessThanOrEqualTo(button.top));
+    expect(credits.overlaps(talk), isFalse);
+    expect(credits.overlaps(riders), isFalse);
     await tester.pumpWidget(const SizedBox());
     await tester.pumpAndSettle();
   });

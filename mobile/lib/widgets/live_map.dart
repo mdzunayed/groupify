@@ -5,9 +5,9 @@ import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
-import '../config.dart';
 import '../live/location_sharing.dart';
 import '../theme.dart';
+import 'map_imagery.dart';
 
 /// Colours of the dark live map.
 class LiveMapColors {
@@ -21,14 +21,15 @@ class LiveMapColors {
 
 LatLng latLng(RidePoint p) => LatLng(p.latitude, p.longitude);
 
-/// The live ride map: the planned route as dotted straight legs, the rider's own shared trail as a solid line, other
-/// riders who share their location, other riders' SOS at their last-known points, and this phone's latest reading.
-/// Without an approved map imagery provider it draws a coordinate grid and a scale bar on a dark background instead
-/// of streets.
+/// The live ride map on Geoapify's dark style: the planned route as dotted straight legs, the rider's own shared trail as
+/// a solid line, other riders who share their location, other riders' SOS at their last-known points, and this phone's
+/// latest reading. A build without a map key draws a coordinate grid and a scale bar on a dark background instead of
+/// streets.
 class LiveMap extends StatelessWidget {
   const LiveMap({super.key, required this.controller, required this.route, required this.me, required this.trails,
     required this.riders, required this.isLive, required this.vehicle, required this.onRiderTap, required this.onGesture,
-    required this.onReady, required this.padding, required this.summary, this.sos = const [], this.onSosTap});
+    required this.onReady, required this.padding, required this.summary, this.sos = const [], this.onSosTap,
+    this.creditsPadding = EdgeInsets.zero});
 
   final MapController controller;
   final RoutePlan? route;
@@ -50,6 +51,9 @@ class LiveMap extends StatelessWidget {
 
   /// What the map shows, for screen readers (the map itself is not navigable without sight).
   final String summary;
+
+  /// Keeps the map credits, in the bottom left corner, clear of the buttons drawn over the map.
+  final EdgeInsets creditsPadding;
 
   // Dhaka, the launch market, when there is nothing to centre on.
   static const fallbackCenter = LatLng(23.8103, 90.4125);
@@ -81,7 +85,8 @@ class LiveMap extends StatelessWidget {
     final fit = fitFor(content(route, me, riders, sos), padding);
     final alerts = [for (final record in sos) if (record.location != null) record];
     final here = me;
-    return Semantics(label: summary, child: ExcludeSemantics(child: FlutterMap(
+    final imagery = mapImagery;
+    return Semantics(label: imagery == null ? summary : '$summary ${MapImagery.credit}', child: ExcludeSemantics(child: FlutterMap(
       mapController: controller,
       options: MapOptions(
         initialCenter: fallbackCenter,
@@ -95,11 +100,7 @@ class LiveMap extends StatelessWidget {
         onMapReady: onReady,
       ),
       children: [
-        if (hasMapTiles)
-          TileLayer(urlTemplate: mapTileUrl, userAgentPackageName: 'com.groupify.groupify',
-            tileBuilder: darkModeTileBuilder)
-        else
-          const _Graticule(),
+        if (imagery != null) mapTileLayer(context, imagery, MapStyle.dark) else const _Graticule(),
         if (stops.length > 1) PolylineLayer(polylines: [
           Polyline(points: stops.map(latLng).toList(), color: LiveMapColors.route.withValues(alpha: 0.9), strokeWidth: 4,
             pattern: StrokePattern.dotted(spacingFactor: 2)),
@@ -130,11 +131,10 @@ class LiveMap extends StatelessWidget {
             onTap: onSosTap == null ? null : () => onSosTap!(record), child: const _SosMarker())),
         ]),
         // Bottom left, just above the riders button (the map runs 28 px under the sheet).
-        if (!hasMapTiles) const Scalebar(alignment: Alignment.bottomLeft, padding: EdgeInsets.fromLTRB(20, 20, 20, 130),
+        if (imagery == null) const Scalebar(alignment: Alignment.bottomLeft, padding: EdgeInsets.fromLTRB(20, 20, 20, 130),
           textStyle: TextStyle(fontFamily: 'Montserrat', color: Color(0xCCFFFFFF), fontSize: 12, fontWeight: FontWeight.w600),
           lineColor: Color(0xCCFFFFFF), strokeWidth: 2, length: ScalebarLength.s),
-        if (hasMapTiles && mapAttribution.isNotEmpty)
-          SimpleAttributionLayer.singleLink(text: mapAttribution, backgroundColor: Colors.black.withValues(alpha: 0.5)),
+        if (imagery != null) MapCredits(dark: true, alignment: Alignment.bottomLeft, padding: creditsPadding),
       ],
     )));
   }
