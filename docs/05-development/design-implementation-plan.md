@@ -224,7 +224,7 @@ The order follows the user journey. Each page lists what the design shows, what 
   - Dark map style variant. Markers come from real opted-in live locations.
   - Map controls (recenter, zoom).
   - The location-consent prompt appears before sharing starts. It reuses `ForegroundRideSharing`.
-  - Bottom sheet tabs: **Navigation** shows straight-line remaining distance to the next breakpoint and the destination (D9), with covered distance from the rider's own samples. ETA stays unavailable until OD-05. **Participants** shows live or last-seen states (the T075 local/uploaded/remote location states). **Ride Info** shows details, chat, and End Ride for a Leader/Co-leader.
+  - Bottom sheet tabs: **Navigation** shows the remaining distance and the next stop along the saved road ([ADR-071](../01-architecture/architecture-decisions/ADR-071-live-road-distances.md)), or straight-line distances labelled as such without a road or off it (D9), with covered distance from the rider's own samples. ETA stays unavailable until OD-05. **Participants** shows live or last-seen states (the T075 local/uploaded/remote location states). **Ride Info** shows details, chat, and End Ride for a Leader/Co-leader.
   - The instruction card is hidden until turn-by-turn exists (D9). Do not fake "Turn right onto Hill Road".
   - The PTT button opens 11. The SOS button opens the existing confirmation, then 12.
   - Active SOS alerts from other riders appear as a banner above the sheet (`ActiveRideEmergencyStatus`).

@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:groupify/api/api_client.dart';
 import 'package:groupify/api/models.dart';
+import 'package:groupify/api/polyline.dart';
 import 'package:groupify/auth/auth_controller.dart';
 import 'package:groupify/live/chat_queue.dart';
 import 'package:groupify/live/location_sharing.dart';
@@ -434,6 +435,70 @@ void main() {
     await tester.tap(find.bySemanticsLabel('About these numbers'));
     await tester.pumpAndSettle();
     expect(find.text('Next stop: Riverside Cafe, 5.6 km away in a straight line'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('with a road, the next stop and Remaining are measured along it, and in straight lines off it', (tester) async {
+    const start = RidePoint(23.80, 90.40), bend = RidePoint(23.825, 90.41), cafe = RidePoint(23.85, 90.40);
+    const middle = RidePoint(23.925, 90.40), lake = RidePoint(24.0, 90.4);
+    final api = ApiClient(baseUrl: 'https://api.test', tokenProvider: () => 'token', client: MockClient((request) async {
+      return switch ((request.method, request.url.path)) {
+        ('POST', '/v1/accounts/bootstrap') => json({'accountId': me}),
+        ('GET', base) => json(rideJson()),
+        // The road bends east through "bend" on its 6 km to the cafe, then runs 17 km north to the lake.
+        ('GET', '$base/route') => json({'id': r, 'communityId': c, 'revision': 1,
+          'destination': {'latitude': 24.0, 'longitude': 90.4, 'name': 'Lakeview Point'},
+          'breakpoints': [{'latitude': 23.80, 'longitude': 90.40}, {'latitude': 23.85, 'longitude': 90.4, 'name': 'Riverside Cafe'}],
+          'road': {'mode': 'motorcycle', 'legs': [
+            {'distanceMeters': 6000, 'points': encodePolyline(const [start, bend, cafe])},
+            {'distanceMeters': 17000, 'points': encodePolyline(const [cafe, middle, lake])},
+          ]}}),
+        ('PUT', '$base/location-consent') => json({'rideId': r, 'communityId': c,
+          'consented': (jsonDecode(request.body) as Map)['consented']}),
+        ('POST', '$base/location-samples') => json({'sampleId': (jsonDecode(request.body) as Map)['sampleId'],
+          'receivedAt': DateTime.now().toUtc().toIso8601String()}),
+        ('GET', '$base/emergencies/active') => noSos(),
+        _ => json({'statusCode': 404}, 404),
+      };
+    }));
+    final source = FakeSource();
+    await openLive(tester, api, source);
+    expect(find.text('To destination'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(TextButton, 'Share'));
+    await tester.pumpAndSettle();
+    source.fixes.add(Fix(latitude: bend.latitude, longitude: bend.longitude, accuracyM: 6,
+      capturedAt: DateTime.now().add(const Duration(seconds: 3))));
+    await tester.pumpAndSettle();
+    // Halfway along the 6 km to the cafe, and 3 + 17 km to the end of the route.
+    expect(find.text('3.0 km to Riverside Cafe'), findsOneWidget);
+    expect(find.textContaining('Along the road · your point reached the server'), findsOneWidget);
+    expect(find.text('20 km'), findsOneWidget);
+    expect(find.text('Remaining'), findsOneWidget);
+    expect(find.text('To destination'), findsNothing);
+    expect(find.text('Distances along the planned road · no ETA'), findsOneWidget);
+
+    await tester.ensureVisible(find.bySemanticsLabel('About these numbers'));
+    await tester.tap(find.bySemanticsLabel('About these numbers'));
+    await tester.pumpAndSettle();
+    expect(find.text('Next stop: Riverside Cafe, 3.0 km away along the road'), findsOneWidget);
+    expect(find.textContaining('More than 250 m from that road'), findsOneWidget);
+    expect(find.text('ETA and turn-by-turn directions are not part of rides yet. The road on the map is the route the '
+      'leader planned.'), findsOneWidget);
+    await tester.tapAt(const Offset(20, 20));
+    await tester.pumpAndSettle();
+
+    // A kilometre west of the road, on the straight line between the first two stops, distances are straight lines.
+    source.fixes.add(Fix(latitude: 23.825, longitude: 90.40, accuracyM: 6,
+      capturedAt: DateTime.now().add(const Duration(seconds: 15))));
+    await tester.pumpAndSettle();
+    expect(find.text('2.8 km to Riverside Cafe'), findsOneWidget);
+    expect(find.textContaining('Straight line · your point reached the server'), findsOneWidget);
+    expect(find.text('To destination'), findsOneWidget);
+    expect(find.text('Remaining'), findsNothing);
+    expect(find.text('Straight-line distances · no ETA'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
     await tester.pumpAndSettle();

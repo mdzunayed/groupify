@@ -280,6 +280,25 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
 
   Fix? get _me => _sharing.active ? _sharing.lastFix : null;
 
+  ({RoutePlan route, Fix fix, RidePoint? last, RoadPosition? at})? _along;
+
+  /// Where this rider is on the planned road, worked out again only when the route, their position or their trail
+  /// (which gives their direction) changes.
+  RoadPosition? get _onRoad {
+    final route = _route, me = _me;
+    if (route == null || route.road == null || me == null) return null;
+    final trail = _sharing.trails.isEmpty ? const <RidePoint>[] : _sharing.trails.last;
+    final last = trail.isEmpty ? null : trail.last;
+    final cached = _along;
+    if (cached != null && identical(cached.route, route) && identical(cached.fix, me) && identical(cached.last, last)) {
+      return cached.at;
+    }
+    final here = RidePoint(me.latitude, me.longitude);
+    final at = alongRoad(here, route, heading: headingOf(here, trail));
+    _along = (route: route, fix: me, last: last, at: at);
+    return at;
+  }
+
   /// Other riders' active SOS records that have a last-known point.
   List<EmergencyRecord> get _sosOnMap => _closed != null ? const []
       : [for (final e in _sos.others) if (e.location != null) e];
@@ -660,7 +679,8 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
                     if (_closed != null) _ClosedCard(reason: _closed!, deletedMessages: _chat.deletedOnEnd,
                       onBack: () => Navigator.of(context).pop())
                     else if (_ride != null) _SharingCard(sharing: _sharing, nextLine: _nextLine(short: true),
-                      straight: _me != null && !(_route?.isEmpty ?? true)),
+                      basis: _me == null || (_route?.isEmpty ?? true) ? null
+                          : _onRoad != null ? 'Along the road' : 'Straight line'),
                   ])))),
             ]),
           ))),
@@ -727,6 +747,10 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
     if (route == null) return _routeUnavailable ? 'The route could not be loaded.' : 'Loading the route…';
     if (route.isEmpty) return short ? 'Sharing your location' : 'No route was set for this ride.';
     if (me == null) return short ? 'Sharing your location' : 'Share your location to see how far the next stop is.';
+    if (_onRoad case final road?) {
+      return short ? '${km(road.nextKm)} to ${stopName(route, road.next)}'
+          : 'Next stop: ${stopName(route, road.next)}, ${km(road.nextKm)} away along the road';
+    }
     final next = nextStop(RidePoint(me.latitude, me.longitude), route.stops)!;
     return short ? '${km(next.km)} to ${stopName(route, next.index)}'
         : 'Next stop: ${stopName(route, next.index)}, ${km(next.km)} away in a straight line';
@@ -812,17 +836,20 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
     final destination = _route?.destination;
     final toDestination = me != null && destination != null
         ? directKm(me.latitude, me.longitude, destination.latitude, destination.longitude) : null;
+    final onRoad = _onRoad;
     final shared = _sharing.trails.any((t) => t.isNotEmpty);
     return [
       _Stats(items: [
         (shared ? km(_sharing.coveredKm) : '—', 'Covered'),
-        (toDestination == null ? '—' : km(toDestination), 'To destination'),
+        // As in the design, the road still ahead to the end of the route; otherwise the straight line to the destination.
+        if (onRoad != null) (km(onRoad.endKm), 'Remaining')
+        else (toDestination == null ? '—' : km(toDestination), 'To destination'),
         ('—', 'ETA'),
       ]),
       const SizedBox(height: Space.sm),
       Row(children: [
         Expanded(child: Text(
-          me != null ? 'Straight-line distances · no ETA'
+          me != null ? (onRoad != null ? 'Distances along the planned road · no ETA' : 'Straight-line distances · no ETA')
               : _route == null ? (_routeUnavailable ? 'The route could not be loaded.' : 'Loading the route…')
               : _route!.isEmpty ? 'No route was set for this ride.' : 'Share your location to see distances.',
           style: AppText.caption.copyWith(fontWeight: FontWeight.w400))),
@@ -835,7 +862,10 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
   }
 
   void _explainNumbers() {
-    showModalBottomSheet<void>(context: context, showDragHandle: true, builder: (context) => SafeArea(child: Padding(
+    final road = _route?.road != null;
+    // Scroll-controlled and scrollable, so the whole text fits on short screens and with large text.
+    showModalBottomSheet<void>(context: context, showDragHandle: true, isScrollControlled: true, useSafeArea: true,
+      builder: (context) => SafeArea(child: SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.xl),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
         const Text('About these numbers', style: AppText.section),
@@ -844,11 +874,15 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
         const SizedBox(height: Space.md),
         const Text('Covered adds up the straight lines between the points you shared on this screen.', style: AppText.muted),
         const SizedBox(height: Space.sm),
-        const Text('To destination and the next stop are straight-line ("direct") distances from your last point, not road '
-          'distances.', style: AppText.muted),
+        Text(road
+            ? 'Remaining and the next stop are measured along the road the leader planned, from the point on it closest to '
+              'your last point. More than ${(offRoadKm * 1000).round()} m from that road, or where it passes you twice and '
+              'your direction is not clear yet, they are straight-line ("direct") distances instead.'
+            : 'To destination and the next stop are straight-line ("direct") distances from your last point, not road '
+              'distances.', style: AppText.muted),
         const SizedBox(height: Space.sm),
-        const Text('ETA and turn-by-turn directions are not part of rides yet. The road on the map is the route the leader '
-          'planned.', style: AppText.muted),
+        Text('ETA and turn-by-turn directions are not part of rides yet.'
+          '${road ? ' The road on the map is the route the leader planned.' : ''}', style: AppText.muted),
       ]),
     )));
   }
@@ -1088,15 +1122,15 @@ class _SosButton extends StatelessWidget {
     ));
 }
 
-/// The space the design gives to turn-by-turn instructions. Without road routing it shows location sharing and the
-/// straight-line distance to the next stop instead.
+/// The space the design gives to turn-by-turn instructions. Without them it shows location sharing and the distance to
+/// the next stop, along the planned road or in a straight line, instead.
 class _SharingCard extends StatelessWidget {
-  const _SharingCard({required this.sharing, required this.nextLine, required this.straight});
+  const _SharingCard({required this.sharing, required this.nextLine, this.basis});
   final LocationSharing sharing;
   final String nextLine;
 
-  /// Whether [nextLine] is a distance, which is a straight line rather than a road distance.
-  final bool straight;
+  /// How [nextLine]'s distance is measured, such as "Along the road", when it is a distance.
+  final String? basis;
 
   @override
   Widget build(BuildContext context) {
@@ -1112,7 +1146,7 @@ class _SharingCard extends StatelessWidget {
       SharingPhase.waitingForFix => (nextLine, sharing.lastFix == null
           ? 'Sharing on · waiting for your first location'
           : 'Sharing on · sending your first point (${accuracy(sharing.lastFix!.accuracyM)})'),
-      SharingPhase.sharing => (nextLine, '${straight ? 'Straight line · ' : ''}your point reached the server '
+      SharingPhase.sharing => (nextLine, '${basis == null ? '' : '$basis · '}your point reached the server '
           '${agoShort(sharing.lastReceivedAt!)} (${accuracy(sharing.lastSent!.accuracyM)})'
           '${sharing.saving ? ' · saving battery while you are stopped' : ''}'),
       SharingPhase.paused => ('Location not sent yet', '${waiting == 0 ? '' : '${locationCount(waiting)} '

@@ -117,8 +117,11 @@ to [ADR-035](../docs/01-architecture/architecture-decisions/ADR-035-adaptive-for
 - **Other riders' positions load only after the rider turns them on** (the riders button or the Participants tab), every 15 s while
   the screen is open. They are cleared when turned off, when the app leaves the foreground and when a refresh fails. Riders show
   as a short code because the API has no names for them yet.
-- **Distances are straight lines** (D9): to the next stop, to the destination, and the distance covered by your shared points. No
-  ETA and no turn-by-turn instructions until a routing service is chosen.
+- **Distances follow the planned road** when the route has one
+  ([ADR-071](../docs/01-architecture/architecture-decisions/ADR-071-live-road-distances.md)): the next stop and Remaining are
+  measured along it from the point on it closest to you. More than 250 m from the road, or where it passes you twice and your
+  direction is not clear yet, and on routes without a road, they are straight lines and say so. Covered adds up the straight
+  lines between your shared points. No ETA and no turn-by-turn instructions (D9).
 - **Ride chat** loads when opened and refreshes every 10 s while open. Messages sent to the rider are acknowledged as delivered;
   "read" is sent only from "Mark displayed messages as read". Leaders can post announcements.
 - **Messages you write are saved on the phone first** (encrypted, like waiting locations) and stay there until the server

@@ -29,6 +29,15 @@ See the newest dated entry for `task/p5-retention-policy-contract` and the
 historical commit snapshots; later recorded hosted results supersede their earlier
 pending CI statements. Implementations remain in review; acceptance belongs to the owner.
 
+## 2026-12-16 — Distance along the road on the live ride
+
+On the live ride, a route with a saved road now measures the next stop and the rest of the route along that road, from
+the point on it closest to the rider
+([ADR-071](../01-architecture/architecture-decisions/ADR-071-live-road-distances.md)). The Navigation tab shows
+"Remaining" as in design 10 and the sharing card says "Along the road". More than 250 m from the road, or where the road
+passes the rider twice and their direction is not clear yet, both fall back to straight lines and say so. There is still
+no ETA or turn-by-turn (decision D9). App tests and a browser check with stand-in tiles and a stand-in road passed.
+
 ## 2026-12-16 — Road routes saved with the route
 
 With the owner's approval of the database change, the route follows the road

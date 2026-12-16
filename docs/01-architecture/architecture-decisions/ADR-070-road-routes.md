@@ -43,9 +43,9 @@ always return `road`, null when there is none. Ride history and events are uncha
 **App.** The planner draws found legs as solid lines that follow the road and the rest as dotted straight lines, and
 shows each stop's distance from the one before "by road" when its leg has one. Opening a route saved without a road finds
 one, and Save then stores it. Ride Details shows the road length ("128 km by road") and each stop's road distance, and
-its route preview draws the road. The live map draws the road under the rider's trail. Distances to the next stop and the
-destination on the live ride stay straight-line, as labelled; turn-by-turn directions and ETA stay out (owner decision
-D9).
+its route preview draws the road. The live map draws the road under the rider's trail. On the live ride the next stop
+and the remaining distance are measured along the road ([ADR-071](ADR-071-live-road-distances.md)); turn-by-turn
+directions and ETA stay out (owner decision D9).
 
 **Retention.** The road is part of the ride's route and has its retention: it stays with the ride row like the stops.
 
@@ -59,7 +59,8 @@ polyline codec against the server's encoder, simplification within the limits, r
 failures, the pause and the leg cache, a saved road reused as it was, saving, the planner's lines and distances,
 failure and retry, Ride Details and the live map's fit.
 
-**Open.** Remaining distance along the road on the live ride; a check with the real key on a phone.
+**Open.** A check with the real key on a phone. Remaining distance along the road on the live ride followed in
+[ADR-071](ADR-071-live-road-distances.md).
 
 **Reversibility.** Dropping the feature means saving routes without `road` (which clears it) and rolling back the
 migration. The stops never depend on the road.
