@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Groupify development HTTP API",
-    "version": "0.19.0",
+    "version": "0.20.0",
     "description": "Development API: MongoDB account authentication and PostgreSQL/PostGIS ride and location workflows. Fixed test OTP 222222 and local account authentication are enabled only with explicit development/test configuration."
   },
   "security": [],
@@ -21,15 +21,19 @@
     },
     {
       "name": "Profiles",
-      "description": "Active-self-only development profile text. Required picture/media support remains unfinished; no other-user access or profile-complete assertion."
+      "description": "Active-self-only development profile text and picture. Other members of the caller's communities see only the display name and picture, through the community member routes (ADR-073); no profile-complete assertion."
     },
     {
       "name": "Communities",
-      "description": "Development creation by an active mapped rider with initial Leader, plus own-community discovery. Invitations and membership mutation remain unfinished."
+      "description": "Development creation by an active mapped rider with initial Leader, own-community discovery and the member list for current members. Invitations and membership mutation remain unfinished."
     },
     {
       "name": "Rides",
       "description": "Community-scoped ride and lifecycle event workflows under current membership and roles."
+    },
+    {
+      "name": "PTT",
+      "description": "Development push-to-talk floor control for active-ride participants. No audio transport."
     },
     {
       "name": "Chat",
@@ -299,7 +303,7 @@
       "get": {
         "operationId": "getOwnProfilePhoto", "tags": ["Profiles"],
         "summary": "Read the active caller's own profile photo",
-        "description": "Returns only the caller-owned, metadata-stripped 512 by 512 PNG. No-store; no other-user profile-photo access.",
+        "description": "Returns only the caller-owned, metadata-stripped 512 by 512 PNG. No-store. Members who share a community with the caller read the same picture through /v1/communities/{communityId}/members/{accountId}/photo (ADR-073).",
         "security": [{ "DevelopmentBearer": [] }],
         "responses": {
           "200": { "description": "Owned PNG picture", "content": {
@@ -686,7 +690,7 @@
           "Rides"
         ],
         "summary": "Read a community ride route",
-        "description": "Current verified development session, active account and current community membership required. Reads are available to community members. Replacement requires current Leader/Co-leader authority, draft state and matching expectedRevision. Replacement atomically saves a complete destination/breakpoint plan and increments revision. Reload after an uncertain write before reconciling. Query selectors are refused.",
+        "description": "Current verified development session, active account and current community membership required. Reads are available to community members. Replacement requires current Leader/Co-leader authority, draft state and matching expectedRevision. Replacement atomically saves a complete destination/breakpoint plan, with its optional road route, and increments revision; a replacement without a road route clears the saved one. Reload after an uncertain write before reconciling. Query selectors are refused.",
         "security": [
           {
             "DevelopmentBearer": []
@@ -748,7 +752,7 @@
           "Rides"
         ],
         "summary": "Replace a draft ride route",
-        "description": "Current verified development session, active account and current community membership required. Reads are available to community members. Replacement requires current Leader/Co-leader authority, draft state and matching expectedRevision. Replacement atomically saves a complete destination/breakpoint plan and increments revision. Reload after an uncertain write before reconciling. Query selectors are refused.",
+        "description": "Current verified development session, active account and current community membership required. Reads are available to community members. Replacement requires current Leader/Co-leader authority, draft state and matching expectedRevision. Replacement atomically saves a complete destination/breakpoint plan, with its optional road route, and increments revision; a replacement without a road route clears the saved one. Reload after an uncertain write before reconciling. Query selectors are refused.",
         "security": [
           {
             "DevelopmentBearer": []
@@ -815,6 +819,156 @@
         }
       }
     },
+    "/v1/me/routes": {
+      "get": {
+        "operationId": "listOwnSavedRoutes",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "List the caller's saved routes, newest first",
+        "description": "Current verified development session and active account required. A saved route is the caller's own (ADR-078): a name, the stops and the optional road route between them, to plan a later ride on. Nobody else can read it. A rider keeps at most 50; saving one more is refused with 409. Query selectors are refused.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/SavedRoutes"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      },
+      "post": {
+        "operationId": "saveOwnRoute",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "Save a route",
+        "description": "Current verified development session and active account required. A saved route is the caller's own (ADR-078): a name, the stops and the optional road route between them, to plan a later ride on. Nobody else can read it. A rider keeps at most 50; saving one more is refused with 409. Query selectors are refused.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavedRouteInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "$ref": "#/components/responses/SavedRoute"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/me/routes/{routeId}": {
+      "delete": {
+        "operationId": "deleteOwnSavedRoute",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "Delete one of the caller's saved routes",
+        "description": "Current verified development session and active account required. A saved route is the caller's own (ADR-078): a name, the stops and the optional road route between them, to plan a later ride on. Nobody else can read it. A rider keeps at most 50; saving one more is refused with 409. Query selectors are refused. A route that is not the caller's is reported as absent (404).",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "routeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Saved route deleted",
+            "headers": {
+              "X-Request-Id": {
+                "required": true,
+                "schema": {
+                  "$ref": "#/components/schemas/RequestId"
+                }
+              },
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
     "/v1/me/communities": {
       "get": {
         "operationId": "listMyDevelopmentCommunities",
@@ -843,6 +997,208 @@
         "responses": {
           "200": {
             "$ref": "#/components/responses/MyCommunities"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/description": {
+      "put": {
+        "operationId": "replaceCommunityDescription",
+        "tags": [
+          "Communities"
+        ],
+        "summary": "Replace a community's description",
+        "description": "Requires current verified development session, active mapped account and current Leader or Co-leader membership (manage_profile). The description is normalized to NFC, Windows line ends become line feeds, and it is trimmed; it must then be 1 to 300 code points without control characters other than line feeds. An empty text or null clears it. Members read it with /v1/me/communities (ADR-075). No query parameters.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommunityDescriptionInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/CommunityDescription"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/members": {
+      "get": {
+        "operationId": "listCommunityMembers",
+        "tags": [
+          "Communities"
+        ],
+        "summary": "List a community's members",
+        "description": "List the community's members whose accounts are active, with the display name and picture digest from each rider's own profile (ADR-073). Requires current verified development session, active mapped account and current community membership; names and pictures are shown only to people who share the community. Members without a profile have a null displayName. Pages sort by role (Leader, Co-leader, Member) and then account ID.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Last account ID from the previous page. Unknown or differently scoped cursors return an empty page."
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/CommunityMemberPage"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/members/{accountId}/photo": {
+      "get": {
+        "operationId": "getCommunityMemberPhoto",
+        "tags": [
+          "Communities"
+        ],
+        "summary": "Read a community member's profile picture",
+        "description": "Returns the member's metadata-stripped 512 by 512 PNG, the same picture the member reads at /v1/me/profile/photo. Requires current verified development session, active mapped account and current membership of the same community; the member must also be a current member with an active account. ETag is \"photo-<digest>\", the photoDigest of member and participant lists. No-store; 404 when the member has no picture or is not a current active member.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Member PNG picture",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/HttpError"
@@ -1027,6 +1383,70 @@
         "responses": {
           "200": {
             "$ref": "#/components/responses/RideDetail"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/rides/{rideId}/participants": {
+      "get": {
+        "operationId": "listRideParticipants",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "List the riders of a community ride",
+        "description": "List the riders of one ride for the rest of their community (ADR-073). Requires current verified development session, active mapped account and current community membership. An active ride lists the riders on it now (joined and not left, still members, with active accounts), as participantCount counts them. A completed ride lists everyone who joined it and is still a member with an active account. A draft has no riders. Riders who are counted but not listed, such as someone who has since left the community, appear only in others. Sorted by role, then first join, then account ID; at most 1000 are listed. plannedBy names the member who created the ride, as its Ride Leader (ADR-074).",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RideParticipants"
           },
           "400": {
             "$ref": "#/components/responses/HttpError"
@@ -1545,6 +1965,152 @@
         "responses": {
           "200": {
             "$ref": "#/components/responses/RideParticipation"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmptyRideCommand"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/rides/{rideId}/going": {
+      "put": {
+        "operationId": "markRideGoing",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "Say you are going to a planned ride",
+        "description": "Marks the caller as going to a ride that has not started (ADR-076). Idempotent. Requires current community membership; any role may answer. It grants nothing: it is not joining, shares no location and opens no chat. A started or finished ride answers 409. The answers of a ride are removed when it starts.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RideGoing"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmptyRideCommand"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "clearRideGoing",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "Say you are no longer going to a planned ride",
+        "description": "Clears the caller's answer on a ride that has not started (ADR-076). Idempotent. Same rules as PUT.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RideGoing"
           },
           "400": {
             "$ref": "#/components/responses/HttpError"
@@ -2365,6 +2931,215 @@
         }
       }
     },
+    "/v1/communities/{communityId}/rides/{rideId}/speaker": {
+      "get": {
+        "operationId": "getDevelopmentRideSpeaker",
+        "tags": [
+          "PTT"
+        ],
+        "summary": "Read who holds the push-to-talk floor of an active ride",
+        "description": "Requires an active account, current community membership and current active ride participation. Returns `speaker: null` when nobody holds the floor. Otherwise it returns the holder's account ID, current community role and claim time. Only when the holder is the caller's own account does `control` carry the control session ID and fence needed to release it, for example after the app restarted; other riders receive `control: null`. This is floor-control state only: no audio is carried, so holding the floor is not proof that any rider hears the speaker. Reading never changes the slot. No query or body is accepted.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RideSpeakerState"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/rides/{rideId}/speaker/claim": {
+      "post": {
+        "operationId": "claimDevelopmentRideSpeaker",
+        "tags": [
+          "PTT"
+        ],
+        "summary": "Take the push-to-talk floor of an active ride",
+        "description": "Requires an active account, current community membership and current active ride participation. The client sends a UUID control session that it keeps for this PTT screen. An empty floor is taken atomically with a new fence. Repeating the claim with the same account and session returns the same fence and claim time. A current Leader or Co-leader replaces a Member who holds the floor (the Member's fence stops working); otherwise a held floor, including one held by another session of the same account, returns 409. There is no queue and no speaking-duration limit. Leaving the ride, ending it, losing membership or deactivation clears the floor. No audio is carried.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideSpeakerClaimInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RideSpeakerState"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/rides/{rideId}/speaker/release": {
+      "post": {
+        "operationId": "releaseDevelopmentRideSpeaker",
+        "tags": [
+          "PTT"
+        ],
+        "summary": "Give back the push-to-talk floor of an active ride",
+        "description": "Requires an active account, current community membership and current active ride participation. The floor is released only when the caller's account, the control session and the fence all match the current holder; the fence then advances. `released: false` means the floor had already changed hands or been released, and nothing was changed. No query or other fields are accepted.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RideSpeakerReleaseInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RideSpeakerRelease"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
     "/v1/auth/register": {
       "post": {
         "operationId": "registerLocalAccount",
@@ -3048,9 +3823,15 @@
           "displayName",
           "riderType",
           "vehicleDescription",
-          "version"
+          "version",
+          "memberSince"
         ],
         "properties": {
+          "memberSince": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$",
+            "description": "The month the account was created, in UTC (YYYY-MM). Shown as \"Joined Jan 2024\" on the profile; read-only."
+          },
           "displayName": {
             "type": "string",
             "minLength": 1,
@@ -3407,6 +4188,64 @@
             "type": "number",
             "minimum": -180,
             "maximum": 180
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "nullable": true,
+            "description": "Optional place name of the stop, such as \"Riverside Cafe\". The server applies Unicode NFC and trims surrounding whitespace; it must keep 1 to 80 code points and no control characters. Null or omitted means the stop has no name."
+          }
+        }
+      },
+      "RideStop": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "latitude",
+          "longitude",
+          "name"
+        ],
+        "properties": {
+          "latitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "nullable": true,
+            "description": "Place name of the stop, such as \"Riverside Cafe\", or null when it has none."
+          }
+        }
+      },
+      "RideRoadLeg": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "distanceMeters",
+          "points"
+        ],
+        "properties": {
+          "distanceMeters": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 20000000,
+            "description": "Length of this leg along the road, in metres."
+          },
+          "points": {
+            "type": "string",
+            "minLength": 4,
+            "maxLength": 60000,
+            "pattern": "^[?-~]+$",
+            "description": "The leg's line as an encoded polyline with six decimal places (latitude first), from one stop to the next. It must decode to at least 2 points inside WGS84; a whole road route keeps to 5,000 points and 60,000 characters."
           }
         }
       },
@@ -3441,6 +4280,13 @@
                 "type": "number",
                 "minimum": -180,
                 "maximum": 180
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "nullable": true,
+                "description": "Optional place name of the stop, such as \"Riverside Cafe\". The server applies Unicode NFC and trims surrounding whitespace; it must keep 1 to 80 code points and no control characters. Null or omitted means the stop has no name."
               }
             },
             "nullable": true
@@ -3449,6 +4295,217 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RidePoint"
+            }
+          },
+          "road": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "mode",
+              "legs"
+            ],
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "motorcycle",
+                  "bicycle"
+                ],
+                "description": "The road profile the route was found for, from the ride's vehicle type."
+              },
+              "legs": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "$ref": "#/components/schemas/RideRoadLeg"
+                }
+              }
+            },
+            "nullable": true,
+            "description": "Optional road route for these stops, which the leader's phone gets from its map service: one leg for each pair of consecutive stops (the breakpoints in order, then the destination). Null or omitted saves the route without one, which clears any saved road route."
+          }
+        }
+      },
+      "SavedRouteInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "destination",
+          "breakpoints"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "description": "The route's name, such as \"Sunday Hills Loop\". The server applies Unicode NFC and trims surrounding whitespace; it must keep 1 to 80 code points and no control characters."
+          },
+          "destination": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "latitude",
+              "longitude"
+            ],
+            "properties": {
+              "latitude": {
+                "type": "number",
+                "minimum": -90,
+                "maximum": 90
+              },
+              "longitude": {
+                "type": "number",
+                "minimum": -180,
+                "maximum": 180
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "nullable": true,
+                "description": "Optional place name of the stop, such as \"Riverside Cafe\". The server applies Unicode NFC and trims surrounding whitespace; it must keep 1 to 80 code points and no control characters. Null or omitted means the stop has no name."
+              }
+            },
+            "nullable": true
+          },
+          "breakpoints": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RidePoint"
+            }
+          },
+          "road": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "mode",
+              "legs"
+            ],
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "motorcycle",
+                  "bicycle"
+                ],
+                "description": "The road profile the route was found for, from the ride's vehicle type."
+              },
+              "legs": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "$ref": "#/components/schemas/RideRoadLeg"
+                }
+              }
+            },
+            "nullable": true,
+            "description": "Optional road route for these stops: one leg for each pair of consecutive stops (the breakpoints in order, then the destination). Null or omitted saves the stops alone."
+          }
+        },
+        "description": "A route to save. It needs at least one stop: a destination or a breakpoint."
+      },
+      "SavedRoute": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "destination",
+          "breakpoints",
+          "road",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "destination": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "latitude",
+              "longitude",
+              "name"
+            ],
+            "properties": {
+              "latitude": {
+                "type": "number",
+                "minimum": -90,
+                "maximum": 90
+              },
+              "longitude": {
+                "type": "number",
+                "minimum": -180,
+                "maximum": 180
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "nullable": true,
+                "description": "Place name of the stop, such as \"Riverside Cafe\", or null when it has none."
+              }
+            },
+            "nullable": true
+          },
+          "breakpoints": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RideStop"
+            }
+          },
+          "road": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "mode",
+              "legs"
+            ],
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "motorcycle",
+                  "bicycle"
+                ],
+                "description": "The road profile the route was found for, from the ride's vehicle type."
+              },
+              "legs": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "$ref": "#/components/schemas/RideRoadLeg"
+                }
+              }
+            },
+            "nullable": true,
+            "description": "The road route saved with these stops, or null when the route was saved without one."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SavedRoutePage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "routes"
+        ],
+        "properties": {
+          "routes": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "$ref": "#/components/schemas/SavedRoute"
             }
           }
         }
@@ -3461,7 +4518,8 @@
           "communityId",
           "revision",
           "destination",
-          "breakpoints"
+          "breakpoints",
+          "road"
         ],
         "properties": {
           "id": {
@@ -3482,7 +4540,8 @@
             "additionalProperties": false,
             "required": [
               "latitude",
-              "longitude"
+              "longitude",
+              "name"
             ],
             "properties": {
               "latitude": {
@@ -3494,6 +4553,13 @@
                 "type": "number",
                 "minimum": -180,
                 "maximum": 180
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "nullable": true,
+                "description": "Place name of the stop, such as \"Riverside Cafe\", or null when it has none."
               }
             },
             "nullable": true
@@ -3501,8 +4567,35 @@
           "breakpoints": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/RidePoint"
+              "$ref": "#/components/schemas/RideStop"
             }
+          },
+          "road": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "mode",
+              "legs"
+            ],
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "motorcycle",
+                  "bicycle"
+                ],
+                "description": "The road profile the route was found for, from the ride's vehicle type."
+              },
+              "legs": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "$ref": "#/components/schemas/RideRoadLeg"
+                }
+              }
+            },
+            "nullable": true,
+            "description": "The road route saved with these stops: one leg for each pair of consecutive stops (the breakpoints in order, then the destination), or null when the route was saved without one."
           }
         }
       },
@@ -3512,7 +4605,9 @@
         "required": [
           "id",
           "name",
-          "role"
+          "role",
+          "memberCount",
+          "description"
         ],
         "properties": {
           "id": {
@@ -3529,6 +4624,18 @@
               "Co-leader",
               "Member"
             ]
+          },
+          "memberCount": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The community's members whose accounts are active, including the caller."
+          },
+          "description": {
+            "type": "string",
+            "nullable": true,
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "Written by a Leader or Co-leader (ADR-075); null when there is none."
           }
         }
       },
@@ -3554,6 +4661,100 @@
           }
         }
       },
+      "CommunityDescriptionInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "description"
+        ],
+        "properties": {
+          "description": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 2000,
+            "description": "Up to 300 code points after normalization; empty or null clears it."
+          }
+        }
+      },
+      "CommunityDescription": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "description"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true,
+            "minLength": 1,
+            "maxLength": 300
+          }
+        }
+      },
+      "CommunityMember": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "accountId",
+          "displayName",
+          "role",
+          "photoDigest"
+        ],
+        "properties": {
+          "accountId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "displayName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "nullable": true,
+            "description": "The rider's own profile name; null when the member has not created a profile."
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "Leader",
+              "Co-leader",
+              "Member"
+            ]
+          },
+          "photoDigest": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "nullable": true,
+            "description": "Changes whenever the picture changes; null when the member has no picture."
+          }
+        }
+      },
+      "CommunityMemberPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "members",
+          "nextCursor"
+        ],
+        "properties": {
+          "members": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "$ref": "#/components/schemas/CommunityMember"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          }
+        }
+      },
       "RideSummary": {
         "type": "object",
         "additionalProperties": false,
@@ -3568,7 +4769,9 @@
           "createdAt",
           "startedAt",
           "endedAt",
-          "joined"
+          "joined",
+          "going",
+          "participantCount"
         ],
         "properties": {
           "id": {
@@ -3632,6 +4835,15 @@
           },
           "joined": {
             "type": "boolean"
+          },
+          "going": {
+            "type": "boolean",
+            "description": "Whether the caller said they are going to this planned ride (ADR-076). Always false once the ride has started."
+          },
+          "participantCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Riders on the ride. For an active ride, those on it now: joined and not left, still members, with active accounts. For a completed ride, everyone who joined it. A planned (draft) ride cannot be joined, so it counts the members going to it, under the active-ride rule (ADR-076)."
           }
         }
       },
@@ -3687,6 +4899,68 @@
           }
         }
       },
+      "RideParticipants": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "participants",
+          "others",
+          "plannedBy"
+        ],
+        "properties": {
+          "participants": {
+            "type": "array",
+            "maxItems": 1000,
+            "items": {
+              "$ref": "#/components/schemas/CommunityMember"
+            }
+          },
+          "others": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Riders included in the ride's participantCount who are not listed."
+          },
+          "plannedBy": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": false,
+            "required": [
+              "accountId",
+              "displayName",
+              "role",
+              "photoDigest"
+            ],
+            "properties": {
+              "accountId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "displayName": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "nullable": true,
+                "description": "The rider's own profile name; null when the member has not created a profile."
+              },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "Leader",
+                  "Co-leader",
+                  "Member"
+                ]
+              },
+              "photoDigest": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$",
+                "nullable": true,
+                "description": "Changes whenever the picture changes; null when the member has no picture."
+              }
+            },
+            "description": "The member who created the ride, shown as its Ride Leader (ADR-074). A label only: it grants nothing. Null once they are no longer a member with an active account."
+          }
+        }
+      },
       "RideParticipation": {
         "type": "object",
         "additionalProperties": false,
@@ -3715,6 +4989,35 @@
               "Co-leader",
               "Member"
             ]
+          }
+        }
+      },
+      "RideGoing": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "communityId",
+          "going",
+          "participantCount"
+        ],
+        "description": "The caller's answer on a planned ride and the ride's new count, from the same transaction (ADR-076).",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "communityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "going": {
+            "type": "boolean"
+          },
+          "participantCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Members now going to the ride, as RideSummary.participantCount counts a planned ride."
           }
         }
       },
@@ -4167,7 +5470,8 @@
           "ride",
           "durationSeconds",
           "destination",
-          "breakpointCount"
+          "breakpointCount",
+          "distanceMeters"
         ],
         "properties": {
           "ride": {
@@ -4182,7 +5486,8 @@
             "additionalProperties": false,
             "required": [
               "latitude",
-              "longitude"
+              "longitude",
+              "name"
             ],
             "properties": {
               "latitude": {
@@ -4194,6 +5499,13 @@
                 "type": "number",
                 "minimum": -180,
                 "maximum": 180
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "nullable": true,
+                "description": "Place name of the stop, such as \"Riverside Cafe\", or null when it has none."
               }
             },
             "nullable": true
@@ -4201,6 +5513,12 @@
           "breakpointCount": {
             "type": "integer",
             "minimum": 0
+          },
+          "distanceMeters": {
+            "type": "integer",
+            "minimum": 0,
+            "nullable": true,
+            "description": "How far the caller went on this ride, in metres, measured once as it ended from the location points they shared (ADR-077). Null when they shared none."
           }
         }
       },
@@ -4241,7 +5559,9 @@
         "required": [
           "completedRides",
           "totalDurationSeconds",
-          "latestRideAt"
+          "latestRideAt",
+          "measuredRides",
+          "totalDistanceMeters"
         ],
         "properties": {
           "completedRides": {
@@ -4256,6 +5576,16 @@
             "type": "string",
             "format": "date-time",
             "nullable": true
+          },
+          "measuredRides": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Completed rides in this community with a recorded distance for the caller (ADR-077)."
+          },
+          "totalDistanceMeters": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The caller's recorded distance over those rides, in metres. Rides without a recorded distance add nothing."
           }
         }
       },
@@ -4608,6 +5938,115 @@
             "minimum": 0
           }
         }
+      },
+      "RideSpeakerClaimInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sessionId"
+        ],
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "RideSpeakerReleaseInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sessionId",
+          "fence"
+        ],
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fence": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,18}$",
+            "description": "Increasing slot generation as a decimal string."
+          }
+        }
+      },
+      "RideSpeakerState": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rideId",
+          "speaker"
+        ],
+        "properties": {
+          "rideId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "speaker": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "accountId",
+              "role",
+              "claimedAt",
+              "control"
+            ],
+            "properties": {
+              "accountId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "Leader",
+                  "Co-leader",
+                  "Member"
+                ]
+              },
+              "claimedAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "control": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "sessionId",
+                  "fence"
+                ],
+                "properties": {
+                  "sessionId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "fence": {
+                    "type": "string",
+                    "pattern": "^[1-9][0-9]{0,18}$",
+                    "description": "Increasing slot generation as a decimal string."
+                  }
+                },
+                "nullable": true,
+                "description": "Present only when the holder is the caller's own account."
+              }
+            },
+            "nullable": true,
+            "description": "Null when nobody holds the floor."
+          }
+        }
+      },
+      "RideSpeakerRelease": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "released"
+        ],
+        "properties": {
+          "released": {
+            "type": "boolean"
+          }
+        }
       }
     },
     "headers": {
@@ -4877,6 +6316,60 @@
           }
         }
       },
+      "SavedRoute": {
+        "description": "The saved route.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/SavedRoute"
+            }
+          }
+        }
+      },
+      "SavedRoutes": {
+        "description": "The caller's saved routes, newest first.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/SavedRoutePage"
+            }
+          }
+        }
+      },
       "RideRoute": {
         "description": "Current committed route plan visible to current community members.",
         "headers": {
@@ -4931,6 +6424,60 @@
           }
         }
       },
+      "CommunityDescription": {
+        "description": "Committed community description.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/CommunityDescription"
+            }
+          }
+        }
+      },
+      "CommunityMemberPage": {
+        "description": "Committed current-member ride workflow result.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/CommunityMemberPage"
+            }
+          }
+        }
+      },
       "RidePage": {
         "description": "Committed current-member ride workflow result.",
         "headers": {
@@ -4981,6 +6528,60 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/RideDetail"
+            }
+          }
+        }
+      },
+      "RideParticipants": {
+        "description": "Committed current-member ride workflow result.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RideParticipants"
+            }
+          }
+        }
+      },
+      "RideGoing": {
+        "description": "The caller's committed answer on a planned ride.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RideGoing"
             }
           }
         }
@@ -5440,6 +7041,60 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/EmergencyForegroundReceiptSummary"
+            }
+          }
+        }
+      },
+      "RideSpeakerState": {
+        "description": "Current holder of the ride's push-to-talk floor. Control state only; no audio.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RideSpeakerState"
+            }
+          }
+        }
+      },
+      "RideSpeakerRelease": {
+        "description": "Whether this call released the caller's current claim.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RideSpeakerRelease"
             }
           }
         }

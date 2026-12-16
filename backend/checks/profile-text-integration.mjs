@@ -82,8 +82,14 @@ test("absent profile reads and updates do not implicitly create a profile", asyn
 
 test("profile creation/read normalizes text and leaves optional vehicle information null", async () => {
   const value = await create({ displayName: "  Cafe\u0301 rider  ", riderType: "bicycle" });
-  assert.deepEqual(value, { profileId: value.profileId, displayName: "Café rider", riderType: "bicycle", vehicleDescription: null, version: "1" });
+  assert.match(value.memberSince, /^[0-9]{4}-(0[1-9]|1[0-2])$/);
+  assert.deepEqual(value, { profileId: value.profileId, displayName: "Café rider", riderType: "bicycle", vehicleDescription: null, version: "1",
+    memberSince: value.memberSince });
   assert.deepEqual(await get(), value);
+  // memberSince is the account's creation month in UTC, not the profile's: late on 31 January UTC is already February in Dhaka.
+  await admin.query("UPDATE accounts SET created_at = '2024-01-31T20:00:00Z' WHERE id = (SELECT account_id FROM rider_profiles WHERE id = $1)",
+    [value.profileId]);
+  assert.deepEqual(await get(), { ...value, memberSince: "2024-01" });
 });
 
 test("owned profile photo is normalized, isolated, removable and erased with its profile", async () => {

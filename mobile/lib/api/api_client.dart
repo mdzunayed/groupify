@@ -47,7 +47,7 @@ class ApiClient {
   }
 
   Future<http.Response> _send(String method, String path, {Object? body, bool auth = true, String? token,
-      Map<String, String> extra = const {}}) async {
+      Map<String, String> extra = const {}, Uint8List? bytes, String? contentType}) async {
     final bearer = token ?? (auth ? tokenProvider() : null);
     if (auth && (bearer == null || bearer.isEmpty)) throw ApiException(ApiFailure.authentication);
     final request = http.Request(method, _uri(path))
@@ -55,11 +55,16 @@ class ApiClient {
       ..headers.addAll({
         'Accept': 'application/json',
         'Cache-Control': 'no-store',
-        if (body != null) 'Content-Type': 'application/json',
+        if (body != null || bytes != null) 'Content-Type': contentType ?? 'application/json',
         if (bearer != null) 'Authorization': 'Bearer $bearer',
         ...extra,
       });
-    if (body != null) request.body = jsonEncode(body);
+    if (bytes != null) {
+      // Raw bytes keep the exact Content-Type: the http package adds a charset only to string bodies.
+      request.bodyBytes = bytes;
+    } else if (body != null) {
+      request.body = jsonEncode(body);
+    }
     http.Response response;
     try {
       response = await http.Response.fromStream(await _http.send(request).timeout(const Duration(seconds: 20)));
@@ -129,6 +134,58 @@ class ApiClient {
 
   Future<void> logout(String token) => _send('POST', '/v1/auth/logout', auth: false, token: token);
 
+  // ---- Account deactivation, deletion request and recovery (development and test servers only) ----
+
+  /// Checks the password of the signed-in account and returns a code challenge for deactivation.
+  Future<String> startDeactivation(String password) async =>
+      _challenge(await _json('POST', '/v1/auth/deactivation/challenge', body: {'password': password}));
+
+  /// Deactivates the signed-in account, which revokes every session. Returns the end of the 30-day recovery period.
+  Future<DateTime> confirmDeactivation(String challengeId, String code) async {
+    final data = await _json('POST', '/v1/auth/deactivation/confirm', body: {'challengeId': challengeId, 'code': code});
+    return _parse(() => _closed(data, deletion: false));
+  }
+
+  /// Checks the password again and returns a separate code challenge that only a deletion request accepts.
+  Future<String> startDeletion(String password) async =>
+      _challenge(await _json('POST', '/v1/auth/deletion/challenge', body: {'password': password}));
+
+  /// Deactivates the account and queues its erasure for the end of the recovery period, which it returns. Nothing is
+  /// erased yet when this answers.
+  Future<DateTime> confirmDeletion(String challengeId, String code) async {
+    final data = await _json('POST', '/v1/auth/deletion/confirm', body: {'challengeId': challengeId, 'code': code});
+    return _parse(() => _closed(data, deletion: true));
+  }
+
+  /// Starts recovery of a deactivated account inside its recovery period. The server gives the same answer for a wrong
+  /// password, an active account and a closed period.
+  Future<String> startRecovery(String username, String password) async => _challenge(await _json('POST',
+    '/v1/auth/recovery/challenge', auth: false, body: {'username': username, 'password': password}));
+
+  /// Restores the account. It issues no session: the rider signs in again.
+  Future<void> confirmRecovery(String challengeId, String code) async {
+    final data = await _json('POST', '/v1/auth/recovery/confirm', auth: false, body: {'challengeId': challengeId, 'code': code});
+    _parse(() {
+      if (data is! Map || data.length != 1 || data['recovered'] != true) throw const FormatException('recovery');
+    });
+  }
+
+  String _challenge(Object? data) => _parse(() {
+    final id = (data as Map)['challengeId'] as String;
+    if (!RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$').hasMatch(id)) {
+      throw const FormatException('challenge');
+    }
+    return id;
+  });
+
+  DateTime _closed(Object? data, {required bool deletion}) {
+    final map = data as Map;
+    if (map['deactivated'] != true || map.length != (deletion ? 3 : 2) || (deletion && map['erasurePending'] != true)) {
+      throw const FormatException('closure');
+    }
+    return DateTime.parse(map['recoveryUntil'] as String).toLocal();
+  }
+
   // ---- Communities and rides ----
 
   /// The rider's Groupify account id (from bootstrap). Ride locations and chat identify riders by this id,
@@ -156,6 +213,42 @@ class ApiClient {
     return _parse(() => Community.fromJson(data as Map<String, dynamic>));
   }
 
+  /// Replaces the community description (Leader or Co-leader). Empty text clears it; the server's tidied text is returned.
+  Future<String?> setCommunityDescription(String communityId, String text) async {
+    final data = await _json('PUT', '/v1/communities/$communityId/description', body: {'description': text});
+    return _parse(() => data['description'] as String?);
+  }
+
+  /// One page (up to 50) of a community's members, Leader first, then Co-leaders, then Members.
+  Future<Page<Member>> members(String communityId, {String? after}) async {
+    final data = await _json('GET', '/v1/communities/$communityId/members${_cursor(after)}');
+    return _parse(() => Page((data['members'] as List).map((e) => Member.fromJson(e as Map<String, dynamic>)).toList(),
+      data['nextCursor'] as String?));
+  }
+
+  /// A member's picture, or null when they have none or are no longer a member.
+  Future<Uint8List?> memberPhoto(String communityId, String accountId) async {
+    final bearer = tokenProvider();
+    if (bearer == null) throw ApiException(ApiFailure.authentication);
+    http.Response response;
+    try {
+      response = await _http.get(_uri('/v1/communities/$communityId/members/$accountId/photo'),
+        headers: {'Authorization': 'Bearer $bearer', 'Accept': 'image/png', 'Cache-Control': 'no-store'});
+    } catch (_) {
+      throw ApiException(ApiFailure.network);
+    }
+    if (response.statusCode == 404) return null;
+    if (response.statusCode != 200) throw ApiException(ApiFailure.unavailable, response.statusCode);
+    return response.bodyBytes;
+  }
+
+  Future<RideRiders> participants(String communityId, String rideId) async {
+    final data = await _json('GET', '/v1/communities/$communityId/rides/$rideId/participants');
+    return _parse(() => RideRiders((data['participants'] as List).map((e) => Member.fromJson(e as Map<String, dynamic>)).toList(),
+      data['others'] as int,
+      plannedBy: data['plannedBy'] == null ? null : Member.fromJson(data['plannedBy'] as Map<String, dynamic>)));
+  }
+
   Future<({CommunityRole role, Page<Ride> rides})> rides(String communityId, {String? after}) async {
     final data = await _json('GET', '/v1/communities/$communityId/rides${_cursor(after)}');
     return _parse(() => (role: parseRole(data['role']),
@@ -170,7 +263,8 @@ class ApiClient {
 
   Future<RideStatistics> statistics(String communityId) async {
     final data = await _json('GET', '/v1/communities/$communityId/rides/history/stats');
-    return _parse(() => RideStatistics(completedRides: data['completedRides'] as int, totalDurationSeconds: data['totalDurationSeconds'] as int));
+    return _parse(() => RideStatistics(completedRides: data['completedRides'] as int, totalDurationSeconds: data['totalDurationSeconds'] as int,
+      measuredRides: data['measuredRides'] as int? ?? 0, totalDistanceMeters: data['totalDistanceMeters'] as int? ?? 0));
   }
 
   Future<({CommunityRole role, Ride ride})> ride(String communityId, String rideId) async {
@@ -192,19 +286,52 @@ class ApiClient {
   }
 
   /// Replaces a planned ride's whole route. `expectedRevision` must match the saved route, or the server answers with a conflict.
+  /// Saves the stops and, when [road] is given, the road between them. A save without a road clears the saved one.
   Future<RoutePlan> saveRoute(String communityId, String rideId,
-      {required int expectedRevision, required RidePoint? destination, required List<RidePoint> breakpoints}) async {
-    Map<String, double> point(RidePoint p) => {'latitude': p.latitude, 'longitude': p.longitude};
+      {required int expectedRevision, required RidePoint? destination, required List<RidePoint> breakpoints, RoadRoute? road}) async {
+    Map<String, Object> point(RidePoint p) => {'latitude': p.latitude, 'longitude': p.longitude, 'name': ?p.name};
     final data = await _json('PUT', '/v1/communities/$communityId/rides/$rideId/route', body: {
       'expectedRevision': expectedRevision,
       'destination': destination == null ? null : point(destination),
       'breakpoints': [for (final p in breakpoints) point(p)],
+      'road': ?road?.toJson(),
     });
     return _parse(() => RoutePlan.fromJson(data as Map<String, dynamic>));
   }
 
+  // ---- Saved routes: the rider's own (ADR-078) ----
+
+  /// The rider's saved routes, newest first.
+  Future<List<SavedRoute>> savedRoutes() async {
+    final data = await _json('GET', '/v1/me/routes');
+    return _parse(() => [for (final e in data['routes'] as List) SavedRoute.fromJson(e as Map<String, dynamic>)]);
+  }
+
+  /// Saves a route under [name]. A rider keeps at most 50; one more is refused as a conflict.
+  Future<SavedRoute> saveRouteForLater(String name, {required RidePoint? destination, required List<RidePoint> breakpoints, RoadRoute? road}) async {
+    Map<String, Object> point(RidePoint p) => {'latitude': p.latitude, 'longitude': p.longitude, 'name': ?p.name};
+    final data = await _json('POST', '/v1/me/routes', body: {
+      'name': name,
+      'destination': destination == null ? null : point(destination),
+      'breakpoints': [for (final p in breakpoints) point(p)],
+      'road': ?road?.toJson(),
+    });
+    return _parse(() => SavedRoute.fromJson(data as Map<String, dynamic>));
+  }
+
+  Future<void> deleteSavedRoute(String id) => _send('DELETE', '/v1/me/routes/$id');
+
   Future<void> rideCommand(String communityId, String rideId, String action) =>
       _json('POST', '/v1/communities/$communityId/rides/$rideId/$action', body: const {});
+
+  /// Says this rider is (or is no longer) going to a planned ride, and returns how many members are now going.
+  Future<int> setGoing(String communityId, String rideId, bool going) async {
+    final data = await _json(going ? 'PUT' : 'DELETE', '/v1/communities/$communityId/rides/$rideId/going', body: const {});
+    return _parse(() {
+      if (data['going'] != going) throw const FormatException('going');
+      return (data['participantCount'] as num).toInt();
+    });
+  }
 
   Future<RoutePlan> route(String communityId, String rideId) async {
     final data = await _json('GET', '/v1/communities/$communityId/rides/$rideId/route');
@@ -288,6 +415,97 @@ class ApiClient {
       data['nextCursor'] as String?));
   }
 
+  // ---- SOS on an active ride ----
+
+  /// Records an SOS from this rider. Sending the same key again returns the same record, so a retry cannot create a
+  /// second SOS. The answer means the server stored it; it never says that any rider was alerted.
+  Future<EmergencyRecord> activateEmergency(String communityId, String rideId, String requestKey) async {
+    final data = await _json('POST', '${_ride(communityId, rideId)}/emergencies', body: {'requestKey': requestKey});
+    return _parse(() {
+      if (data['deliveryStatus'] != 'unconfirmed') throw const FormatException('deliveryStatus');
+      final record = EmergencyRecord.fromJson(data['emergency'] as Map<String, dynamic>);
+      if (record.rideId.toLowerCase() != rideId.toLowerCase()) throw const FormatException('rideId');
+      return record;
+    });
+  }
+
+  /// Every unresolved SOS on the ride, newest first, with how the caller relates to each and any attached last-known
+  /// point. Pages are drained up to [maxPages]; a longer list fails instead of being shown as complete.
+  Future<List<EmergencyRecord>> activeEmergencies(String communityId, String rideId, {int maxPages = 20}) async {
+    final all = <EmergencyRecord>[];
+    String? after;
+    for (var page = 0; page < maxPages; page++) {
+      final data = await _json('GET', '${_ride(communityId, rideId)}/emergencies/active${_cursor(after)}');
+      final next = _parse(() {
+        for (final item in data['emergencies'] as List) {
+          final record = EmergencyRecord.fromJson(item as Map<String, dynamic>);
+          if (record.relation == null || record.resolved) throw const FormatException('emergency');
+          all.add(record);
+        }
+        return data['nextCursor'] as String?;
+      });
+      if (next == null) return all;
+      after = next;
+    }
+    throw ApiException(ApiFailure.protocol);
+  }
+
+  /// Reports that this app showed SOS records it was meant to receive. It does not say a person saw them.
+  Future<void> acknowledgeEmergencies(String communityId, String rideId, List<String> emergencyIds) =>
+      _json('POST', '${_ride(communityId, rideId)}/emergencies/receipts', body: {'emergencyIds': emergencyIds});
+
+  /// For the rider who sent the SOS only, while they are on the active ride.
+  Future<EmergencyReceipts> emergencyReceipts(String communityId, String rideId, String emergencyId) async {
+    final data = await _json('GET', '${_ride(communityId, rideId)}/emergencies/$emergencyId/receipts');
+    return _parse(() {
+      final intended = data['intendedRecipients'] as int, acknowledged = data['foregroundAcknowledgedRecipients'] as int;
+      if (intended < 0 || acknowledged < 0 || acknowledged > intended) throw const FormatException('receipts');
+      return EmergencyReceipts(intended: intended, acknowledged: acknowledged);
+    });
+  }
+
+  /// Marks an SOS resolved. Only a Leader or Co-leader may; repeating it returns the first resolution.
+  Future<EmergencyRecord> resolveEmergency(String communityId, String rideId, String emergencyId) async {
+    final data = await _json('POST', '${_ride(communityId, rideId)}/emergencies/$emergencyId/resolve', body: const {});
+    return _parse(() {
+      final record = EmergencyRecord.fromJson(data as Map<String, dynamic>);
+      if (record.id.toLowerCase() != emergencyId.toLowerCase() || !record.resolved) throw const FormatException('resolve');
+      return record;
+    });
+  }
+
+  // ---- Push-to-talk floor control (no audio yet) ----
+
+  /// Who holds the ride's push-to-talk floor, or null when nobody does.
+  Future<FloorHolder?> floor(String communityId, String rideId) async {
+    final data = await _json('GET', '${_ride(communityId, rideId)}/speaker');
+    return _parse(() => _floorHolder(data, rideId));
+  }
+
+  /// Takes the floor for [sessionId]. Repeating it with the same session returns the same claim. A Leader or Co-leader
+  /// replaces a Member; any other held floor is a conflict.
+  Future<FloorHolder> claimFloor(String communityId, String rideId, String sessionId) async {
+    final data = await _json('POST', '${_ride(communityId, rideId)}/speaker/claim', body: {'sessionId': sessionId});
+    return _parse(() {
+      final holder = _floorHolder(data, rideId);
+      if (holder == null || holder.control?.sessionId != sessionId.toLowerCase()) throw const FormatException('claim');
+      return holder;
+    });
+  }
+
+  /// Gives the floor back. False means it had already changed hands or been released, and nothing changed.
+  Future<bool> releaseFloor(String communityId, String rideId, FloorControl control) async {
+    final data = await _json('POST', '${_ride(communityId, rideId)}/speaker/release',
+      body: {'sessionId': control.sessionId, 'fence': control.fence});
+    return _parse(() => data['released'] as bool);
+  }
+
+  FloorHolder? _floorHolder(dynamic data, String rideId) {
+    if ((data['rideId'] as String).toLowerCase() != rideId.toLowerCase()) throw const FormatException('rideId');
+    final speaker = data['speaker'];
+    return speaker == null ? null : FloorHolder.fromJson(speaker as Map<String, dynamic>);
+  }
+
   // ---- Profile ----
 
   Future<Profile?> profile() async {
@@ -314,7 +532,28 @@ class ApiClient {
     riderType: json['riderType'] == 'motorcycle' ? RiderType.motorcycle : RiderType.bicycle,
     vehicleDescription: json['vehicleDescription'] as String?,
     etag: etag ?? (throw const FormatException()),
+    memberSince: Profile.parseMonth(json['memberSince']),
   );
+
+  /// Saves a JPEG or PNG profile picture of at most [maxPhotoBytes]. The server crops it to a 512 px square from its
+  /// centre and keeps a clean PNG copy without the photo's metadata. It needs saved rider details (404 otherwise).
+  Future<void> saveProfilePhoto(Uint8List bytes) async {
+    final type = photoType(bytes);
+    if (type == null || bytes.length > maxPhotoBytes) throw ApiException(ApiFailure.invalid);
+    final response = await _send('PUT', '/v1/me/profile/photo', bytes: bytes, contentType: type);
+    _parse(() {
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      if (data['updated'] != true || !RegExp(r'^[0-9a-f]{64}$').hasMatch(data['digest'] as String)) {
+        throw const FormatException('photo');
+      }
+    });
+  }
+
+  /// Removes the profile picture. Removing a picture that is already gone succeeds.
+  Future<void> removeProfilePhoto() async {
+    final response = await _send('DELETE', '/v1/me/profile/photo');
+    if (response.statusCode != 204) throw ApiException(ApiFailure.protocol, response.statusCode);
+  }
 
   Future<Uint8List?> profilePhoto() async {
     final bearer = tokenProvider();
@@ -329,6 +568,20 @@ class ApiClient {
     if (response.statusCode != 200) throw ApiException(ApiFailure.unavailable, response.statusCode);
     return response.bodyBytes;
   }
+}
+
+/// The largest picture the server accepts.
+const maxPhotoBytes = 3000000;
+
+/// 'image/jpeg' or 'image/png' from the file's first bytes, or null for any other format.
+String? photoType(Uint8List bytes) {
+  if (bytes.length < 16) return null;
+  if (bytes[0] == 0xff && bytes[1] == 0xd8 && bytes[2] == 0xff) return 'image/jpeg';
+  const png = [137, 80, 78, 71, 13, 10, 26, 10];
+  for (var i = 0; i < png.length; i++) {
+    if (bytes[i] != png[i]) return null;
+  }
+  return 'image/png';
 }
 
 /// A random RFC 4122 v4 identifier for idempotency keys.

@@ -3,13 +3,16 @@ import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
-import '../config.dart';
 import '../theme.dart';
 import 'common.dart';
+import 'map_imagery.dart';
+import 'place_search.dart';
+import 'road_planner.dart';
 import 'route_preview.dart';
+import 'saved_routes.dart';
 
-/// A route being edited: breakpoints in riding order and an optional destination.
-/// The backend stores exactly this (no start point, no names, no road geometry).
+/// A route being edited: breakpoints in riding order and an optional destination, each with an optional place name.
+/// The backend stores exactly this (no start point). A [RoadPlanner] finds the road between the stops.
 class RouteDraft extends ChangeNotifier {
   RouteDraft({RidePoint? destination, List<RidePoint> breakpoints = const []}) : _breakpoints = [...breakpoints] {
     _destination = destination;
@@ -28,7 +31,6 @@ class RouteDraft extends ChangeNotifier {
   bool get isEmpty => _destination == null && _breakpoints.isEmpty;
   bool get canAddBreakpoint => _breakpoints.length < maxBreakpoints;
   List<RidePoint> get stops => [..._breakpoints, ?_destination];
-  RoutePlan get plan => RoutePlan(revision: 0, destination: _destination, breakpoints: breakpoints);
 
   /// Straight-line kilometres from the first stop through each stop in order.
   double get directKmTotal {
@@ -41,12 +43,22 @@ class RouteDraft extends ChangeNotifier {
   }
 
   bool sameAs(RoutePlan plan) {
-    bool same(RidePoint? a, RidePoint? b) => a == null || b == null ? a == b : a.latitude == b.latitude && a.longitude == b.longitude;
+    bool same(RidePoint? a, RidePoint? b) => a == null || b == null ? a == b
+        : a.latitude == b.latitude && a.longitude == b.longitude && a.name == b.name;
     if (!same(_destination, plan.destination) || _breakpoints.length != plan.breakpoints.length) return false;
     for (var i = 0; i < _breakpoints.length; i++) {
       if (!same(_breakpoints[i], plan.breakpoints[i])) return false;
     }
     return true;
+  }
+
+  /// Replaces every stop at once, as when a saved route is used. Breakpoints past [maxBreakpoints] are left out.
+  void replace({required RidePoint? destination, required List<RidePoint> breakpoints}) {
+    _destination = destination;
+    _breakpoints
+      ..clear()
+      ..addAll(breakpoints.take(maxBreakpoints));
+    notifyListeners();
   }
 
   void addBreakpoint(RidePoint point) {
@@ -57,6 +69,20 @@ class RouteDraft extends ChangeNotifier {
 
   void setDestination(RidePoint? point) {
     _destination = point;
+    notifyListeners();
+  }
+
+  /// Gives breakpoint [index] a name, or removes its name when [name] is null.
+  void nameBreakpoint(int index, String? name) {
+    if (index < 0 || index >= _breakpoints.length) return;
+    _breakpoints[index] = _breakpoints[index].named(name);
+    notifyListeners();
+  }
+
+  /// Gives the destination a name, or removes its name when [name] is null.
+  void nameDestination(String? name) {
+    if (_destination == null) return;
+    _destination = _destination!.named(name);
     notifyListeners();
   }
 
@@ -91,13 +117,51 @@ RidePoint roundedPoint(double latitude, double longitude) {
 
 String coordinates(RidePoint point) => '${point.latitude.toStringAsFixed(4)}, ${point.longitude.toStringAsFixed(4)}';
 
-/// Route planning body: what a map tap adds, the map (or a plain canvas when no tile provider is set up),
-/// coordinate entry and the ordered stop list.
+/// The longest stop name the server keeps, in Unicode code points (ADR-069).
+const stopNameMaxLength = 80;
+
+/// [raw] as the server keeps a stop name, or null when nothing is left: control characters become spaces and the ends
+/// are trimmed. The server also applies Unicode NFC, which writes ড়, ঢ় and য় as a letter and a nukta; writing them that
+/// way here too means [String.runes] counts the length the server counts.
+String? tidyStopName(String raw) {
+  final tidy = raw.replaceAll(RegExp(r'[\p{Cc}\p{Cs}]', unicode: true), ' ')
+      .replaceAll('\u09DC', '\u09A1\u09BC').replaceAll('\u09DD', '\u09A2\u09BC').replaceAll('\u09DF', '\u09AF\u09BC')
+      .trim();
+  return tidy.isEmpty ? null : tidy;
+}
+
+/// A place name from search as a stop name, cut to fit at a whole character with "…" when it is too long.
+String? placeStopName(String raw) {
+  final tidy = tidyStopName(raw);
+  if (tidy == null || tidy.runes.length <= stopNameMaxLength) return tidy;
+  final kept = StringBuffer();
+  var length = 0;
+  for (final character in tidy.characters) {
+    length += character.runes.length;
+    if (length > stopNameMaxLength - 1) break;
+    kept.write(character);
+  }
+  return '${kept.toString().trimRight()}…';
+}
+
+/// Route planning body: what a search pick or map tap adds, place search and the map (or a plain canvas when the build
+/// has no map key), coordinate entry and the ordered stop list. With a [road] planner, the lines and distances between
+/// stops follow the road once it is found.
 class RoutePlanner extends StatefulWidget {
-  const RoutePlanner({super.key, required this.draft, this.enabled = true, this.initialTarget = RouteTarget.destination});
+  const RoutePlanner({super.key, required this.draft, this.enabled = true, this.initialTarget = RouteTarget.destination,
+    this.search, this.road, this.offerSavedRoutes = false});
   final RouteDraft draft;
   final bool enabled;
   final RouteTarget initialTarget;
+
+  /// Place search; by default the build's, which needs the map key.
+  final PlaceSearch? search;
+
+  /// Finds the road between [draft]'s stops. Without it, stops are joined by straight lines.
+  final RoadPlanner? road;
+
+  /// Whether to offer the rider's saved routes (ADR-078), which needs the signed-in app around it.
+  final bool offerSavedRoutes;
 
   @override
   State<RoutePlanner> createState() => RoutePlannerState();
@@ -105,8 +169,48 @@ class RoutePlanner extends StatefulWidget {
 
 class RoutePlannerState extends State<RoutePlanner> {
   late RouteTarget _target = widget.initialTarget;
+  PlaceSearch? _ownSearch;
+  final _map = MapController();
+  var _mapReady = false;
 
   set target(RouteTarget value) => setState(() => _target = value);
+
+  PlaceSearch? get _search => widget.search ?? _ownSearch;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.search == null) _ownSearch = PlaceSearch.fromBuild();
+  }
+
+  @override
+  void dispose() {
+    _ownSearch?.close();
+    _map.dispose();
+    super.dispose();
+  }
+
+  /// Where search ranks places from: the middle of the map, else the last stop, else Dhaka.
+  RidePoint _near() {
+    if (_mapReady) {
+      final center = _map.camera.center;
+      return RidePoint(center.latitude, center.longitude);
+    }
+    final stops = widget.draft.stops;
+    return stops.isEmpty ? RidePoint(_TileMap.fallbackCenter.latitude, _TileMap.fallbackCenter.longitude) : stops.last;
+  }
+
+  void _picked(Place place) {
+    _place(roundedPoint(place.point.latitude, place.point.longitude).named(placeStopName(place.name)));
+    if (!_mapReady) return;
+    // Unlike a tap, a search pick can be anywhere, so the map moves to show it with the other stops.
+    final stops = widget.draft.stops.map((p) => LatLng(p.latitude, p.longitude)).toList();
+    if (stops.length > 1) {
+      _map.fitCamera(CameraFit.coordinates(coordinates: stops, padding: const EdgeInsets.all(48), maxZoom: 15));
+    } else if (stops.length == 1) {
+      _map.move(stops.single, 14);
+    }
+  }
 
   void _place(RidePoint point) {
     if (!widget.enabled) return;
@@ -130,10 +234,15 @@ class RoutePlannerState extends State<RoutePlanner> {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(listenable: widget.draft, builder: (context, _) {
+    final road = widget.road;
+    return ListenableBuilder(listenable: Listenable.merge([widget.draft, ?road]), builder: (context, _) {
       final draft = widget.draft;
+      final imagery = mapImagery;
+      final search = _search;
+      final legs = road?.legs ?? const <RoadLeg?>[];
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(hasMapTiles ? 'Tap the map to add' : 'Add by coordinates', style: AppText.label),
+        Text(search != null && imagery != null ? 'Search or tap the map to add' : search != null ? 'Search or add by coordinates'
+            : imagery != null ? 'Tap the map to add' : 'Add by coordinates', style: AppText.label),
         const SizedBox(height: Space.sm),
         Wrap(spacing: Space.sm, runSpacing: Space.sm, children: [
           for (final (target, label, icon) in [
@@ -154,49 +263,101 @@ class RoutePlannerState extends State<RoutePlanner> {
             ),
         ]),
         const SizedBox(height: Space.md),
-        if (hasMapTiles)
-          _TileMap(draft: draft, onTap: _place)
+        if (search != null) ...[
+          PlaceSearchField(search: search, near: _near, onPicked: _picked, enabled: widget.enabled,
+            hint: _target == RouteTarget.destination ? 'Search the destination' : 'Search a breakpoint'),
+          const SizedBox(height: Space.md),
+        ],
+        if (imagery != null)
+          _TileMap(draft: draft, legs: legs, imagery: imagery, controller: _map, onReady: () => _mapReady = true, onTap: _place)
         else
-          RoutePreview(plan: draft.plan, height: 240),
+          RoutePreview(plan: RoutePlan(revision: 0, destination: draft.destination, breakpoints: draft.breakpoints, road: road?.road),
+            height: 240),
         const SizedBox(height: Space.sm),
-        Text(hasMapTiles
-            ? 'Stops are joined by straight lines in order. Road directions are not part of planning yet.'
-            : 'Map imagery is not set up in this build, so the canvas only shows your stops. Copy coordinates from any maps app, '
-              'for example 23.8103, 90.4125.',
-          style: AppText.caption),
+        if (imagery != null) _RoadStatusLine(road: road)
+        else const Text('Map imagery is not set up in this build, so the canvas only shows your stops. Copy coordinates from any '
+            'maps app, for example 23.8103, 90.4125.', style: AppText.caption),
         const SizedBox(height: Space.md),
         OutlinedButton.icon(onPressed: widget.enabled ? enterCoordinates : null, icon: const Icon(Icons.edit_location_alt_outlined),
           label: Text(_target == RouteTarget.destination ? 'Enter destination coordinates' : 'Enter breakpoint coordinates')),
+        if (widget.offerSavedRoutes) ...[
+          const SizedBox(height: Space.sm),
+          OutlinedButton.icon(onPressed: widget.enabled ? () => useSavedRoute(context, draft, road) : null,
+            icon: const Icon(Icons.bookmark_border), label: const Text('Use a saved route')),
+        ],
         const SizedBox(height: Space.xl),
-        RouteStopList(draft: draft, enabled: widget.enabled),
+        RouteStopList(draft: draft, legs: legs, enabled: widget.enabled),
       ]);
     });
   }
 }
 
-/// Breakpoints in order with move and remove controls, then the destination.
+/// What the lines between stops on the planning map show: the road once it is found, straight lines until then.
+class _RoadStatusLine extends StatelessWidget {
+  const _RoadStatusLine({required this.road});
+  final RoadPlanner? road;
+
+  @override
+  Widget build(BuildContext context) {
+    final road = this.road;
+    if (road == null || !road.canFind) return const Text('Stops are joined by straight lines in order.', style: AppText.caption);
+    return switch (road.status) {
+      RoadStatus.finding => const Row(children: [
+        SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+        SizedBox(width: Space.sm),
+        Expanded(child: Text('Finding the road between stops…', style: AppText.caption)),
+      ]),
+      RoadStatus.failed => Semantics(liveRegion: true, child: Row(children: [
+        Expanded(child: Text('The road between some stops could not be found, so they are joined by straight lines.',
+          style: AppText.caption.copyWith(color: AppColors.dangerText))),
+        TextButton(onPressed: road.retry, child: const Text('Try again')),
+      ])),
+      RoadStatus.none || RoadStatus.ready => Text('Lines between stops follow the road for ${road.mode.label}.', style: AppText.caption),
+    };
+  }
+}
+
+/// Breakpoints in order with move and remove controls, then the destination. Tapping a stop names it. Each stop after the
+/// first shows how far it is from the one before: along the road when its leg has one, in a straight line otherwise.
 class RouteStopList extends StatelessWidget {
-  const RouteStopList({super.key, required this.draft, this.enabled = true});
+  const RouteStopList({super.key, required this.draft, this.legs = const [], this.enabled = true});
   final RouteDraft draft;
+
+  /// The road of each leg, in order, or null for a leg without one.
+  final List<RoadLeg?> legs;
   final bool enabled;
+
+  Future<void> _name(BuildContext context, String title, String? name, ValueChanged<String?> apply) async {
+    final result = await showModalBottomSheet<({String? name})>(context: context, isScrollControlled: true, showDragHandle: true,
+      backgroundColor: AppColors.surface, builder: (_) => _NameSheet(title: title, name: name));
+    if (result != null) apply(result.name);
+  }
 
   @override
   Widget build(BuildContext context) {
     final stops = draft.stops;
-    String leg(int i) => i == 0 ? '' : '\n${km(directKm(stops[i - 1].latitude, stops[i - 1].longitude, stops[i].latitude, stops[i].longitude))} from stop $i';
+    final roads = [for (var i = 0; i + 1 < stops.length; i++) i < legs.length ? legs[i] : null];
+    String leg(int i) => i == 0 ? ''
+        : roads[i - 1] != null ? '\n${km(roads[i - 1]!.km)} by road from stop $i'
+        : '\n${km(directKm(stops[i - 1].latitude, stops[i - 1].longitude, stops[i].latitude, stops[i].longitude))} from stop $i';
+    final byRoad = roads.isNotEmpty && roads.every((road) => road != null);
     final breakpoints = draft.breakpoints;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Row(children: [
         Expanded(child: SubHeading('Stops (${stops.length})')),
-        if (stops.length > 1) Text('${km(draft.directKmTotal)} straight-line', style: AppText.muted),
+        if (stops.length > 1) Text(byRoad ? '${km(roads.fold(0.0, (total, road) => total + road!.km))} by road'
+            : '${km(draft.directKmTotal)} straight-line', style: AppText.muted),
       ]),
       const SizedBox(height: Space.sm),
       if (stops.isEmpty) const Text('No stops yet. Set where the ride ends, then add breakpoints on the way.', style: AppText.muted),
       for (var i = 0; i < breakpoints.length; i++) _StopRow(
         badge: Text('${i + 1}', style: const TextStyle(fontFamily: 'Montserrat', fontWeight: FontWeight.w700, color: Colors.white)),
         color: AppColors.brand,
-        title: 'Breakpoint ${i + 1}',
+        label: 'Breakpoint ${i + 1}',
+        name: breakpoints[i].name,
         detail: '${coordinates(breakpoints[i])}${leg(i)}',
+        onName: enabled ? () => _name(context, '${breakpoints[i].name == null ? 'Name' : 'Rename'} breakpoint ${i + 1}', breakpoints[i].name,
+          (name) => draft.nameBreakpoint(i, name)) : null,
         actions: [
           IconButton(tooltip: 'Move breakpoint ${i + 1} earlier', onPressed: enabled && i > 0 ? () => draft.moveBreakpoint(i, i - 1) : null,
             icon: const Icon(Icons.arrow_upward)),
@@ -209,46 +370,127 @@ class RouteStopList extends StatelessWidget {
       if (draft.destination != null) _StopRow(
         badge: const Icon(Icons.flag, size: 16, color: Colors.white),
         color: AppColors.text,
-        title: 'Destination',
+        label: 'Destination',
+        name: draft.destination!.name,
         detail: '${coordinates(draft.destination!)}${leg(stops.length - 1)}',
+        onName: enabled ? () => _name(context, '${draft.destination!.name == null ? 'Name' : 'Rename'} the destination',
+          draft.destination!.name, draft.nameDestination) : null,
         actions: [
           IconButton(tooltip: 'Remove destination', onPressed: enabled ? () => draft.setDestination(null) : null, icon: const Icon(Icons.close)),
         ],
       ),
-      if (stops.length > 1) const Padding(padding: EdgeInsets.only(top: Space.sm),
-        child: Text('Distances are straight lines between stops, not road distances.', style: AppText.caption)),
+      if (stops.length > 1 && !byRoad) Padding(padding: const EdgeInsets.only(top: Space.sm), child: Text(
+        roads.any((road) => road != null) ? 'Distances without "by road" are straight lines between stops.'
+            : 'Distances are straight lines between stops, not road distances.', style: AppText.caption)),
     ]);
   }
 }
 
+/// One stop: its name (or "Breakpoint 2" until it has one) over its position, a tap target that names it, and actions.
 class _StopRow extends StatelessWidget {
-  const _StopRow({required this.badge, required this.color, required this.title, required this.detail, required this.actions});
+  const _StopRow({required this.badge, required this.color, required this.label, required this.name, required this.detail,
+    required this.onName, required this.actions});
   final Widget badge;
   final Color color;
-  final String title;
+  final String label;
+  final String? name;
   final String detail;
+  final VoidCallback? onName;
   final List<Widget> actions;
 
   @override
-  Widget build(BuildContext context) => Padding(padding: const EdgeInsets.symmetric(vertical: Space.xs), child: Row(children: [
-    Container(width: 30, height: 30, alignment: Alignment.center, decoration: BoxDecoration(color: color, shape: BoxShape.circle), child: badge),
-    const SizedBox(width: Space.md),
-    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(title, style: AppText.label),
-      Text(detail, style: AppText.caption),
-    ])),
-    ...actions,
-  ]));
+  Widget build(BuildContext context) {
+    final title = name ?? label;
+    final caption = name == null ? detail : '$label · $detail';
+    return Padding(padding: const EdgeInsets.symmetric(vertical: Space.xs), child: Row(children: [
+      Container(width: 30, height: 30, alignment: Alignment.center, decoration: BoxDecoration(color: color, shape: BoxShape.circle), child: badge),
+      const SizedBox(width: Space.sm),
+      Expanded(child: Semantics(
+        button: onName != null,
+        label: '$title. $caption',
+        hint: onName == null ? null : name == null ? 'Name this stop' : 'Rename this stop',
+        onTap: onName,
+        excludeSemantics: true,
+        child: InkWell(
+          onTap: onName,
+          borderRadius: BorderRadius.circular(Radii.sm),
+          child: Padding(padding: const EdgeInsets.all(Space.xs), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Flexible(child: Text(title, style: AppText.label, maxLines: 2, overflow: TextOverflow.ellipsis)),
+              if (onName != null) const Padding(padding: EdgeInsets.only(left: Space.xs),
+                child: Icon(Icons.edit_outlined, size: 14, color: AppColors.iconMuted)),
+            ]),
+            Text(caption, style: AppText.caption),
+          ])),
+        ),
+      )),
+      ...actions,
+    ]));
+  }
 }
 
-/// Interactive map, only built when a tile provider is configured for this build.
+/// Names a stop. Pops with the new name, `(name: null)` to remove it, or nothing when dismissed.
+class _NameSheet extends StatefulWidget {
+  const _NameSheet({required this.title, required this.name});
+  final String title;
+  final String? name;
+
+  @override
+  State<_NameSheet> createState() => _NameSheetState();
+}
+
+class _NameSheetState extends State<_NameSheet> {
+  late final _input = TextEditingController(text: widget.name);
+  String? _error;
+
+  @override
+  void dispose() {
+    _input.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final name = tidyStopName(_input.text);
+    if (name != null && name.runes.length > stopNameMaxLength) {
+      setState(() => _error = 'Keep the name to $stopNameMaxLength characters.');
+      return;
+    }
+    Navigator.of(context).pop<({String? name})>((name: name));
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.xl + MediaQuery.viewInsetsOf(context).bottom),
+    child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Semantics(header: true, child: Text(widget.title, style: AppText.section)),
+      const SizedBox(height: Space.xs),
+      const Text('Riders see this name in Ride Details and during the ride.', style: AppText.muted),
+      const SizedBox(height: Space.lg),
+      TextField(controller: _input, autofocus: true, textCapitalization: TextCapitalization.words,
+        textInputAction: TextInputAction.done, onSubmitted: (_) => _submit(),
+        decoration: InputDecoration(labelText: 'Name', hintText: 'e.g. Riverside Cafe', errorText: _error)),
+      const SizedBox(height: Space.xl),
+      FilledButton(onPressed: _submit, child: const Text('Save name')),
+      if (widget.name != null) Padding(padding: const EdgeInsets.only(top: Space.sm), child: TextButton(
+        onPressed: () => Navigator.of(context).pop<({String? name})>((name: null)), child: const Text('Remove name'))),
+    ]),
+  );
+}
+
+/// Interactive map on Geoapify's light style, only built when the build has a map key. A leg with its road found follows
+/// the road in a solid line; the others are dotted straight lines.
 class _TileMap extends StatelessWidget {
-  const _TileMap({required this.draft, required this.onTap});
+  const _TileMap({required this.draft, required this.legs, required this.imagery, required this.controller, required this.onReady,
+    required this.onTap});
   final RouteDraft draft;
+  final List<RoadLeg?> legs;
+  final MapImagery imagery;
+  final MapController controller;
+  final VoidCallback onReady;
   final ValueChanged<RidePoint> onTap;
 
   // Dhaka, the launch market, when there is nothing to centre on.
-  static const _fallbackCenter = LatLng(23.8103, 90.4125);
+  static const fallbackCenter = LatLng(23.8103, 90.4125);
 
   @override
   Widget build(BuildContext context) {
@@ -259,10 +501,12 @@ class _TileMap extends StatelessWidget {
     // "Enter coordinates" instead, so the map itself is left out of the semantics tree.
     return Semantics(
       label: 'Route map with ${draft.breakpoints.length} breakpoints${draft.destination == null ? '' : ' and a destination'}. '
-          'Use Enter coordinates to add a stop.',
+          'Use Enter coordinates to add a stop. ${MapImagery.credit}',
       child: ClipRRect(borderRadius: BorderRadius.circular(Radii.xl), child: SizedBox(height: 320, child: ExcludeSemantics(child: FlutterMap(
+        mapController: controller,
         options: MapOptions(
-          initialCenter: stops.isEmpty ? _fallbackCenter : stops.first,
+          onMapReady: onReady,
+          initialCenter: stops.isEmpty ? fallbackCenter : stops.first,
           initialZoom: stops.isEmpty ? 7 : 11,
           minZoom: 3,
           maxZoom: 18,
@@ -273,9 +517,15 @@ class _TileMap extends StatelessWidget {
           onTap: (_, point) => onTap(roundedPoint(point.latitude, point.longitude)),
         ),
         children: [
-          TileLayer(urlTemplate: mapTileUrl, userAgentPackageName: 'com.groupify.groupify'),
+          mapTileLayer(context, imagery, MapStyle.light),
           if (stops.length > 1) PolylineLayer(polylines: [
-            Polyline(points: stops, color: AppColors.brand, strokeWidth: 4, pattern: StrokePattern.dotted(spacingFactor: 2)),
+            for (var i = 0; i + 1 < stops.length; i++)
+              if (i < legs.length && legs[i] != null)
+                Polyline(points: [for (final point in legs[i]!.points) at(point)], color: AppColors.brand, strokeWidth: 5,
+                  borderColor: Colors.white, borderStrokeWidth: 2, strokeCap: StrokeCap.round, strokeJoin: StrokeJoin.round)
+              else
+                Polyline(points: [stops[i], stops[i + 1]], color: AppColors.brand, strokeWidth: 4,
+                  pattern: StrokePattern.dotted(spacingFactor: 2)),
           ]),
           MarkerLayer(markers: [
             for (var i = 0; i < breakpoints.length; i++) Marker(point: at(breakpoints[i]), width: 32, height: 32, child: _Pin(
@@ -284,7 +534,7 @@ class _TileMap extends StatelessWidget {
             if (draft.destination != null) Marker(point: at(draft.destination!), width: 32, height: 32,
               child: const _Pin(color: AppColors.text, child: Icon(Icons.flag, size: 16, color: Colors.white))),
           ]),
-          if (mapAttribution.isNotEmpty) SimpleAttributionLayer.singleLink(text: mapAttribution, backgroundColor: Colors.white.withValues(alpha: 0.85)),
+          const MapCredits(dark: false),
         ],
       )))),
     );
@@ -313,21 +563,26 @@ class _CoordinateSheet extends StatefulWidget {
 
 class _CoordinateSheetState extends State<_CoordinateSheet> {
   final _input = TextEditingController();
+  final _name = TextEditingController();
   String? _error;
+  String? _nameError;
 
   @override
   void dispose() {
     _input.dispose();
+    _name.dispose();
     super.dispose();
   }
 
   void _submit() {
     final point = parseCoordinates(_input.text);
-    if (point == null) {
-      setState(() => _error = 'Enter latitude and longitude, for example 23.8103, 90.4125.');
-      return;
-    }
-    Navigator.of(context).pop(point);
+    final name = tidyStopName(_name.text);
+    setState(() {
+      _error = point == null ? 'Enter latitude and longitude, for example 23.8103, 90.4125.' : null;
+      _nameError = name != null && name.runes.length > stopNameMaxLength ? 'Keep the name to $stopNameMaxLength characters.' : null;
+    });
+    if (point == null || _nameError != null) return;
+    Navigator.of(context).pop(point.named(name));
   }
 
   @override
@@ -340,9 +595,12 @@ class _CoordinateSheetState extends State<_CoordinateSheet> {
         const SizedBox(height: Space.xs),
         const Text('Paste coordinates or a maps link that contains them.', style: AppText.muted),
         const SizedBox(height: Space.lg),
-        TextField(controller: _input, autofocus: true, autocorrect: false,
-          textInputAction: TextInputAction.done, onSubmitted: (_) => _submit(),
+        TextField(controller: _input, autofocus: true, autocorrect: false, textInputAction: TextInputAction.next,
           decoration: InputDecoration(labelText: 'Latitude, longitude', hintText: '23.8103, 90.4125', errorText: _error)),
+        const SizedBox(height: Space.md),
+        TextField(controller: _name, textCapitalization: TextCapitalization.words,
+          textInputAction: TextInputAction.done, onSubmitted: (_) => _submit(),
+          decoration: InputDecoration(labelText: 'Name (optional)', hintText: 'e.g. Riverside Cafe', errorText: _nameError)),
         const SizedBox(height: Space.xl),
         FilledButton(onPressed: _submit, child: Text(destination ? 'Set destination' : 'Add breakpoint')),
       ]),

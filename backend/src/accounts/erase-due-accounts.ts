@@ -100,8 +100,8 @@ export async function eraseDueAccount(candidate: Candidate, identity: Developmen
     await client.query("DELETE FROM ride_location_consents WHERE account_id = $1", [accountId]);
     await client.query("DELETE FROM ride_chat_recipients WHERE account_id = $1", [accountId]);
     await client.query("DELETE FROM ride_emergency_recipients WHERE account_id = $1", [accountId]);
-    await client.query(`INSERT INTO ride_participants(ride_id, account_id, first_joined_at, joined_at, left_at)
-      SELECT ride_id, $2, first_joined_at, joined_at, left_at FROM ride_participants WHERE account_id = $1`,
+    await client.query(`INSERT INTO ride_participants(ride_id, account_id, first_joined_at, joined_at, left_at, distance_m)
+      SELECT ride_id, $2, first_joined_at, joined_at, left_at, distance_m FROM ride_participants WHERE account_id = $1`,
     [accountId, tombstone]);
     await client.query(`UPDATE ride_chat_messages SET sender_account_id = $2,
       body = 'Message removed', request_key = gen_random_uuid() WHERE sender_account_id = $1`, [accountId, tombstone]);
@@ -113,6 +113,8 @@ export async function eraseDueAccount(candidate: Candidate, identity: Developmen
       claimed_at = NULL, speaker_role = NULL, fence = fence + 1, changed_at = clock_timestamp()
       WHERE speaker_account_id = $1`, [accountId]);
     await client.query("DELETE FROM ride_participants WHERE account_id = $1", [accountId]);
+    await client.query("DELETE FROM ride_going WHERE account_id = $1", [accountId]);
+    await client.query("DELETE FROM saved_routes WHERE account_id = $1", [accountId]);
     await client.query("DELETE FROM ride_creation_requests WHERE account_id = $1", [accountId]);
     await client.query("DELETE FROM community_creation_requests WHERE account_id = $1", [accountId]);
     await client.query(`UPDATE rides SET created_by = CASE WHEN created_by = $1 THEN $2 ELSE created_by END,

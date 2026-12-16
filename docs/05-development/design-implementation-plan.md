@@ -3,6 +3,14 @@
 Source designs: [`design/Groupify app screens-page by page/`](../../design/Groupify%20app%20screens-page%20by%20page/) (01–13 screens, 14 design system).
 Written 2026-12-15 against `main` at `c7f6c6b` plus the uncommitted redesign work in the working tree.
 
+> **Later on 2026-12-15:** the owner chose Flutter on the existing backend. The screens are built in the Flutter app in
+> [`mobile/`](../../mobile/README.md), and the Expo app was removed
+> ([ADR-066](../01-architecture/architecture-decisions/ADR-066-remove-expo-app.md)). The owner decisions (D1–D10), screen
+> steps and backend items below still apply; the Expo implementation notes (Expo SDK docs, `src/app` routes,
+> `src/theme/tokens.ts`, `npm run check`, `app.json`) are history. Their Flutter counterparts are `mobile/lib/screens`,
+> `mobile/lib/theme.dart`, `flutter analyze` with `flutter test`, and the native projects in `mobile/android` and
+> `mobile/ios`.
+
 This plan brings every screen to the design without breaking the rules already in
 [open decisions](../00-product/open-decisions.md), [business rules](../00-product/business-rules.md)
 and the [implementation status](implementation-status.md). Where a design shows
@@ -123,18 +131,19 @@ Each item is a separate branch with an OpenAPI update and integration cases, fol
 
 | ID | Addition | Needed by | Depends on |
 |---|---|---|---|
-| B1 | **Community profile**: `description`, `visibility` (private/public), `memberCount`, plus `GET /communities/:id` | 05, 06 | — |
-| B2 | **Members list**: `GET /communities/:id/members`, paged, with display name, role and photo | 06, 09 | OD-14 for privacy |
-| B3 | **Ride metadata**: `title`, `vehicleType` (motorcycle/bicycle), `participantCount`, `leader` summary. `title` and `vehicleType` are done ([ADR-061](../01-architecture/architecture-decisions/ADR-061-ride-title-and-type.md)); the participant count and leader summary remain open | 04, 07, 08, 09, 10 | — |
+| B1 | **Community profile**: `description`, `visibility` (private/public), `memberCount`, plus `GET /communities/:id`. `memberCount` is done in the community list ([ADR-072](../01-architecture/architecture-decisions/ADR-072-rider-and-member-counts.md)), and so is `description` ([ADR-075](../01-architecture/architecture-decisions/ADR-075-community-description.md)); `visibility` waits on OD-14 | 05, 06 | — |
+| B2 | **Members list**: `GET /communities/:id/members`, paged, with display name, role and photo, plus ride participant lists. Done in review ([ADR-073](../01-architecture/architecture-decisions/ADR-073-member-names.md)); the owner chose to show names within the community | 06, 09, 10 | OD-14 for privacy |
+| B3 | **Ride metadata**: `title`, `vehicleType` (motorcycle/bicycle), `participantCount`, `leader` summary. `title` and `vehicleType` are done ([ADR-061](../01-architecture/architecture-decisions/ADR-061-ride-title-and-type.md)), and so are the participant count ([ADR-072](../01-architecture/architecture-decisions/ADR-072-rider-and-member-counts.md)) and the leader summary, which is the rider who planned the ride ([ADR-074](../01-architecture/architecture-decisions/ADR-074-ride-leader-label.md)) | 04, 07, 08, 09, 10 | — |
 | B4 | **Named breakpoints and destination**: a `label` on each point, the `routeName` and the straight-line `directDistanceKm` | 08, 09, 10 | — (geocoding needs OD-05) |
 | B5 | **Cross-community "my rides" feed**: upcoming, joined and past rides across every community, so the Rides tab does not need a community picker first | 04, 07, 13 | — |
-| B6 | **Profile summary**: aggregate rides, groups and `memberSince`. "km" needs real distance from samples or routes, so it stays unavailable until B4/OD-05 | 13 | — |
+| B6 | **Profile summary**: aggregate rides, groups, distance and `memberSince`. Rides and groups come from the ride and community lists, `memberSince` (the account's creation month) is returned with the rider's own profile, and "km" adds up each rider's recorded ride distance ([ADR-077](../01-architecture/architecture-decisions/ADR-077-ride-distance.md)) | 13 | — |
 | B7 | **Community announcements** (Leader/Co-leader post, members read). Ride-scoped announcements exist already | 06, 04 activity | OD-15 |
 | B8 | **Community activity feed**: extend the ride events feed with community events (ride planned, announcement) across the rider's communities | 04 | B7 |
 | B9 | **PTT HTTP/WebSocket exposure** of the existing `ptt/speaker-slot.service`: who is speaking, request and release the slot, connected count | 10, 11 | OD-06 audio transport for real audio |
 | B10 | **Discover and join** public communities | 05 Discover | OD-14 invitations and join policy |
 | B11 | **SOS self-cancel ("I'm safe")** | 12 | D7 / OD-18 |
-| B12 | **Saved routes** | 13 | D8 |
+| B12 | **Saved routes**: a rider keeps a route's stops and road under a name and plans a later ride on it. Done in review ([ADR-078](../01-architecture/architecture-decisions/ADR-078-saved-routes.md)) | 08, 09, 13 | — |
+| B13 | **"Going" on planned rides**: members say they are coming, so planned rides show "18 going" and list who. Done in review ([ADR-076](../01-architecture/architecture-decisions/ADR-076-ride-going.md)) | 04, 07, 09 | — |
 | B13 | **Phone/SMS OTP** | 03 | D2 / OD-04 |
 
 ---
@@ -216,7 +225,7 @@ The order follows the user journey. Each page lists what the design shows, what 
   - Dark map style variant. Markers come from real opted-in live locations.
   - Map controls (recenter, zoom).
   - The location-consent prompt appears before sharing starts. It reuses `ForegroundRideSharing`.
-  - Bottom sheet tabs: **Navigation** shows straight-line remaining distance to the next breakpoint and the destination (D9), with covered distance from the rider's own samples. ETA stays unavailable until OD-05. **Participants** shows live or last-seen states (the T075 local/uploaded/remote location states). **Ride Info** shows details, chat, and End Ride for a Leader/Co-leader.
+  - Bottom sheet tabs: **Navigation** shows the remaining distance and the next stop along the saved road ([ADR-071](../01-architecture/architecture-decisions/ADR-071-live-road-distances.md)), or straight-line distances labelled as such without a road or off it (D9), with covered distance from the rider's own samples. ETA stays unavailable until OD-05. **Participants** shows live or last-seen states (the T075 local/uploaded/remote location states). **Ride Info** shows details, chat, and End Ride for a Leader/Co-leader.
   - The instruction card is hidden until turn-by-turn exists (D9). Do not fake "Turn right onto Hill Road".
   - The PTT button opens 11. The SOS button opens the existing confirmation, then 12.
   - Active SOS alerts from other riders appear as a banner above the sheet (`ActiveRideEmergencyStatus`).
@@ -245,7 +254,7 @@ The order follows the user journey. Each page lists what the design shows, what 
 - **Exists**: a single long editor page with photo, name, vehicle, deactivate and delete.
 - **Work**:
   - Profile becomes a summary page: avatar (photo API), name, role line, and stats from B6. "km" shows "—" with an explanation until distance exists.
-  - Menu rows: My Rides (Rides tab, My Rides segment), Joined Groups (Groups tab), Saved Routes (hidden or "Coming soon", D8), Settings and Help.
+  - Menu rows: My Rides (Rides tab, My Rides segment), Joined Groups (Groups tab), Saved Routes (the rider's own saved routes, [ADR-078](../01-architecture/architecture-decisions/ADR-078-saved-routes.md)), Settings and Help.
   - The existing editor moves to `profile/edit.tsx`.
   - `settings.tsx` holds account details, location sharing defaults, notifications, appearance (only once D5 is decided), Sign out, and the "Danger zone" with the existing deactivate and delete flows moved unchanged.
   - `help.tsx` is static help plus a contact link.

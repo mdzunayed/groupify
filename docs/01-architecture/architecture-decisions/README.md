@@ -4,11 +4,11 @@ Records labeled **Proposed** are recommendations for evaluation, not selections 
 
 | Record | Status | Decision area |
 | --- | --- | --- |
-| [ADR-001](ADR-001-client-stack.md) | Approved | Expo/React Native application direction and retained native directions |
+| [ADR-001](ADR-001-client-stack.md) | Superseded by ADR-066 | Expo/React Native application direction and retained native directions; the owner chose Flutter on 2026-12-15 |
 | [ADR-002](ADR-002-backend.md) | Approved | TypeScript/NestJS modular-monolith direction |
 | [ADR-003](ADR-003-hosting.md) | Proposed | Hosting and deployment topology |
 | [ADR-004](ADR-004-otp-identity.md) | Partially approved | Clerk for development; production OTP and identity remain open |
-| [ADR-005](ADR-005-mapping.md) | Proposed | Map rendering, tiles, routing and geocoding |
+| [ADR-005](ADR-005-mapping.md) | Proposed; tiles chosen in ADR-067 | Map rendering, tiles, routing and geocoding |
 | [ADR-006](ADR-006-ptt-transport.md) | Proposed | Native PTT media transport |
 | [ADR-007](ADR-007-versions.md) | Proposed | Dependency and platform version evaluation |
 | [ADR-008](ADR-008-capacity.md) | Proposed | Capacity and scaling assumptions |
@@ -66,5 +66,22 @@ Records labeled **Proposed** are recommendations for evaluation, not selections 
 | [ADR-059](ADR-059-completed-sos-history.md) | In review | Joined-rider access to paged completed-ride SOS history without location or delivery data |
 | [ADR-060](ADR-060-sos-foreground-receipt-summary.md) | In review | Triggerer-only aggregate foreground SOS app acknowledgement counts |
 | [ADR-061](ADR-061-ride-title-and-type.md) | In review | Optional normalized ride title and motorcycle/bicycle type stored with the draft and part of the keyed creation intention |
+| [ADR-062](ADR-062-flutter-sos-flow.md) | In review | Flutter SOS: encrypted persist-before-send key (memory only on the web preview), confirmed-status SOS screen, live ride SOS banner and resolution |
+| [ADR-063](ADR-063-ptt-floor-control-http.md) | In review | Push-to-talk floor control over HTTP without voice: who has the floor, claim and release; Flutter PTT screen as a development preview |
+| [ADR-064](ADR-064-flutter-location-outage-and-battery.md) | In review | Flutter location sharing: encrypted persist-before-send rows, a 5-minute paused retry during an outage before sharing carries on, and the battery-saving watch profile |
+| [ADR-065](ADR-065-flutter-chat-drafts.md) | In review | Flutter ride chat: encrypted persist-before-send messages sent oldest first, bounded foreground retry, refused messages held for the rider, deleted when the ride closes |
+| [ADR-066](ADR-066-remove-expo-app.md) | In review | The Flutter app replaces the Expo app: Expo code removed after the Flutter app covered it, brand icons and launch screen moved to Flutter, CI runs Flutter checks |
+| [ADR-067](ADR-067-geoapify-map-tiles.md) | In review | Map tiles from Geoapify's free plan, chosen by the owner: light planning map, dark live ride map, `@2x` tiles, the app's own key from the build settings, credits that fold into an (i) button |
+| [ADR-068](ADR-068-geoapify-place-search.md) | In review | Place search in the route planner with Geoapify's autocomplete: Bangladesh only, after three characters and a pause, the app's map key; a picked place names the stop (ADR-069) |
+| [ADR-069](ADR-069-route-stop-names.md) | In review | Optional stop names on the saved route, approved by the owner: the ride title rule, checked the same way in the database, shown in the planner, Ride Details and the live ride |
+| [ADR-070](ADR-070-road-routes.md) | In review | Road routes, approved by the owner: the leader's phone asks Geoapify for the road between consecutive stops and saves it with the route; drawn and measured in the planner, Ride Details and the live map |
+| [ADR-071](ADR-071-live-road-distances.md) | In review | Live ride distances along the saved road: the next stop and Remaining from the closest point on the road, the rider's direction for a road that passes twice, labelled straight lines more than 250 m off it |
+| [ADR-072](ADR-072-rider-and-member-counts.md) | In review | Rider counts on rides (riders on an active ride now, everyone who joined a completed one) and member counts on communities, from existing rows, shown where the designs show them |
+| [ADR-073](ADR-073-member-names.md) | In review | Riders' names and pictures shown to the rest of their community: a member list, member pictures and ride participant lists, used on the community page, Ride Details, the live ride, chat and push-to-talk |
+| [ADR-074](ADR-074-ride-leader-label.md) | In review | The rider who planned a ride is shown as its Ride Leader on Ride Details, as the owner chose; a label only, with no new permission |
+| [ADR-075](ADR-075-community-description.md) | In review | An optional community description, approved by the owner: a new column that Leaders and Co-leaders write and members read under the community name |
+| [ADR-076](ADR-076-ride-going.md) | In review | "Going" on planned rides, chosen by the owner: a new table of members going to a ride that has not started, counted and listed on Home, Rides and Ride Details; cleared when the ride starts |
+| [ADR-077](ADR-077-ride-distance.md) | In review | Recorded ride distance, chosen by the owner: each rider's distance measured from their shared points as the ride ends and kept with the ride, shown on Profile and past rides |
+| [ADR-078](ADR-078-saved-routes.md) | In review | Saved routes: a rider keeps a route's stops and road under a name, sees them in Profile and plans a later ride on one |
 
 The [system architecture](../system-architecture.md), [flows](../flows-and-security.md), [operations](../operations-and-testing.md), and [research/cost model](../research-cost-capacity.md) use these records as their decision register. The owner requested work through the roadmap on separate phase branches for review; that request does not itself approve the proposed decisions.

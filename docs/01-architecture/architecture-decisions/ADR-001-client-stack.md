@@ -1,5 +1,8 @@
 # ADR-001: Android client direction
 
+> **Superseded on 2026-12-15:** the owner chose Flutter on the existing NestJS backend, and the Expo app was removed once the
+> Flutter app covered it ([ADR-066](ADR-066-remove-expo-app.md)). The text below is the earlier decision.
+
 **Status: Approved.** The product owner explicitly selected Expo/React Native and authorized changing the earlier Kotlin/Jetpack Compose direction for the primary application stack. This is an approval of direction, not approval of dependencies, provider choices, native-module design, or implementation.
 
 **Options considered:** Continue the current Expo/React Native application; use a primary Kotlin/Compose application; defer pending comparison.

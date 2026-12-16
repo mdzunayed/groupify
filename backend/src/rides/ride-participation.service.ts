@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 
 import { CommunityAuthorizationService } from "../communities/community-authorization.service";
+import { participantCount } from "./ride-query.service";
 
 @Injectable()
 export class RideParticipationService {
@@ -12,6 +13,32 @@ export class RideParticipationService {
 
   leave(authorization: unknown, communityId: unknown, rideId: unknown) {
     return this.change(authorization, communityId, rideId, false);
+  }
+
+  /**
+   * Marks or clears this member as going to a planned ride (ADR-076). It is idempotent, grants nothing, and is only for a
+   * ride that has not started; the answer comes with the ride's new count from the same transaction.
+   */
+  going(authorization: unknown, communityId: unknown, rideId: unknown, going: boolean) {
+    return this.communities.withMembership(authorization, communityId, async (client, context) => {
+      if (typeof rideId !== "string" || rideId.length !== 36 || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rideId)) {
+        throw new BadRequestException("Ride id is invalid");
+      }
+      // Shares the row lock with starting the ride, so an answer never lands on a ride that has just started.
+      const selected = await client.query<{ id: string; state: string }>("SELECT id, state FROM rides WHERE community_id = $1 AND id = $2 FOR SHARE",
+        [context.communityId, rideId]);
+      const ride = selected.rows[0];
+      if (!ride) throw new NotFoundException("Ride is unavailable");
+      if (ride.state !== "draft") throw new ConflictException("Going applies to planned rides only");
+      if (going) {
+        await client.query("INSERT INTO ride_going (ride_id, account_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", [ride.id, context.accountId]);
+      } else {
+        await client.query("DELETE FROM ride_going WHERE ride_id = $1 AND account_id = $2", [ride.id, context.accountId]);
+      }
+      const counted = await client.query<{ participant_count: number }>(`SELECT ${participantCount} AS participant_count FROM rides r WHERE r.id = $1`,
+        [ride.id]);
+      return Object.freeze({ id: ride.id, communityId: context.communityId, going, participantCount: counted.rows[0].participant_count });
+    });
   }
 
   private change(authorization: unknown, communityId: unknown, rideId: unknown, joining: boolean) {

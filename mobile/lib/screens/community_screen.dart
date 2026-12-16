@@ -5,10 +5,11 @@ import '../api/models.dart';
 import '../main.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/member_avatar.dart';
 import 'create_ride_screen.dart';
 import 'ride_screen.dart';
 
-enum _CommunityTab { overview, rides, past }
+enum _CommunityTab { overview, members, rides, past }
 
 /// 06 · Community Details. Opening it with a `rideId` goes straight on to that ride.
 class CommunityScreen extends StatefulWidget {
@@ -31,6 +32,11 @@ class _CommunityScreenState extends State<CommunityScreen> {
   RideStatistics? _stats;
   ApiException? _historyError;
   bool _loadingMore = false;
+  List<Member>? _members;
+  String? _membersCursor;
+  ApiException? _membersError;
+  bool _loadingMembers = false;
+  late String? _description = widget.community.description;
   bool _started = false;
 
   @override
@@ -67,7 +73,37 @@ class _CommunityScreenState extends State<CommunityScreen> {
           if (mounted) setState(() => _historyError = error);
         }
       }(),
+      _loadMembers(),
     ]);
+  }
+
+  /// The first page of members, or the next one with [more].
+  Future<void> _loadMembers({bool more = false}) async {
+    if (_loadingMembers || (more && _membersCursor == null)) return;
+    final api = AuthScope.read(context).api;
+    setState(() { _loadingMembers = true; _membersError = null; });
+    try {
+      if (api.appAccountId == null) await api.bootstrap();
+      final page = await api.members(widget.community.id, after: more ? _membersCursor : null);
+      if (!mounted) return;
+      final seen = more ? {for (final m in _members!) m.accountId} : const <String>{};
+      setState(() {
+        _members = [if (more) ..._members!, ...page.items.where((m) => !seen.contains(m.accountId))];
+        _membersCursor = page.nextCursor;
+      });
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _membersError = error);
+    } finally {
+      if (mounted) setState(() => _loadingMembers = false);
+    }
+  }
+
+  Future<void> _editDescription() async {
+    final saved = await showModalBottomSheet<String?>(context: context, isScrollControlled: true, useSafeArea: true,
+      builder: (_) => _DescriptionSheet(communityId: widget.community.id, initial: _description ?? ''));
+    if (saved == null || !mounted) return;
+    setState(() => _description = saved.isEmpty ? null : saved);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(saved.isEmpty ? 'Description removed.' : 'Description saved.')));
   }
 
   Future<void> _loadMore() async {
@@ -114,9 +150,10 @@ class _CommunityScreenState extends State<CommunityScreen> {
         tooltip: 'More',
         icon: const Icon(Icons.more_vert, color: AppColors.text),
         style: IconButton.styleFrom(backgroundColor: Colors.white.withValues(alpha: 0.85), minimumSize: const Size(48, 48)),
-        onSelected: (value) => value == 'plan' ? _createRide() : _load(),
+        onSelected: (value) => switch (value) { 'plan' => _createRide(), 'describe' => _editDescription(), _ => _load() },
         itemBuilder: (_) => [
           if (role.canManage) const PopupMenuItem(value: 'plan', child: Text('Plan a ride')),
+          if (role.canManage) PopupMenuItem(value: 'describe', child: Text(_description == null ? 'Add a description' : 'Edit description')),
           const PopupMenuItem(value: 'refresh', child: Text('Refresh')),
         ],
       )),
@@ -135,12 +172,13 @@ class _CommunityScreenState extends State<CommunityScreen> {
                 Semantics(header: true, child: Text(widget.community.name, style: AppText.section.copyWith(fontSize: 24, fontWeight: FontWeight.w800),
                   maxLines: 1, overflow: TextOverflow.ellipsis)),
                 const SizedBox(height: 2),
-                Text('Private community · ${role.label}', style: AppText.muted),
+                Text('Private community · ${widget.community.memberCount == null ? role.label : members(widget.community.memberCount!)}',
+                  style: AppText.muted),
               ]))),
           ])),
-          Text(role.canManage
+          Text(_description ?? (role.canManage
               ? 'You can plan rides here and start them when your group is ready.'
-              : 'Rides your leaders plan show up here. Join a live ride to ride together.', style: AppText.body.copyWith(color: AppColors.textMuted)),
+              : 'Rides your leaders plan show up here. Join a live ride to ride together.'), style: AppText.body.copyWith(color: AppColors.textMuted)),
           const SizedBox(height: Space.lg),
           Row(children: [
             Expanded(child: Semantics(label: 'You are a ${role.label} of this community', excludeSemantics: true, child: OutlinedButton.icon(
@@ -155,12 +193,14 @@ class _CommunityScreenState extends State<CommunityScreen> {
           const SizedBox(height: Space.xl),
           ChipTabs<_CommunityTab>(value: _tab, onChanged: (tab) => setState(() => _tab = tab), options: [
             (_CommunityTab.overview, 'Overview'),
+            (_CommunityTab.members, widget.community.memberCount == null ? 'Members' : 'Members (${widget.community.memberCount})'),
             (_CommunityTab.rides, rides == null ? 'Rides' : 'Rides (${rides.length}${_ridesCursor != null ? '+' : ''})'),
             (_CommunityTab.past, 'Past'),
           ]),
           const Padding(padding: EdgeInsets.symmetric(vertical: Space.lg), child: Divider(height: 1, color: AppColors.border)),
           ...switch (_tab) {
             _CommunityTab.overview => _overview(upcoming, role),
+            _CommunityTab.members => _memberList(),
             _CommunityTab.rides => _rideList(role),
             _CommunityTab.past => _past(),
           },
@@ -231,6 +271,26 @@ class _CommunityScreenState extends State<CommunityScreen> {
     ];
   }
 
+  List<Widget> _memberList() {
+    final members = _members;
+    final me = AuthScope.read(context).api.appAccountId;
+    return [
+      if (members == null && _membersError == null) const InlineState(kind: StateKind.loading, title: 'Loading members…'),
+      if (_membersError != null && members == null) InlineState(kind: StateKind.error, title: 'Members could not be loaded',
+        message: _membersError!.message, actionLabel: 'Retry', onAction: _loadMembers),
+      for (final member in members ?? const <Member>[])
+        MemberRow(communityId: widget.community.id, member: member, you: member.accountId == me),
+      if (_membersError != null && members != null) Padding(padding: const EdgeInsets.only(top: Space.sm),
+        child: Text(_membersError!.message, style: AppText.muted.copyWith(color: AppColors.dangerText))),
+      if (_membersCursor != null) Padding(padding: const EdgeInsets.only(top: Space.md), child: OutlinedButton(
+        onPressed: _loadingMembers ? null : () => _loadMembers(more: true),
+        child: Text(_loadingMembers ? 'Loading…' : 'More members'))),
+      if (members != null) Padding(padding: const EdgeInsets.only(top: Space.md), child: Text(
+        'Names and pictures come from each rider\'s own profile and are shown only to members of this community.',
+        style: AppText.caption.copyWith(fontWeight: FontWeight.w400, height: 1.4))),
+    ];
+  }
+
   List<Widget> _past() {
     final history = _history;
     final stats = _stats;
@@ -248,14 +308,16 @@ class _CommunityScreenState extends State<CommunityScreen> {
         message: 'Rides you join here show up once they finish.'),
       for (final entry in history ?? const <RideHistoryEntry>[]) Padding(padding: const EdgeInsets.only(bottom: Space.md), child: OutlineCard(
         onTap: () => _openRide(entry.ride.id),
-        semanticLabel: 'Completed ${entry.ride.title}, ${rideWhen(entry.ride.endedAt!)}, ${duration(entry.durationSeconds)}',
+        semanticLabel: 'Completed ${entry.ride.title}, ${rideWhen(entry.ride.endedAt!)}, ${duration(entry.durationSeconds)}'
+            '${entry.distanceMeters == null ? '' : ', ${km(entry.distanceMeters! / 1000)}'}',
         child: Row(children: [
           Artwork(seed: entry.ride.id, ride: true, width: 64, height: 64),
           const SizedBox(width: Space.lg),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(entry.ride.title, style: AppText.title),
             Text(rideWhen(entry.ride.endedAt!), style: AppText.muted),
-            Text('${duration(entry.durationSeconds)} · ${entry.breakpointCount} ${entry.breakpointCount == 1 ? 'breakpoint' : 'breakpoints'}',
+            Text([duration(entry.durationSeconds), if (entry.distanceMeters != null) km(entry.distanceMeters! / 1000),
+              '${entry.breakpointCount} ${entry.breakpointCount == 1 ? 'breakpoint' : 'breakpoints'}'].join(' · '),
               style: AppText.muted),
           ])),
           const Icon(Icons.chevron_right, color: AppColors.iconMuted),
@@ -319,5 +381,61 @@ class RideStatusPill extends StatelessWidget {
     return Container(padding: const EdgeInsets.symmetric(horizontal: Space.sm, vertical: 2),
       decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(999)),
       child: Text(label, style: TextStyle(fontFamily: 'Montserrat', fontSize: 12, fontWeight: FontWeight.w700, color: fg)));
+  }
+}
+
+/// Writes the community description. Pops with the saved text, '' when it was cleared, or null when nothing was saved.
+class _DescriptionSheet extends StatefulWidget {
+  const _DescriptionSheet({required this.communityId, required this.initial});
+  final String communityId;
+  final String initial;
+
+  @override
+  State<_DescriptionSheet> createState() => _DescriptionSheetState();
+}
+
+class _DescriptionSheetState extends State<_DescriptionSheet> {
+  late final _text = TextEditingController(text: widget.initial);
+  bool _saving = false;
+  String? _error;
+
+  static const maxLength = 300;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    setState(() { _saving = true; _error = null; });
+    try {
+      final saved = await AuthScope.read(context).api.setCommunityDescription(widget.communityId, _text.text);
+      if (mounted) Navigator.of(context).pop(saved ?? '');
+    } on ApiException catch (error) {
+      if (mounted) setState(() { _saving = false; _error = error.message; });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final length = _text.text.trim().characters.length;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(Space.xl, Space.xl, Space.xl, Space.xl + MediaQuery.viewInsetsOf(context).bottom),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Semantics(header: true, child: const Text('Community description', style: AppText.section)),
+        const SizedBox(height: Space.xs),
+        const Text('Every member sees this under the community name.', style: AppText.muted),
+        const SizedBox(height: Space.lg),
+        TextField(controller: _text, autofocus: true, minLines: 3, maxLines: 6, enabled: !_saving,
+          textCapitalization: TextCapitalization.sentences,
+          onChanged: (_) => setState(() {}),
+          decoration: InputDecoration(hintText: 'What is this community about?', errorText: _error,
+            counterText: '$length / $maxLength')),
+        const SizedBox(height: Space.lg),
+        FilledButton(onPressed: _saving || length > maxLength ? null : _save,
+          child: Text(_saving ? 'Saving…' : length == 0 && widget.initial.isNotEmpty ? 'Remove description' : 'Save')),
+      ]),
+    );
   }
 }

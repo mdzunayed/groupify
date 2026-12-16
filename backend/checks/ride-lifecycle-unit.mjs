@@ -25,10 +25,14 @@ test("lifecycle methods delegate to current community ride management and derive
     const { service, calls, queries } = fixture([
       [{ id, community_id: communityId, state: action === "start" ? "draft" : "active", started_at: action === "start" ? null : started_at, ended_at: null }],
       [{ id, community_id: communityId, state, started_at, ended_at: action === "start" ? null : ended_at }],
+      [],
     ]);
     const value = await service[action]("fixture", communityId, id);
     assert.deepEqual(calls, [["fixture", communityId, "manage_rides"]]);
     assert.deepEqual(queries[0][1], [id, communityId]); assert.deepEqual(queries[1][1], [id, accountId]);
+    // Starting clears the riders' "going" answers; ending measures distances, and with no shared points records none.
+    assert.match(queries[2][0], action === "start" ? /DELETE FROM ride_going/ : /FROM ride_location_samples/);
+    assert.equal(queries.length, 3);
     assert.deepEqual(value, { id, communityId, state, startedAt: started_at.toISOString(), endedAt: action === "start" ? null : ended_at.toISOString() });
     assert.ok(Object.isFrozen(value));
   }

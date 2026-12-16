@@ -5,6 +5,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { UnauthorizedException } from "@nestjs/common";
 import pg from "pg";
 
+import { leg } from "./polyline.mjs";
+
 const require = createRequire(import.meta.url);
 const { AccountAuthorizationService } = require("../dist/accounts/account-authorization.service.js");
 const { CommunityCreationService } = require("../dist/communities/community-creation.service.js");
@@ -13,9 +15,17 @@ const { RideCreationService } = require("../dist/rides/ride-creation.service.js"
 const { RideLifecycleService } = require("../dist/rides/ride-lifecycle.service.js");
 const { RideRouteService } = require("../dist/rides/ride-route.service.js");
 const migration = require("../migrations/1795392000000_ride_route_plan.cjs");
+const namesMigration = require("../migrations/1796128800000_ride_route_stop_names.cjs");
+const roadMigration = require("../migrations/1796132400000_ride_route_road.cjs");
+const savedMigration = require("../migrations/1796146800000_saved_routes.cjs");
 const empty = { destination: null, breakpoints: [] };
 const plan = { destination: { latitude: 23.8, longitude: 90.4 },
   breakpoints: [{ latitude: -90, longitude: -180 }, { latitude: 90, longitude: 180 }, { latitude: -90, longitude: -180 }] };
+const named = { destination: { latitude: 23.8, longitude: 90.4, name: "Caf\u00e9 \u09b9\u09be\u099f" },
+  breakpoints: [{ latitude: 23.7, longitude: 90.3 }, { latitude: 23.75, longitude: 90.35, name: "\u{1f3cd}".repeat(80) }] };
+const road = { mode: "motorcycle", legs: [leg(plan.breakpoints[0], plan.breakpoints[1], 0),
+  leg(plan.breakpoints[1], plan.breakpoints[2], 20000000), leg(plan.breakpoints[2], plan.destination, 1234)] };
+function sql(step) { let value; step({ sql: (text) => { value = text; } }); return value; }
 let admin;
 let accounts;
 let communities;
@@ -80,20 +90,74 @@ test("authorized route replacement preserves coordinates, repeated points and or
   const future = (await admin.query("SELECT clock_timestamp() + interval '1 day' AS instant")).rows[0].instant;
   for (const intent of [{ mode: "immediate" }, { mode: "scheduled", scheduledFor: future }]) {
     const ride = await rides.create("leader", community, intent);
-    assert.deepEqual(await routes.get("leader", community, ride.id), { id: ride.id, communityId: community, revision: 0, ...empty });
+    assert.deepEqual(await routes.get("leader", community, ride.id), { id: ride.id, communityId: community, revision: 0, ...empty, road: null });
     const saved = await routes.replace("co-leader", community.toUpperCase(), ride.id.toUpperCase(), { expectedRevision: 0, ...plan });
-    assert.deepEqual(saved, { id: ride.id, communityId: community, revision: 1, ...plan });
+    assert.deepEqual(saved, { id: ride.id, communityId: community, revision: 1, ...plan, road: null });
     assert.deepEqual(await routes.get("leader", community, ride.id), saved);
     assert.deepEqual((await row(ride.id)).route_plan, plan);
     assert.equal((await row(ride.id)).state, "draft");
     assert.ok(Object.isFrozen(saved.breakpoints[0]));
     const cleared = await routes.replace("leader", community, ride.id, { expectedRevision: 1, ...empty });
-    assert.deepEqual(cleared, { id: ride.id, communityId: community, revision: 2, ...empty });
+    assert.deepEqual(cleared, { id: ride.id, communityId: community, revision: 2, ...empty, road: null });
     const restored = await routes.replace("leader", community, ride.id, { expectedRevision: 2, ...plan });
     await lifecycle.start("co-leader", community, ride.id);
     await lifecycle.end("leader", community, ride.id);
     assert.deepEqual(await routes.get("leader", community, ride.id), restored);
   }
+});
+
+test("stop names are saved normalized, only on the stops that have one, and read back unchanged", async () => {
+  const ride = await draft();
+  const saved = await routes.replace("leader", community, ride.id, { expectedRevision: 0,
+    destination: { ...named.destination, name: " Cafe\u0301 \u09b9\u09be\u099f\u3000" },
+    breakpoints: [{ ...named.breakpoints[0], name: null }, named.breakpoints[1]] });
+  assert.deepEqual(saved, { id: ride.id, communityId: community, revision: 1, ...named, road: null });
+  assert.deepEqual((await row(ride.id)).route_plan, named);
+  assert.deepEqual(await routes.get("member", community, ride.id), saved);
+  await assert.rejects(routes.replace("leader", community, ride.id, { expectedRevision: 1, ...named,
+    breakpoints: [{ ...named.breakpoints[0], name: "Hill\nRoad" }] }), (error) => error.getStatus() === 400);
+  assert.deepEqual((await row(ride.id)).route_plan, named);
+});
+
+test("a road route is saved with its stops, read back as saved, and cleared by a save without one", async () => {
+  const ride = await draft();
+  const saved = await routes.replace("co-leader", community, ride.id, { expectedRevision: 0, ...plan, road });
+  assert.deepEqual(saved, { id: ride.id, communityId: community, revision: 1, ...plan, road });
+  assert.deepEqual((await row(ride.id)).route_road, road);
+  assert.deepEqual(await routes.get("member", community, ride.id), saved);
+  await assert.rejects(routes.replace("leader", community, ride.id, { expectedRevision: 1, ...plan, road: { ...road, legs: road.legs.slice(1) } }),
+    (error) => error.getStatus() === 400);
+  assert.deepEqual(await routes.get("member", community, ride.id), saved);
+  const cleared = await routes.replace("leader", community, ride.id, { expectedRevision: 1, ...plan });
+  assert.equal(cleared.road, null);
+  assert.equal((await row(ride.id)).route_road, null);
+  await routes.replace("leader", community, ride.id, { expectedRevision: 2, ...plan, road });
+  await lifecycle.start("leader", community, ride.id);
+  await lifecycle.end("leader", community, ride.id);
+  assert.deepEqual((await routes.get("member", community, ride.id)).road, road);
+});
+
+test("SQL constraints keep road routes well formed and in step with the stops", async () => {
+  const ride = await draft();
+  await admin.query("UPDATE rides SET route_plan = $2::jsonb, route_road = $3::jsonb WHERE id = $1", [ride.id, JSON.stringify(plan), JSON.stringify(road)]);
+  const before = await row(ride.id);
+  const [good] = road.legs;
+  const last = (value) => ({ mode: "bicycle", legs: [good, good, value] });
+  for (const value of [[], "road", {}, { ...road, extra: true }, { mode: "drive", legs: road.legs }, { mode: 5, legs: road.legs },
+    { mode: "bicycle", legs: {} }, { mode: "bicycle", legs: road.legs.slice(1) }, { mode: "bicycle", legs: [...road.legs, good] },
+    last(null), last({ ...good, extra: 1 }), last({ points: good.points }),
+    ...[-1, 1.5, 20000001, "12"].map((distanceMeters) => last({ ...good, distanceMeters })),
+    ...["", "???", "_p~iF ~ps|U", 5].map((points) => last({ distanceMeters: 1, points })),
+    last({ distanceMeters: 1, points: "?".repeat(59990) })]) {
+    await assert.rejects(admin.query("UPDATE rides SET route_road = $2::jsonb WHERE id = $1", [ride.id, JSON.stringify(value)]),
+      (error) => error.code === "23514", JSON.stringify(value).slice(0, 80));
+  }
+  // The stops cannot change under a saved road route.
+  for (const value of [empty, { ...plan, destination: null }, { ...plan, breakpoints: [...plan.breakpoints, plan.destination] }]) {
+    await assert.rejects(admin.query("UPDATE rides SET route_plan = $2::jsonb WHERE id = $1", [ride.id, JSON.stringify(value)]),
+      (error) => error.code === "23514");
+  }
+  assert.deepEqual(await row(ride.id), before);
 });
 
 test("route reads and writes retain account, membership and community isolation", async () => {
@@ -122,7 +186,11 @@ test("SQL constraints reject malformed route plans and revisions without partial
     { ...empty, destination: { latitude: "0", longitude: 0 } },
     { ...empty, destination: { latitude: 0, longitude: 0, altitude: 1 } },
     { ...empty, breakpoints: null }, { ...empty, breakpoints: [null] },
-    { ...empty, breakpoints: [{ latitude: 0, longitude: -181 }] }]) {
+    { ...empty, breakpoints: [{ latitude: 0, longitude: -181 }] },
+    // Stop names follow the API rule exactly: NFC text of 1 to 80 characters, trimmed, without control characters.
+    ...[null, 5, "", "x".repeat(81), " Cafe", "Cafe ", "\u00a0Cafe", "Cafe\u3000", "Cafe\ufeff", "\u2028Cafe", "Ca\nfe", "Ca\u007ffe",
+      "Ca\u0085fe", "Cafe\u0301", "\u0958"].flatMap((name) => [{ ...empty, destination: { latitude: 0, longitude: 0, name } },
+      { ...empty, breakpoints: [{ latitude: 0, longitude: 0, name }] }])]) {
     await assert.rejects(admin.query("UPDATE rides SET route_plan = $2::jsonb WHERE id = $1", [ride.id, JSON.stringify(value)]), (error) => error.code === "23514");
   }
   await assert.rejects(admin.query("UPDATE rides SET route_plan = NULL WHERE id = $1", [ride.id]), (error) => error.code === "23502");
@@ -211,8 +279,70 @@ test("deferred commit failures roll back plan and revision together", async () =
     CREATE CONSTRAINT TRIGGER fixture_route_commit AFTER UPDATE ON rides DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fixture_reject_route_commit()`);
   try {
     await assert.rejects(routes.replace("leader", community, ride.id, { expectedRevision: 0, ...plan }), (error) => error.getStatus() === 503 && error.cause === undefined);
-    assert.deepEqual(await routes.get("leader", community, ride.id), { id: ride.id, communityId: community, revision: 0, ...empty });
+    assert.deepEqual(await routes.get("leader", community, ride.id), { id: ride.id, communityId: community, revision: 0, ...empty, road: null });
   } finally { await admin.query("DROP TRIGGER fixture_route_commit ON rides; DROP FUNCTION fixture_reject_route_commit()"); }
+});
+
+test("names the database accepts read back unchanged through the API", async () => {
+  const ride = await draft();
+  for (const name of ["x".repeat(80), "Caf\u00e9", "\u09b9\u09be\u099f\u0996\u09cb\u09b2\u09be", "Mid\u00a0Road", "A\u200bB"]) {
+    const value = { destination: { latitude: 23.8, longitude: 90.4, name }, breakpoints: [{ latitude: 23.7, longitude: 90.3, name }] };
+    await admin.query("UPDATE rides SET route_plan = $2::jsonb WHERE id = $1", [ride.id, JSON.stringify(value)]);
+    assert.deepEqual(await routes.get("leader", community, ride.id), { id: ride.id, communityId: community, revision: 0, ...value, road: null });
+  }
+});
+
+test("the stop name migration refuses rollback while a stop has a name and otherwise restores unnamed points", async () => {
+  const ride = await draft();
+  const up = sql(namesMigration.up);
+  const down = sql(namesMigration.down);
+  await routes.replace("leader", community, ride.id, { expectedRevision: 0, ...named });
+  for (const value of [named, { ...named, destination: { latitude: 23.8, longitude: 90.4 } }, { ...named, breakpoints: [] }]) {
+    await admin.query("UPDATE rides SET route_plan = $2::jsonb WHERE id = $1", [ride.id, JSON.stringify(value)]);
+    await admin.query("BEGIN");
+    try { await assert.rejects(admin.query(down), (error) => error.code === "P0001" && error.message === "Stop name rollback requires routes without stop names"); }
+    finally { await admin.query("ROLLBACK"); }
+  }
+  await admin.query("UPDATE rides SET route_plan = $2::jsonb WHERE id = $1", [ride.id, JSON.stringify(plan)]);
+  await admin.query("BEGIN");
+  try {
+    await admin.query(down);
+    await assert.rejects(admin.query("UPDATE rides SET route_plan = $2::jsonb WHERE id = $1", [ride.id, JSON.stringify(named)]),
+      (error) => error.code === "23514");
+  } finally { await admin.query("ROLLBACK"); }
+  await admin.query("BEGIN");
+  try {
+    await admin.query(down);
+    await admin.query(up);
+    await admin.query(up);
+    await admin.query("UPDATE rides SET route_plan = $2::jsonb WHERE id = $1", [ride.id, JSON.stringify(named)]);
+    assert.deepEqual((await row(ride.id)).route_plan, named);
+  } finally { await admin.query("ROLLBACK"); }
+  assert.deepEqual((await row(ride.id)).route_plan, plan);
+});
+
+test("the road route migration refuses rollback while a ride has a road route", async () => {
+  const ride = await draft();
+  const up = sql(roadMigration.up);
+  const down = sql(roadMigration.down);
+  await routes.replace("leader", community, ride.id, { expectedRevision: 0, ...plan, road });
+  await admin.query("BEGIN");
+  try {
+    await admin.query(sql(savedMigration.down));
+    await assert.rejects(admin.query(down), (error) => error.code === "P0001" && error.message === "Road route rollback requires rides without saved road routes");
+  } finally { await admin.query("ROLLBACK"); }
+  await routes.replace("leader", community, ride.id, { expectedRevision: 1, ...plan });
+  await admin.query("BEGIN");
+  try {
+    // Saved routes reuse the road route check, so they roll back first and reapply last.
+    await admin.query(sql(savedMigration.down));
+    await admin.query(down);
+    assert.equal(Object.hasOwn(await row(ride.id), "route_road"), false);
+    await admin.query(up);
+    await admin.query(sql(savedMigration.up));
+    assert.equal((await row(ride.id)).route_road, null);
+  } finally { await admin.query("ROLLBACK"); }
+  assert.deepEqual((await routes.get("leader", community, ride.id)).breakpoints, plan.breakpoints);
 });
 
 test("migration preserves existing rides and refuses downgrade after editing or clearing a plan", async () => {
@@ -220,14 +350,20 @@ test("migration preserves existing rides and refuses downgrade after editing or 
   await lifecycle.start("leader", community, ride.id);
   await lifecycle.end("leader", community, ride.id);
   const before = await row(ride.id);
-  let down; let up;
-  migration.down({ sql: (value) => { down = value; } });
-  migration.up({ sql: (value) => { up = value; } });
+  const down = sql(migration.down);
+  const up = sql(migration.up);
   await admin.query("BEGIN");
   try {
+    // Later migrations roll back first and reapply last, as node-pg-migrate orders them.
+    await admin.query(sql(savedMigration.down));
+    await admin.query(sql(roadMigration.down));
+    await admin.query(sql(namesMigration.down));
     await admin.query(down);
     assert.equal((await row(ride.id)).state, "completed");
     await admin.query(up);
+    await admin.query(sql(namesMigration.up));
+    await admin.query(sql(roadMigration.up));
+    await admin.query(sql(savedMigration.up));
     assert.deepEqual(await row(ride.id), before);
     await admin.query("COMMIT");
   } catch (error) { await admin.query("ROLLBACK"); throw error; }

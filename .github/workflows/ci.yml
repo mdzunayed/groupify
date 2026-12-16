@@ -10,10 +10,10 @@ permissions:
 
 jobs:
   verify:
+    name: Backend
     runs-on: ubuntu-24.04
     env:
       CI: true
-      EXPO_NO_TELEMETRY: '1'
     steps:
       - name: Check out repository
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -24,13 +24,10 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      - name: Install locked dependencies
-        run: npm ci
+          cache-dependency-path: backend/package-lock.json
       - name: Install backend dependencies
         working-directory: backend
         run: npm ci
-      - name: Lint, typecheck, and test
-        run: npm run check
       - name: Test backend
         working-directory: backend
         run: npm test
@@ -40,6 +37,55 @@ jobs:
       - name: Test backend with PostGIS and Redis
         working-directory: backend
         run: npm run test:integration:docker
-      # This checks JavaScript and assets only; it is not an installable Android build.
-      - name: Bundle Android JavaScript
-        run: npm run bundle:android
+
+  flutter:
+    name: Flutter app
+    runs-on: ubuntu-24.04
+    env:
+      CI: true
+      # The official stable archive, checked against the checksum Flutter publishes in its releases list.
+      FLUTTER_ARCHIVE: https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.50.3-stable.tar.xz
+      FLUTTER_SHA256: 2e33e549e2dc61593bad95296ca55da2bae072c2d84e9c010d80a982037364ce
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      # The Android build downloads Gradle, its plugins and the Android NDK, which do not fit on the runner's disk beside
+      # its preinstalled tools. This job uses none of .NET, Haskell, Swift, Boost or CodeQL, so they are removed first.
+      - name: Free disk space for the Android build
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Install Flutter 3.50.3
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --fail --silent --show-error --location --retry 3 --output flutter.tar.xz "$FLUTTER_ARCHIVE"
+          echo "$FLUTTER_SHA256  flutter.tar.xz" | sha256sum --check
+          tar -xJf flutter.tar.xz
+          rm flutter.tar.xz
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Turn off Flutter and Dart analytics
+        run: |
+          flutter --disable-analytics
+          dart --disable-analytics
+          flutter --version
+      - name: Get locked packages
+        run: flutter pub get --enforce-lockfile
+      - name: Analyze
+        run: flutter analyze
+      - name: Test
+        run: flutter test
+      - name: Build web
+        run: flutter build web --release --no-web-resources-cdn
+      # A debug APK proves the Android project, plugins, icons and launch resources build. It is not signed for release
+      # and says nothing about behaviour on a device.
+      - name: Use Java 21 for the Android build
+        run: |
+          if [ -n "${JAVA_HOME_21_X64:-}" ]; then echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"; fi
+      - name: Build Android debug APK
+        run: flutter build apk --debug

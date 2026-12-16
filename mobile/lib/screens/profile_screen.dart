@@ -9,6 +9,7 @@ import '../main.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import 'rides_screen.dart';
+import 'saved_routes_screen.dart';
 import 'settings_screen.dart';
 import 'shell.dart';
 
@@ -73,11 +74,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final account = AuthScope.of(context).account;
     final profile = _profile;
     final name = profile?.displayName ?? account?.displayName ?? 'Rider';
-    final riderLine = profile == null ? 'Rider'
-        : '${profile.riderType == RiderType.motorcycle ? 'Motorcycle' : 'Bicycle'} rider'
-          '${profile.vehicleDescription == null ? '' : ' · ${profile.vehicleDescription}'}';
+    // As in the design, "Rider · Joined Jan 2024"; the rider type replaces "Rider" and the vehicle goes on its own line.
+    final since = profile?.memberSince;
+    final riderLine = '${profile == null ? 'Rider' : '${profile.riderType == RiderType.motorcycle ? 'Motorcycle' : 'Bicycle'} rider'}'
+        '${since == null ? '' : ' · Joined ${monthYear(since)}'}';
+    final vehicle = profile?.vehicleDescription;
     final overview = _overview;
     final rides = overview?.completedRides?.toString() ?? '—';
+    // Distance comes from the location riders share on rides (ADR-077); with none recorded it stays "—", never 0.
+    final measured = overview?.measuredRides ?? 0;
+    final distance = measured > 0 && overview?.distanceMeters != null ? kmTotal(overview!.distanceMeters!) : '—';
+    final completed = overview?.completedRides ?? 0;
     final groups = overview == null ? '—' : '${overview.communities.length}${overview.moreCommunities ? '+' : ''}';
     final shell = ShellScope.of(context);
 
@@ -91,7 +98,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
         const SizedBox(height: Space.md),
         Semantics(header: true, child: Text(name, style: AppText.name.copyWith(fontSize: 24), maxLines: 1, overflow: TextOverflow.ellipsis)),
         const SizedBox(height: Space.xs),
-        Text(!_profileLoaded && _profileError == null ? 'Loading your details…' : riderLine, style: AppText.muted),
+        Text(!_profileLoaded && _profileError == null ? 'Loading your details…' : riderLine, style: AppText.muted,
+          textAlign: TextAlign.center),
+        if (vehicle != null) Text(vehicle, style: AppText.muted, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis),
       ]),
       if (_profileError != null) InlineState(kind: StateKind.error, title: 'Rider details unavailable', message: _profileError!.message,
         actionLabel: 'Retry', onAction: _load),
@@ -100,18 +109,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
       OutlineCard(padding: const EdgeInsets.symmetric(vertical: Space.lg), child: IntrinsicHeight(child: Row(children: [
         _Stat(value: rides, label: 'Rides'),
         const VerticalDivider(width: 1, color: AppColors.border),
-        const _Stat(value: '—', label: 'km'),
+        _Stat(value: distance, label: 'km'),
         const VerticalDivider(width: 1, color: AppColors.border),
         _Stat(value: groups, label: 'Groups'),
       ]))),
       Text(_statsFailed || (overview?.partial ?? false) ? 'Some numbers could not be loaded. They show “—” until they can.'
-          : 'Distance shows once rides record it.', textAlign: TextAlign.center, style: AppText.caption.copyWith(fontWeight: FontWeight.w400)),
+          : measured == 0 ? 'Distance counts the location you share on rides.'
+          : measured < completed ? 'Distance counts the $measured of $completed rides where you shared your location.'
+          : 'Distance counts the location you shared on your rides.',
+        textAlign: TextAlign.center, style: AppText.caption.copyWith(fontWeight: FontWeight.w400)),
       Column(children: [
-        _MenuRow(icon: Icons.route_outlined, label: 'My Rides', onTap: () => shell.select(AppTab.rides, rides: RidesFilter.mine)),
-        _MenuRow(icon: Icons.people_outline, label: 'Joined Groups', onTap: () => shell.select(AppTab.groups)),
-        const _MenuRow(icon: Icons.bookmark_border, label: 'Saved Routes', detail: 'Coming soon'),
-        _MenuRow(icon: Icons.settings_outlined, label: 'Settings', onTap: _openSettings),
-        const _MenuRow(icon: Icons.help_outline, label: 'Help & Support', detail: 'Coming soon'),
+        MenuRow(icon: Icons.route_outlined, label: 'My Rides', onTap: () => shell.select(AppTab.rides, rides: RidesFilter.mine)),
+        MenuRow(icon: Icons.people_outline, label: 'Joined Groups', onTap: () => shell.select(AppTab.groups)),
+        MenuRow(icon: Icons.bookmark_border, label: 'Saved Routes',
+          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SavedRoutesScreen()))),
+        MenuRow(icon: Icons.settings_outlined, label: 'Settings', onTap: _openSettings),
+        const MenuRow(icon: Icons.help_outline, label: 'Help & Support', detail: 'Coming soon'),
       ]),
     ]);
   }
@@ -129,31 +142,4 @@ class _Stat extends StatelessWidget {
       const SizedBox(height: 2),
       Text(label, style: AppText.muted),
     ])));
-}
-
-class _MenuRow extends StatelessWidget {
-  const _MenuRow({required this.icon, required this.label, this.onTap, this.detail});
-  final IconData icon;
-  final String label;
-  final VoidCallback? onTap;
-  final String? detail;
-
-  @override
-  Widget build(BuildContext context) {
-    final enabled = onTap != null;
-    return Semantics(button: true, enabled: enabled, label: detail == null ? label : '$label, $detail', excludeSemantics: true, child: InkWell(
-      onTap: onTap,
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 64),
-        decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: AppColors.border))),
-        child: Row(children: [
-          Icon(icon, size: 26, color: enabled ? AppColors.text : AppColors.iconMuted),
-          const SizedBox(width: Space.lg),
-          Expanded(child: Text(label, style: TextStyle(fontFamily: 'Montserrat', fontSize: 17, fontWeight: FontWeight.w600,
-            color: enabled ? AppColors.text : AppColors.textMuted))),
-          if (detail != null) Text(detail!, style: AppText.muted) else const Icon(Icons.chevron_right, color: AppColors.iconMuted),
-        ]),
-      ),
-    ));
-  }
 }

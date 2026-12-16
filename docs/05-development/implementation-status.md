@@ -14,7 +14,7 @@ This is a snapshot of evidence in the repository and current development environ
 | P7 — Rides | **Implementation in review:** immediate/scheduled creation, destinations and ordered breakpoints, current-member read/join/leave, inherited roles, explicit start/end, durable lifecycle event feed and foreground app notices are implemented. Active-participant capability checks deny inactive/left/revoked contexts. Live identity, native device and owner acceptance remain unverified. See [ADR-028](../01-architecture/architecture-decisions/ADR-028-community-ride-workflows.md). |
 | P8 — Maps and route planning | **In progress:** MapLibre Android waypoint preview and map-point selection are being integrated with the P7 draft route. Road geometry, geocoding, licensed imagery, cache/offline access, provider costs and physical-device validation remain open. |
 | P9 — GPS and live location | **In progress:** explicit consent, guarded sample ingestion, manual 30-day purge, Android foreground sharing, encrypted pending retries, adaptive foreground watcher hints and current rider location view are in review. Background service/GPS, durable offline sync, licensed basemap, device proof and deployed purge scheduling remain undone. |
-| P10 — Walkie-talkie / PTT | **In progress:** an internal single-speaker control slot, fencing and owner-approved Leader/Co-leader interruption of a Member are in review. Audio transport, media enforcement, peer priority, disconnect recovery, app controls and device evidence remain open. |
+| P10 — Walkie-talkie / PTT | **In progress:** an internal single-speaker control slot, fencing and owner-approved Leader/Co-leader interruption of a Member are in review. Development floor-control routes and the Flutter PTT screen (floor control only, no voice; [ADR-063](../01-architecture/architecture-decisions/ADR-063-ptt-floor-control-http.md)) are in review. Audio transport, media enforcement, peer priority, disconnect recovery and device evidence remain open. |
 | P11 — Group chat and notifications | **In progress:** current participants have development text, Leader announcement and explicit-recipient receipt APIs over an ordered ledger. The foreground rider view acknowledges client delivery, offers a deliberate read action and lets senders inspect aggregate counts. Android encrypted persist-before-send, multiple pending drafts and bounded foreground replay are in review; background sync, WebSocket/FCM, production identity and device evidence remain open. |
 | P12 — Emergency SOS | **In progress:** a scoped development activation receipt, active-participant emergency ledger, intended-recipient snapshot, optional consented sample reference and current Leader/Co-leader resolution route/control are in review. A joined Android rider can confirm SOS and persist a keyed request in an encrypted queue for automatic foreground retry. Current active participants can read unresolved status and an eligible last-known point or an explicit unavailable marker in the foreground rider view. Intended recipients can submit a foreground app acknowledgement; the triggerer can inspect aggregate app acknowledgments without a human-read or push-delivery claim. Current members who joined a completed ride can open its location-free SOS history. Background/recipient alert transport, device proof, history retention policy and full offline delivery remain open. |
 | P13 — Ride completion and history | **In progress:** existing durable end-ride transition and completed records feed paginated history and exact all-page totals for current community members who explicitly joined each ride. Saved route summary and wall-clock duration use no detailed location samples. Scheduled/legal retention cleanup, device evidence and owner acceptance remain open. |
@@ -28,6 +28,153 @@ See the newest dated entry for `task/p5-retention-policy-contract` and the
 [review branch index](review-branches.md). Entries below are
 historical commit snapshots; later recorded hosted results supersede their earlier
 pending CI statements. Implementations remain in review; acceptance belongs to the owner.
+
+## 2026-12-16 — Saved routes
+
+Saved Routes, the last item on the owner's feature list, is built ([ADR-078](../01-architecture/architecture-decisions/ADR-078-saved-routes.md)).
+A rider saves a ride's route from its Route tab under a name, sees their saved routes in Profile › Saved Routes (which
+said "Coming soon") and can delete them, and planning a ride offers "Use a saved route", which fills in the stops and
+their road. A new `saved_routes` table reuses the ride route checks, keeps at most 50 per rider, is deleted on erasure,
+and refuses rollback while any route is saved. Backend unit (94) and database (189) checks and app tests (187) passed; the
+container smoke check runs in CI.
+
+## 2026-12-16 — Recorded ride distance
+
+The owner chose to record ride distance next ([ADR-077](../01-architecture/architecture-decisions/ADR-077-ride-distance.md)).
+When a ride ends, the server measures each rider's distance from the points they shared, with the live screen's jitter
+rule and limits on uncertain points and impossible jumps, and keeps it in a new nullable `ride_participants.distance_m`
+column (rollback refused while any is recorded). Ride history and statistics return the rider's own distance and total.
+Profile's km tile now shows the total instead of "—", with a caption on which rides it covers, and past ride cards show
+the distance. Backend unit (91) and database (185) checks and app tests (180) passed; the container smoke check runs in
+CI.
+
+## 2026-12-16 — "Going" on planned rides
+
+The owner chose "Going" on planned rides next ([ADR-076](../01-architecture/architecture-decisions/ADR-076-ride-going.md)).
+A new `ride_going` table records the members who say they are coming to a ride that has not started; its rollback is
+refused while it holds answers, and its rows are removed when the ride starts or the account is erased. New `PUT` and
+`DELETE` routes mark and clear the answer. A planned ride's count and participant list now cover the riders going.
+Ride Details has "I'm going" and "Can't make it", the Rides cards and Home read "18 going" or "You and 17 others going",
+and My Rides includes planned rides the rider is going to. Backend unit (86) and database (184) checks and app tests
+(176) passed; the container smoke check runs in CI.
+
+## 2026-12-16 — Crown and rider count on the ride screens
+
+Compared with designs 09–12, the Leader's mark beside a name is now the design's gold crown, drawn in the app, on Ride
+Details, the community member list and ride participant lists. Push-to-talk's subtitle adds the number of riders on the
+ride ("Sunday Hills Ride · 3 riders"); the design's "18 connected" would need voice presence, which does not exist, so
+it counts riders instead. No backend change. App tests (171) passed.
+
+## 2026-12-16 — "Joined" month on Profile
+
+Profile now reads "Motorcycle rider · Joined Jan 2024" under the name, as design 13 shows "Rider · Joined Jan 2024".
+The rider's own profile response gains a read-only `memberSince`, the month (UTC) their account was created, taken from
+the existing account row with no database change. The vehicle moved to its own line below. Other riders never see the
+month. Backend unit (86) and database (183) checks and app tests (170) passed; the container smoke check runs in CI.
+
+## 2026-12-16 — Community description
+
+With the owner's approval, communities gain an optional description
+([ADR-075](../01-architecture/architecture-decisions/ADR-075-community-description.md)). This adds one nullable column, and
+its rollback is refused while any description is set. Leaders and Co-leaders write it through a new route, and members
+read it with their community list. The community page shows it under the name as in design 06, with an "Add a
+description" or "Edit description" sheet for Leaders and Co-leaders. Backend unit (86) and database (183) checks and app
+tests (167) passed; the container smoke check runs in CI.
+
+## 2026-12-16 — Ride Leader on Ride Details
+
+The owner chose to show the rider who planned a ride as its Ride Leader
+([ADR-074](../01-architecture/architecture-decisions/ADR-074-ride-leader-label.md)). The ride participant list now also
+names the planner, under the same visibility rule, with no database change. Ride Details' Overview opens with the design's
+Ride Leader card, and "Your Community" moved below the breakpoints. It is a label only and grants nothing. Backend unit
+(86) and database (182) checks and app tests (164) passed; the container smoke check runs in CI.
+
+## 2026-12-16 — Riders' names and pictures within their community
+
+Members of a community can now see each other's display names and pictures, and nobody else can
+([ADR-073](../01-architecture/architecture-decisions/ADR-073-member-names.md)). The owner chose "Yes, within the
+community" for this. New read-only routes list a community's members, return a member's
+picture, and list a ride's riders under the same rules as its count. There is no database change. The community page
+gains the design's "Members (n)" chip. Ride Details has the design's Overview, Participants (n) and Route tabs, with
+the activity list kept in Overview. The live ride, chat and push-to-talk name riders instead of short codes. Backend
+unit (86), database (182) and HTTP checks and app tests (164) passed. The container smoke check could not build its
+image here, for the same proxy certificate reason as before; it runs in CI.
+
+## 2026-12-16 — Rider and member counts
+
+Ride summaries now carry `participantCount` and the community list carries `memberCount`
+([ADR-072](../01-architecture/architecture-decisions/ADR-072-rider-and-member-counts.md)), counted from existing rows
+with no database change. An active ride counts the riders on it now, a completed ride everyone who joined it, and a draft
+0, since it cannot be joined yet. The app shows them where the designs do: "18 joined" on Home and Rides, "18
+participants" in Ride Details, "Live · 18 riders" and "Participants (18)" on the live ride, and "248 members" in Groups
+and on the community page. Backend unit, database and HTTP checks and app tests passed. The container smoke check could
+not build its image here, because npm could not verify the network proxy's certificate inside the image build; it runs in
+CI.
+
+## 2026-12-16 — Distance along the road on the live ride
+
+On the live ride, a route with a saved road now measures the next stop and the rest of the route along that road, from
+the point on it closest to the rider
+([ADR-071](../01-architecture/architecture-decisions/ADR-071-live-road-distances.md)). The Navigation tab shows
+"Remaining" as in design 10 and the sharing card says "Along the road". More than 250 m from the road, or where the road
+passes the rider twice and their direction is not clear yet, both fall back to straight lines and say so. There is still
+no ETA or turn-by-turn (decision D9). App tests and a browser check with stand-in tiles and a stand-in road passed.
+
+## 2026-12-16 — Road routes saved with the route
+
+With the owner's approval of the database change, the route follows the road
+([ADR-070](../01-architecture/architecture-decisions/ADR-070-road-routes.md)). While a leader plans, the phone asks
+Geoapify for the road between each pair of consecutive stops (motorcycle or bicycle roads, from the ride type), after a
+short pause in editing and once per leg, and saves it with the stops in the new `rides.route_road` column. The planning
+map draws the road and gives each stop's distance "by road"; a road that cannot be found leaves straight lines, says so
+and offers "Try again". Ride Details shows the road length and each stop's road distance and draws the road; the live map
+draws it under the rider's trail. Live distances to the next stop and the destination stay straight-line, and there is
+still no ETA or turn-by-turn (decision D9). Backend unit, database and HTTP checks, app tests and a browser check with
+stand-in tiles and roads passed; the container smoke check could not pull its base image here (Docker Hub rate limit) and
+runs in CI.
+
+## 2026-12-16 — Stop names saved with the route
+
+With the owner's approval of the database change, each destination and breakpoint can carry an optional place name
+([ADR-069](../01-architecture/architecture-decisions/ADR-069-route-stop-names.md)). Picking a place from search names the
+stop; a tap on a stop in the planner names, renames or clears it; coordinate entry takes an optional name. Names show in
+the planner, on Create Ride, in Ride Details ("1. Riverside Cafe", "To Lakeview Point") and on the live ride ("To
+Lakeview Point" under the title, and the next-stop line). The API and the database check apply the same rule as ride
+titles, and routes saved before this change are unchanged. Backend unit, database and HTTP checks, app tests and a
+browser check with stand-in tiles passed; the container smoke check could not pull its base image here (Docker Hub rate
+limit) and runs in CI. Road routes remain next.
+
+## 2026-12-16 — Place search from Geoapify
+
+With the map key, the route planner searches places in Bangladesh as the leader types, with Geoapify's address
+autocomplete ([ADR-068](../01-architecture/architecture-decisions/ADR-068-geoapify-place-search.md)). A pick sets the
+destination or a breakpoint and moves the map to it. Search waits for three characters and a short pause, shows only the
+latest answer, credits Geoapify and OpenStreetMap, and says when it is not available. Stop names are not saved yet; the
+owner approved that database change for a later pull request.
+
+## 2026-12-16 — Map tiles from Geoapify
+
+The owner asked for Groupify to be built for free and chose Geoapify's free plan for map tiles
+([ADR-067](../01-architecture/architecture-decisions/ADR-067-geoapify-map-tiles.md)). With a Geoapify key in the build
+(`--dart-define=GROUPIFY_GEOAPIFY_KEY`), route planning draws the light `osm-bright` map and the live ride the dark
+`dark-matter` map, with `@2x` tiles on high-density screens and the Geoapify, OpenMapTiles and OpenStreetMap credits,
+which fold into an (i) button after five seconds. Without a key the maps keep the coordinate canvas. The live map no
+longer turns blurry when it fits the route as it opens. Tests and a browser check with stand-in tiles passed; no real
+Geoapify tile was loaded in this environment. Road routes, place search, saving routes on the server (a database change
+for the owner to approve) and device checks with the real key are open. P8 remains In Progress.
+
+## 2026-12-15 — Expo app removed; Flutter checks in CI
+
+The owner chose Flutter on the existing NestJS backend and asked for the Expo app to be removed once the Flutter app
+covered it ([ADR-066](../01-architecture/architecture-decisions/ADR-066-remove-expo-app.md)). The five Expo-only features
+were built in Flutter first (profile picture, account tools, locations that wait out short outages, battery-saving
+location updates, and chat messages kept until the server confirms them), and three smaller ones moved over with the
+removal: the Groupify launcher icons and dark
+launch screen, the web session kept to its browser tab, and the HTTPS rule for the API address. The Expo source, root
+package files, Expo tests and Expo-only images were deleted. CI now runs the backend tests, image smoke test and
+integration suite, and for the Flutter app `flutter analyze`, `flutter test`, a web build and an Android debug APK build
+with Flutter 3.50.3. Entries below this one that name `src/`, `tests/`, `npm run check` or Expo packages describe the
+removed app; its files remain in the git history. Physical-device validation of the Flutter app is still open.
 
 ## 2026-12-02 — Phase 5 local erasure and profile photo
 

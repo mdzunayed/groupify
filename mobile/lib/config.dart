@@ -6,18 +6,29 @@ import 'package:flutter/foundation.dart';
 /// Release builds have no default and must use a trusted HTTPS origin.
 const _configured = String.fromEnvironment('GROUPIFY_API_URL');
 
-String get apiBaseUrl {
-  final value = _configured.isNotEmpty ? _configured : (kReleaseMode ? '' : 'http://127.0.0.1:3000');
-  return value.endsWith('/') ? value.substring(0, value.length - 1) : value;
+String get apiBaseUrl =>
+    checkedApiBaseUrl(_configured.isNotEmpty ? _configured : (kReleaseMode ? '' : 'http://127.0.0.1:3000'), allowLocalHttp: !kReleaseMode);
+
+/// Keeps bearer-token requests on HTTPS. Debug and profile builds may also use plain HTTP to an API on the same computer:
+/// loopback (an Android device reaches it through `adb reverse`) or 10.0.2.2, the Android emulator's address for the
+/// computer, the same hosts the debug network security config allows. The traffic never leaves the machine. An address
+/// with a user name, password, query or fragment is refused too. A refused address gives '' and the app says it is not
+/// connected.
+String checkedApiBaseUrl(String value, {required bool allowLocalHttp}) {
+  final uri = Uri.tryParse(value.trim());
+  if (uri == null || uri.host.isEmpty || uri.userInfo.isNotEmpty || uri.hasQuery || uri.hasFragment) return '';
+  final localHttp = allowLocalHttp && uri.scheme == 'http' && const {'127.0.0.1', 'localhost', '::1', '10.0.2.2'}.contains(uri.host);
+  if (uri.scheme != 'https' && !localHttp) return '';
+  return uri.toString().replaceFirst(RegExp(r'/+$'), '');
 }
 
-/// Optional raster map tiles for route planning, as an XYZ template such as https://tiles.example.com/{z}/{x}/{y}.png.
-/// There is no default provider (ADR-005, ADR-029): without this define the planner draws a plain coordinate canvas
-/// and makes no tile request. Only configure a provider whose terms, attribution and Bangladesh coverage were approved,
-/// and never put a private key in it because the value ships inside the app.
-const mapTileUrl = String.fromEnvironment('GROUPIFY_MAP_TILE_URL');
+/// The app's Geoapify key for map tiles (ADR-067). Phones and browsers ask Geoapify for tiles themselves, so this key
+/// ships inside the app like any map key: it is the app's own key, restricted in the Geoapify project (an HTTP Origin
+/// filter for the web app), never a key meant for a server. Without it the maps draw a plain coordinate canvas and make
+/// no tile request.
+const geoapifyKey = String.fromEnvironment('GROUPIFY_GEOAPIFY_KEY');
 
-/// Attribution text the configured tile provider requires, shown on the map.
-const mapAttribution = String.fromEnvironment('GROUPIFY_MAP_ATTRIBUTION');
-
-bool get hasMapTiles => mapTileUrl.startsWith('https://') || (!kReleaseMode && mapTileUrl.startsWith('http://'));
+/// Account deactivation, deletion requests and recovery. The backend serves these routes only on development and test
+/// servers that set GROUPIFY_DEV_ACCOUNT_LIFECYCLE_ENABLED=true (deletion also needs GROUPIFY_DEV_ACCOUNT_ERASURE_ENABLED=true),
+/// so the controls stay hidden unless the build passes --dart-define=GROUPIFY_DEV_ACCOUNT_LIFECYCLE=true.
+const accountLifecycle = bool.fromEnvironment('GROUPIFY_DEV_ACCOUNT_LIFECYCLE');

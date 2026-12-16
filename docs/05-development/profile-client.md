@@ -1,5 +1,9 @@
 # Development rider-details client
 
+> The Expo client this page describes was removed
+> ([ADR-066](../01-architecture/architecture-decisions/ADR-066-remove-expo-app.md)). The Flutter app's Profile and Settings
+> screens replace it, including the profile picture and account tools; see the [Flutter app guide](../../mobile/README.md).
+
 Status: implemented text-only increment, in review. This does not accept P3/P5,
 R1–R4 or a complete profile. Pictures, media handling, other-rider visibility,
 recovery and deletion remain unfinished. The approved profile requirement still

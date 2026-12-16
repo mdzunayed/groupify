@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../api/models.dart';
 import '../theme.dart';
 
 // ---------- Formatting ----------
@@ -10,13 +11,48 @@ const _days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /// "Sun, Jan 26 · 7:00 AM" in the device timezone.
-String rideWhen(DateTime time) {
-  final hour = time.hour % 12 == 0 ? 12 : time.hour % 12;
-  final minute = time.minute.toString().padLeft(2, '0');
-  return '${_days[time.weekday - 1]}, ${_months[time.month - 1]} ${time.day} · $hour:$minute ${time.hour < 12 ? 'AM' : 'PM'}';
+/// "248 members", "1 member".
+String members(int count) => '$count ${count == 1 ? 'member' : 'members'}';
+
+/// "18 joined": how many riders are on an active ride, or took part in a completed one (design 07). A planned ride,
+/// which cannot be joined yet, says how many are going ("18 going"), and nothing while nobody is. Null when the server
+/// sent no count.
+String? joinedCount(Ride ride) {
+  final count = ride.participantCount;
+  if (count == null) return null;
+  if (ride.state != RideState.draft) return '$count joined';
+  return count == 0 ? null : '$count going';
 }
 
+/// [joinedCount], or "You and 17 others joined" ("… going") when the rider is one of them (Home, design 04).
+String? joinedText(Ride ride) {
+  final count = ride.participantCount;
+  if (!ride.yours) return joinedCount(ride);
+  final others = count == null ? 0 : count - 1;
+  final verb = ride.state == RideState.draft ? 'going' : 'joined';
+  if (others <= 0) return ride.state == RideState.draft ? "You're going" : 'You joined';
+  return 'You and $others ${others == 1 ? 'other' : 'others'} $verb';
+}
+
+String rideWhen(DateTime time) => '${_days[time.weekday - 1]}, ${_months[time.month - 1]} ${time.day} · ${clockTime(time)}';
+
+/// "7:05 AM" in the device timezone.
+String clockTime(DateTime time) {
+  final hour = time.hour % 12 == 0 ? 12 : time.hour % 12;
+  return '$hour:${time.minute.toString().padLeft(2, '0')} ${time.hour < 12 ? 'AM' : 'PM'}';
+}
+
+/// "Jan 2024", for a month that is already in the timezone it should be read in (such as [Profile.memberSince], in UTC).
+String monthYear(DateTime month) => '${_months[month.month - 1]} ${month.year}';
+
 String shortDate(DateTime time) => '${_months[time.month - 1]} ${time.day}';
+
+/// "Jan 14, 2027 at 7:05 PM" in the device timezone, for deadlines.
+String fullDateTime(DateTime time) {
+  final hour = time.hour % 12 == 0 ? 12 : time.hour % 12;
+  final minute = time.minute.toString().padLeft(2, '0');
+  return '${shortDate(time)}, ${time.year} at $hour:$minute ${time.hour < 12 ? 'AM' : 'PM'}';
+}
 
 /// "12m ago", "3h ago", "2d ago", else a short date.
 String timeAgo(DateTime time, [DateTime? now]) {
@@ -116,8 +152,10 @@ class SegmentTabs<T> extends StatelessWidget {
               height: 44,
               alignment: Alignment.center,
               decoration: BoxDecoration(color: option == value ? AppColors.brand : Colors.transparent, borderRadius: BorderRadius.circular(Radii.md)),
-              child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: 'Montserrat', fontSize: 15,
-                fontWeight: option == value ? FontWeight.w700 : FontWeight.w600, color: option == value ? AppColors.onBrand : AppColors.textMuted)),
+              // A label too long for its third, such as "Participants (18)", is made a little smaller rather than cut off.
+              padding: const EdgeInsets.symmetric(horizontal: Space.xs),
+              child: FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1, style: TextStyle(fontFamily: 'Montserrat', fontSize: 15,
+                fontWeight: option == value ? FontWeight.w700 : FontWeight.w600, color: option == value ? AppColors.onBrand : AppColors.textMuted))),
             ),
           ))),
       ]),
@@ -300,3 +338,48 @@ double directKm(double lat1, double lon1, double lat2, double lon2) {
 }
 
 String km(double value) => value < 10 ? '${value.toStringAsFixed(1)} km' : '${value.round()} km';
+
+/// A total distance for a stat tile, without the unit: "4.2" under 10 km, then whole kilometres with thousands
+/// separators ("1,260"), as design 13 shows.
+String kmTotal(int metres) {
+  final value = metres / 1000;
+  if (value < 10) return value.toStringAsFixed(1);
+  final digits = value.round().toString();
+  final grouped = StringBuffer();
+  for (var i = 0; i < digits.length; i++) {
+    if (i > 0 && (digits.length - i) % 3 == 0) grouped.write(',');
+    grouped.write(digits[i]);
+  }
+  return grouped.toString();
+}
+
+/// A full-width menu row with an icon, a label and a chevron (Profile design 13). Without [onTap] it shows [detail] instead.
+class MenuRow extends StatelessWidget {
+  const MenuRow({super.key, required this.icon, required this.label, this.onTap, this.detail, this.danger = false});
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+  final String? detail;
+
+  /// Red icon and label, for actions that close the account.
+  final bool danger;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onTap != null;
+    return Semantics(button: true, enabled: enabled, label: detail == null ? label : '$label, $detail', excludeSemantics: true, child: InkWell(
+      onTap: onTap,
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 64),
+        decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: AppColors.border))),
+        child: Row(children: [
+          Icon(icon, size: 26, color: !enabled ? AppColors.iconMuted : danger ? AppColors.dangerText : AppColors.text),
+          const SizedBox(width: Space.lg),
+          Expanded(child: Text(label, style: TextStyle(fontFamily: 'Montserrat', fontSize: 17, fontWeight: FontWeight.w600,
+            color: !enabled ? AppColors.textMuted : danger ? AppColors.dangerText : AppColors.text))),
+          if (detail != null) Text(detail!, style: AppText.muted) else const Icon(Icons.chevron_right, color: AppColors.iconMuted),
+        ]),
+      ),
+    ));
+  }
+}

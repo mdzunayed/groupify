@@ -10,7 +10,8 @@ const require = createRequire(import.meta.url);
 const { AppModule } = require("../dist/app.module.js");
 const { ProfileTextService } = require("../dist/profiles/profile-text.service.js");
 const path = "/v1/me/profile";
-const profile = { profileId: "11111111-1111-4111-8111-111111111111", displayName: "Fixture rider", riderType: "bicycle", vehicleDescription: null, version: "7" };
+const profile = { profileId: "11111111-1111-4111-8111-111111111111", displayName: "Fixture rider", riderType: "bicycle", vehicleDescription: null, version: "7",
+  memberSince: "2024-01" };
 const tag = `"profile-${profile.profileId}-${profile.version}"`;
 let app;
 const previous = { NODE_ENV: process.env.NODE_ENV, GROUPIFY_DEV_AUTH_ENABLED: process.env.GROUPIFY_DEV_AUTH_ENABLED, GROUPIFY_DEV_WS_ENABLED: process.env.GROUPIFY_DEV_WS_ENABLED };

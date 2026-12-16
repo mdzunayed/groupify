@@ -5,6 +5,14 @@ import { ActiveRideAuthorizationService } from "../rides/active-ride-authorizati
 type SlotRow = { speaker_account_id: string; speaker_role: "Leader" | "Co-leader" | "Member"; session_id: string; fence: string; claimed_at: Date };
 export type SpeakerClaim = Readonly<{ rideId: string; communityId: string; speakerAccountId: string;
   speakerRole: SlotRow["speaker_role"]; sessionId: string; fence: string; claimedAt: string }>;
+/** Who holds a ride's floor. Only the speaker's own account receives the control session and fence it needs to release. */
+export type SpeakerView = Readonly<{ rideId: string; speaker: Readonly<{ accountId: string; role: SlotRow["speaker_role"];
+  claimedAt: string; control: Readonly<{ sessionId: string; fence: string }> | null }> | null }>;
+
+export function claimView(claim: SpeakerClaim): SpeakerView {
+  return Object.freeze({ rideId: claim.rideId, speaker: Object.freeze({ accountId: claim.speakerAccountId, role: claim.speakerRole,
+    claimedAt: claim.claimedAt, control: Object.freeze({ sessionId: claim.sessionId, fence: claim.fence }) }) });
+}
 
 function sessionIdentifier(value: unknown): asserts value is string {
   if (typeof value !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) {
@@ -47,6 +55,20 @@ export class SpeakerSlotService {
       return Object.freeze({ rideId: context.rideId, communityId: context.communityId,
         speakerAccountId: row.speaker_account_id, speakerRole: row.speaker_role, sessionId: row.session_id,
         fence: row.fence, claimedAt: row.claimed_at.toISOString() });
+    });
+  }
+
+  /** The current holder for a current active participant. Reading never changes the slot or its generation. */
+  current(authorization: unknown, communityId: unknown, rideId: unknown): Promise<SpeakerView> {
+    return this.activeRides.withParticipant(authorization, communityId, rideId, async (client, context) => {
+      const row = (await client.query<SlotRow>(`
+        SELECT speaker_account_id, speaker_role, session_id, fence, claimed_at FROM ride_speaker_slots
+        WHERE ride_id = $1 AND speaker_account_id IS NOT NULL
+      `, [context.rideId])).rows[0];
+      const own = row?.speaker_account_id === context.accountId;
+      return Object.freeze({ rideId: context.rideId, speaker: row ? Object.freeze({ accountId: row.speaker_account_id,
+        role: row.speaker_role, claimedAt: row.claimed_at.toISOString(),
+        control: own ? Object.freeze({ sessionId: row.session_id, fence: row.fence }) : null }) : null });
     });
   }
 

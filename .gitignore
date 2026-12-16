@@ -1,15 +1,11 @@
 # Learn more https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files
+# The Flutter app keeps its own rules in mobile/.gitignore.
 
-# dependencies
+# backend dependencies and build output
 node_modules/
-
-# Expo
-.expo/
 dist/
-web-build/
-expo-env.d.ts
 
-# Native
+# Native build caches and signing material
 .kotlin/
 *.orig.*
 *.jks
@@ -17,9 +13,7 @@ expo-env.d.ts
 *.p12
 *.key
 *.mobileprovision
-
-# Metro
-.metro-health-check*
+*.pem
 
 # debug
 npm-debug.*
@@ -28,9 +22,8 @@ yarn-error.*
 
 # macOS
 .DS_Store
-*.pem
 
-# local env files; keep only the empty public-variable template
+# local env files; keep only the empty templates
 .env*
 !.env.example
 .clerk/
@@ -39,10 +32,6 @@ yarn-error.*
 *.tsbuildinfo
 
 example
-
-# generated native folders
-/ios
-/android
 
 # IDE settings
 .idea/

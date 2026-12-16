@@ -6,14 +6,19 @@ import 'package:geolocator/geolocator.dart';
 import '../api/api_client.dart';
 import '../api/models.dart';
 import '../widgets/common.dart' show directKm;
+import 'adaptive_location.dart';
+import 'location_queue.dart';
 
 /// One reading from the device.
 class Fix {
-  const Fix({required this.latitude, required this.longitude, required this.accuracyM, required this.capturedAt});
+  const Fix({required this.latitude, required this.longitude, required this.accuracyM, required this.capturedAt, this.speedMps});
   final double latitude;
   final double longitude;
   final double accuracyM;
   final DateTime capturedAt;
+
+  /// Speed over ground in m/s, when the device reported one.
+  final double? speedMps;
 }
 
 enum PermissionResult { granted, denied, deniedForever, serviceOff, unavailable }
@@ -22,14 +27,16 @@ enum PermissionResult { granted, denied, deniedForever, serviceOff, unavailable 
 abstract class PositionSource {
   Future<PermissionResult> requestPermission();
 
-  /// Readings as the rider moves.
-  Stream<Fix> watch();
+  /// Readings as the rider moves. [saving] asks for the battery-saving profile: balanced accuracy and about one reading
+  /// a minute instead of full accuracy every 10 s or 10 m.
+  Stream<Fix> watch({bool saving = false});
 
   /// One fresh reading now, for a rider who is standing still and so gets no new readings from [watch].
   Future<Fix> current();
 }
 
-/// Foreground-only device location at high accuracy, asking for a new reading about every 10 s or 10 m.
+/// Foreground-only device location: full accuracy about every 10 s or 10 m, or balanced accuracy about once a minute
+/// while saving battery. Intervals are hints to the device; [LocationSharing] spaces the points it sends itself.
 class DevicePositionSource implements PositionSource {
   const DevicePositionSource();
 
@@ -46,10 +53,13 @@ class DevicePositionSource implements PositionSource {
   }
 
   @override
-  Stream<Fix> watch() {
+  Stream<Fix> watch({bool saving = false}) {
+    final accuracy = saving ? LocationAccuracy.medium : LocationAccuracy.high;
+    final distance = saving ? 0 : 10;
     final settings = !kIsWeb && defaultTargetPlatform == TargetPlatform.android
-        ? AndroidSettings(accuracy: LocationAccuracy.high, distanceFilter: 10, intervalDuration: const Duration(seconds: 10))
-        : const LocationSettings(accuracy: LocationAccuracy.high, distanceFilter: 10);
+        ? AndroidSettings(accuracy: accuracy, distanceFilter: distance,
+            intervalDuration: saving ? const Duration(seconds: 60) : const Duration(seconds: 10))
+        : LocationSettings(accuracy: accuracy, distanceFilter: distance);
     // A reading can be briefly unavailable (indoors, a tunnel, a browser between readings); the watch carries on, so
     // only a withdrawn permission or switched-off location ends it.
     return Geolocator.getPositionStream(locationSettings: settings)
@@ -61,7 +71,8 @@ class DevicePositionSource implements PositionSource {
   Future<Fix> current() async => _fix(await Geolocator.getCurrentPosition(
     locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 20))));
 
-  static Fix _fix(Position p) => Fix(latitude: p.latitude, longitude: p.longitude, accuracyM: p.accuracy, capturedAt: p.timestamp);
+  static Fix _fix(Position p) => Fix(latitude: p.latitude, longitude: p.longitude, accuracyM: p.accuracy, capturedAt: p.timestamp,
+    speedMps: p.hasSpeed ? p.speed : null);
 }
 
 enum SharingPhase {
@@ -71,29 +82,48 @@ enum SharingPhase {
   starting,
   /// Permission was refused, so nothing was sent and consent was not granted.
   denied,
-  /// Consent granted, no usable reading yet.
+  /// Consent granted, no location has reached the server yet.
   waitingForFix,
-  /// At least one point reached the server.
+  /// At least one location reached the server.
   sharing,
+  /// The service could not be reached. The location watch is paused and the locations not yet sent wait on this phone;
+  /// they are tried again every 15 s for up to 5 minutes, and sharing carries on once they are all sent.
+  paused,
   /// Collection stopped after a failure.
   failed,
-  /// Stopping and revoking consent.
+  /// Stopping, deleting the waiting locations and revoking consent.
   stopping,
-  /// Stopped on the phone, but the server did not confirm the revocation.
+  /// Stopped on the phone, but the server did not confirm the revocation, or waiting locations could not be deleted.
   revokeUncertain,
 }
 
 /// Shares this rider's position on one active ride while the live screen is open: explicit start, OS permission,
-/// separate ride consent, then one point at a time. A failed upload stops collection rather than pretending to sync.
+/// separate ride consent, then every location is saved on the phone before it is sent and removed once the server
+/// stored it ([ADR-064](../../../docs/01-architecture/architecture-decisions/ADR-064-flutter-location-outage-and-battery.md)).
+/// When the service cannot be reached, collection pauses while the saved locations are retried for up to five minutes;
+/// any other failure stops collection rather than pretending to sync.
 class LocationSharing extends ChangeNotifier {
+  /// [identity] is the signed-in account. With it, waiting locations are kept in encrypted storage under that account,
+  /// so they survive the app being closed unexpectedly and leave with the account's other data; without it they are
+  /// kept in memory only.
+  ///
+  /// The checks for retries, quiet riders and the battery-saving probe run every [tick]; tests shorten it.
   LocationSharing({required this.api, required this.communityId, required this.rideId,
-    this.source = const DevicePositionSource(), DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
+    this.source = const DevicePositionSource(), String? identity, LocationQueue? queue, DateTime Function()? clock,
+    Duration tick = retryEvery})
+      : queue = queue ?? (identity == null ? MemoryLocationQueue() : LocationQueue.platform()),
+        _scope = '${identity ?? 'local'}.$communityId.$rideId',
+        _clock = clock ?? DateTime.now,
+        _tickEvery = tick;
 
   final ApiClient api;
   final String communityId;
   final String rideId;
   final PositionSource source;
+  final LocationQueue queue;
+  final String _scope;
   final DateTime Function() _clock;
+  final Duration _tickEvery;
 
   /// Readings this coarse are not sent (the API accepts up to 10 km, which says nothing useful about a rider).
   static const maxAccuracyM = 1000.0;
@@ -106,12 +136,21 @@ class LocationSharing extends ChangeNotifier {
   /// keeps a waiting rider's position current for the group.
   static const quietAfter = Duration(seconds: 60);
 
+  /// How often waiting locations are tried again while paused, and how long they are tried before sharing stops.
+  static const retryEvery = Duration(seconds: 15);
+  static const pauseLimit = Duration(minutes: 5);
+
+  /// The least time between two locations that are sent, at full accuracy and while saving battery. The device delivers
+  /// readings more often than this (every 10 m on iPhone), and the group needs no more.
+  static const minGap = Duration(seconds: 9);
+  static const savingGap = Duration(seconds: 55);
+
   SharingPhase phase = SharingPhase.off;
   String? problem;
   /// The latest usable reading from this phone, sent or not.
   Fix? lastFix;
 
-  /// The latest reading the server stored, and when it stored it.
+  /// The latest location the server stored, and when it stored it.
   Fix? lastSent;
   DateTime? lastReceivedAt;
 
@@ -124,18 +163,43 @@ class LocationSharing extends ChangeNotifier {
   int _trailPoints = 0;
 
   StreamSubscription<Fix>? _subscription;
-  Timer? _quiet;
+  Timer? _tick;
   Timer? _afterMargin;
   bool _marginRetried = false;
   bool _reading = false;
   DateTime? _lastReading;
   DateTime? _grantedAt;
   Fix? _anchor;
-  Fix? _queued;
-  bool _uploading = false;
   bool _disposed = false;
 
-  bool get active => phase == SharingPhase.starting || phase == SharingPhase.waitingForFix || phase == SharingPhase.sharing;
+  /// Locations saved on this phone and not yet stored by the server, oldest first.
+  final List<QueuedPoint> _pending = [];
+  /// Locations an earlier, interrupted session left on this phone.
+  final Set<String> _replayed = {};
+  /// The latest write of [_pending]; writes run one after another so an older list never replaces a newer one.
+  Future<void> _saved = Future<void>.value();
+  /// Counts starts and stops, so work begun for an earlier session is ignored when it finishes.
+  int _run = 0;
+  int? _flushing;
+  /// Counts watches, so a replaced watch that has not started yet never does.
+  int _watches = 0;
+  DateTime? _pausedSince;
+  DateTime? _lastQueuedAt;
+  AdaptiveLocation _adaptive = AdaptiveLocation.initial;
+
+  bool get active => phase == SharingPhase.starting || phase == SharingPhase.waitingForFix || phase == SharingPhase.sharing ||
+      phase == SharingPhase.paused;
+
+  bool get _collecting => phase == SharingPhase.waitingForFix || phase == SharingPhase.sharing;
+
+  /// How many locations wait on this phone to be sent.
+  int get waiting => _pending.length;
+
+  /// Whether the battery-saving profile is on, because the rider has been standing still.
+  bool get saving => _collecting && _adaptive.saving;
+
+  /// Whether waiting locations survive the app being closed (not in a browser).
+  bool get persistent => queue.persistent;
 
   void _set(SharingPhase next, [String? message]) {
     phase = next;
@@ -145,6 +209,8 @@ class LocationSharing extends ChangeNotifier {
 
   Future<void> start() async {
     if (active || phase == SharingPhase.stopping) return;
+    final run = ++_run;
+    bool stale() => _disposed || run != _run;
     _set(SharingPhase.starting);
     PermissionResult permission;
     try {
@@ -152,8 +218,10 @@ class LocationSharing extends ChangeNotifier {
     } catch (_) {
       permission = PermissionResult.unavailable;
     }
-    if (_disposed || phase != SharingPhase.starting) return;
+    if (stale()) return;
     if (permission != PermissionResult.granted) {
+      // Locations an interrupted session left behind are not kept for a rider who no longer allows location.
+      unawaited(_discard());
       _set(SharingPhase.denied, switch (permission) {
         PermissionResult.serviceOff => 'Location is turned off on this device. Turn it on, then try again.',
         PermissionResult.unavailable => 'This device cannot give Groupify its location, so nothing was shared.',
@@ -162,43 +230,109 @@ class LocationSharing extends ChangeNotifier {
       });
       return;
     }
+    List<QueuedPoint> saved;
+    try {
+      saved = await queue.read(_scope);
+      // Locations left by an interrupted session are sent only while that consent still stands; once it was withdrawn
+      // the server would refuse them, and the rider did not agree to share them again.
+      if (saved.isNotEmpty && !await api.locationConsent(communityId, rideId)) {
+        await queue.write(_scope, const []);
+        saved = const [];
+      }
+    } on ApiException catch (error) {
+      if (!stale()) _set(SharingPhase.failed, 'Sharing could not start. ${error.message}');
+      return;
+    } catch (_) {
+      if (!stale()) _set(SharingPhase.failed, 'This phone could not open the locations it saved, so nothing was shared.');
+      return;
+    }
+    if (stale()) return;
     try {
       await api.setLocationConsent(communityId, rideId, true);
     } on ApiException catch (error) {
       // The grant may have reached the server before the failure; taking it back is always allowed.
       unawaited(_revoke());
-      if (!_disposed && phase == SharingPhase.starting) _set(SharingPhase.failed, 'Sharing could not start. ${error.message}');
+      if (!stale()) _set(SharingPhase.failed, 'Sharing could not start. ${error.message}');
       return;
     }
-    if (_disposed || phase != SharingPhase.starting) {
+    if (stale()) {
       // Stopped while consent was being granted: take it back.
       unawaited(_revoke());
       return;
     }
+    _pending
+      ..clear()
+      ..addAll(saved);
+    _replayed
+      ..clear()
+      ..addAll(saved.map((point) => point.sampleId));
     _grantedAt = _clock();
     _marginRetried = false;
     _anchor = null;
     lastFix = null;
     lastSent = null;
     lastReceivedAt = null;
+    _lastQueuedAt = null;
+    _pausedSince = null;
+    _adaptive = AdaptiveLocation.initial;
     if (trails.isEmpty || trails.last.isNotEmpty) trails.add([]);
     _set(SharingPhase.waitingForFix);
+    _watch();
+    _tick = Timer.periodic(_tickEvery, (_) => _onTick());
+    if (_pending.isNotEmpty) unawaited(_flush());
+  }
+
+  /// Watches the device with the current accuracy profile, replacing any earlier watch.
+  void _watch() {
+    final previous = _subscription;
+    _subscription = null;
     _lastReading = _clock();
-    _subscription = source.watch().listen(_onFix, onError: (_) {
-      unawaited(_stopWith(SharingPhase.failed, 'Location permission was withdrawn or location was turned off, so sharing stopped.'));
-    });
-    _quiet = Timer.periodic(const Duration(seconds: 15), (_) {
-      if (active && _clock().difference(_lastReading!) >= quietAfter) unawaited(_readNow());
-    });
+    final watch = ++_watches;
+    void listen() {
+      if (watch != _watches || _disposed || !_collecting) return;
+      _subscription = source.watch(saving: _adaptive.saving).listen(_onFix, onError: (Object _) {
+        unawaited(_stopWith(SharingPhase.failed, 'Location permission was withdrawn or location was turned off, so sharing stopped.'));
+      });
+    }
+    if (previous == null) {
+      listen();
+    } else {
+      // A device stream that is delivering a reading ends only once that delivery is over, and until then the device
+      // hands back the same stream with the earlier settings; so the new watch starts after the old one has ended.
+      unawaited(previous.cancel().catchError((Object _) {}).whenComplete(listen));
+    }
+  }
+
+  void _onTick() {
+    if (_disposed) return;
+    final now = _clock();
+    if (phase == SharingPhase.paused) {
+      if (now.difference(_pausedSince!) >= pauseLimit) {
+        unawaited(_stopWith(SharingPhase.failed,
+          'The connection did not come back within 5 minutes, so sharing stopped and the locations waiting on this phone were deleted.'));
+      } else {
+        unawaited(_flush());
+      }
+      return;
+    }
+    if (!_collecting) return;
+    if (_adaptive.shouldProbe(now)) {
+      // After a while at the saving profile, a full-accuracy watch checks whether the rider has started moving.
+      _adaptive = AdaptiveLocation.probing(now);
+      _watch();
+      if (!_disposed) notifyListeners();
+    } else if (now.difference(_lastReading!) >= quietAfter) {
+      unawaited(_readNow());
+    }
   }
 
   /// Asks the device for one fresh reading.
   Future<void> _readNow() async {
-    if (_reading || !active || _disposed) return;
+    if (_reading || !_collecting || _disposed) return;
     _reading = true;
     try {
       final fix = await source.current();
-      if (active && !_disposed) _onFix(fix);
+      if (_collecting && !_disposed) _onFix(fix);
     } catch (_) {
       // No reading now; the stream, or the next quiet check, may still give one.
     } finally {
@@ -207,17 +341,24 @@ class LocationSharing extends ChangeNotifier {
   }
 
   void _cancelTimers() {
-    _quiet?.cancel();
-    _quiet = null;
+    _tick?.cancel();
+    _tick = null;
     _afterMargin?.cancel();
     _afterMargin = null;
   }
 
   void _onFix(Fix fix) {
-    if (!active) return;
+    if (!_collecting) return;
     final now = _clock();
     _lastReading = now;
     if (fix.accuracyM.isNaN || fix.accuracyM < 0 || fix.accuracyM > maxAccuracyM) return;
+    _use(fix, now);
+    // The profile changes after the reading was used, so the reading that shows the rider stopped is still sent.
+    _adapt(fix, now);
+  }
+
+  /// Shows [fix] as this rider's position and, spaced out, saves and sends it.
+  void _use(Fix fix, DateTime now) {
     // The server only takes points captured after its consent grant and not in the future. The grant time is read on
     // this phone after the server answered, plus a margin for a phone clock that runs slightly behind the server's.
     final earliest = _grantedAt!.add(grantMargin);
@@ -236,44 +377,137 @@ class LocationSharing extends ChangeNotifier {
       }
       return;
     }
-    final captured = fix.capturedAt.isAfter(now) ? now : fix.capturedAt;
-    final reading = Fix(latitude: fix.latitude, longitude: fix.longitude, accuracyM: fix.accuracyM, capturedAt: captured);
+    // The server keeps milliseconds, so the saved copy is exactly what is sent, again and again if need be.
+    final captured = DateTime.parse(canonicalInstant(fix.capturedAt.isAfter(now) ? now : fix.capturedAt));
+    final reading = Fix(latitude: fix.latitude, longitude: fix.longitude, accuracyM: fix.accuracyM, capturedAt: captured,
+      speedMps: fix.speedMps);
     lastFix = reading;
     if (!_disposed) notifyListeners();
-    if (_uploading) {
-      _queued = reading;
-    } else {
-      unawaited(_upload(reading));
+    final previous = _lastQueuedAt;
+    final gap = _adaptive.saving ? savingGap : minGap;
+    // A reading from before the last one sent (a phone clock set back) starts the spacing again.
+    if (previous != null && !captured.isBefore(previous) && captured.difference(previous) < gap) return;
+    _lastQueuedAt = captured;
+    double round(double v, int places) => double.parse(v.toStringAsFixed(places));
+    unawaited(_enqueue(QueuedPoint(sampleId: newRequestKey(), capturedAt: captured, latitude: round(fix.latitude, 6),
+      longitude: round(fix.longitude, 6), accuracyM: round(fix.accuracyM, 2))));
+  }
+
+  /// Moves between full accuracy and the battery-saving profile as the rider stops and starts.
+  void _adapt(Fix fix, DateTime now) {
+    final next = _adaptive.next(fix.speedMps, fix.accuracyM, now);
+    final changed = next.saving != _adaptive.saving;
+    _adaptive = next;
+    if (changed) _watch();
+  }
+
+  /// Saves [point] on the phone, then sends it.
+  Future<void> _enqueue(QueuedPoint point) async {
+    final run = _run;
+    if (_pending.length >= LocationQueue.maxPoints) {
+      await _stopWith(SharingPhase.failed,
+        'Sharing stopped because ${LocationQueue.maxPoints} locations were waiting to be sent from this phone.');
+      return;
+    }
+    _pending.add(point);
+    if (!await _persisted(run)) return;
+    if (run == _run) unawaited(_flush());
+  }
+
+  /// Writes the waiting locations, after any earlier write.
+  Future<void> _persist() {
+    final snapshot = List.of(_pending);
+    final write = _saved.then((_) => queue.write(_scope, snapshot));
+    _saved = write.catchError((Object _) {});
+    return write;
+  }
+
+  /// Saves the waiting locations; a phone that cannot save them stops sharing, since it can no longer keep its promise
+  /// to retry or delete them.
+  Future<bool> _persisted(int run) async {
+    try {
+      await _persist();
+      return true;
+    } catch (_) {
+      if (run == _run && !_disposed) await _stopWith(SharingPhase.failed, 'This phone could not save your location, so sharing stopped.');
+      return false;
     }
   }
 
-  Future<void> _upload(Fix fix) async {
-    _uploading = true;
+  /// Sends the waiting locations oldest first, one at a time, each with its own sample id, so an unclear answer can be
+  /// repeated without the server storing a second copy.
+  Future<void> _flush() async {
+    final run = _run;
+    if (_flushing == run || _disposed || !(_collecting || phase == SharingPhase.paused)) return;
+    _flushing = run;
     try {
-      double round(double v, int places) => double.parse(v.toStringAsFixed(places));
-      final receivedAt = await api.uploadLocation(communityId, rideId, sampleId: newRequestKey(), capturedAt: fix.capturedAt,
-        latitude: round(fix.latitude, 6), longitude: round(fix.longitude, 6), accuracyM: round(fix.accuracyM, 2));
-      lastReceivedAt = receivedAt;
-      lastSent = fix;
-      _addToTrail(fix);
-    } on ApiException catch (error) {
-      _uploading = false;
-      _queued = null;
-      // A stop or a closed screen already ended collection; a late failure must not restart the revocation.
-      if (_disposed || !active) return;
-      await _stopWith(SharingPhase.failed, 'Sharing stopped because a location could not be sent. ${error.message}');
-      return;
+      while (run == _run && !_disposed && _pending.isNotEmpty) {
+        // A location is sent only once it is saved on the phone.
+        await _saved;
+        if (run != _run || _disposed || _pending.isEmpty) return;
+        final point = _pending.first;
+        DateTime receivedAt;
+        try {
+          receivedAt = await api.uploadLocation(communityId, rideId, sampleId: point.sampleId, capturedAt: point.capturedAt,
+            latitude: point.latitude, longitude: point.longitude, accuracyM: point.accuracyM);
+        } on ApiException catch (error) {
+          if (run != _run || _disposed) return;
+          if (error.kind == ApiFailure.network || error.kind == ApiFailure.unavailable || error.kind == ApiFailure.rateLimited) {
+            _pause();
+            return;
+          }
+          if (_replayed.contains(point.sampleId) && (error.kind == ApiFailure.invalid || error.kind == ApiFailure.conflict)) {
+            // A location from an interrupted session that the server no longer takes is dropped, not retried.
+            _pending.removeAt(0);
+            _replayed.remove(point.sampleId);
+            if (!await _persisted(run)) return;
+            continue;
+          }
+          await _stopWith(SharingPhase.failed, 'Sharing stopped because a location could not be sent. ${error.message}');
+          return;
+        }
+        if (run != _run || _disposed) return;
+        _pending.removeAt(0);
+        _replayed.remove(point.sampleId);
+        final sent = Fix(latitude: point.latitude, longitude: point.longitude, accuracyM: point.accuracyM, capturedAt: point.capturedAt);
+        lastSent = sent;
+        lastReceivedAt = receivedAt;
+        _addToTrail(sent);
+        _count(sent);
+        if (phase == SharingPhase.waitingForFix) {
+          _set(SharingPhase.sharing);
+        } else {
+          notifyListeners();
+        }
+        if (!await _persisted(run)) return;
+      }
+      if (run == _run && !_disposed && phase == SharingPhase.paused && _pending.isEmpty) _resume();
+    } finally {
+      if (_flushing == run) _flushing = null;
     }
-    _uploading = false;
-    _count(fix);
-    if (phase == SharingPhase.waitingForFix) {
-      _set(SharingPhase.sharing);
-    } else if (!_disposed) {
-      notifyListeners();
-    }
-    final next = _queued;
-    _queued = null;
-    if (next != null && active) await _upload(next);
+  }
+
+  /// Stops the location watch and keeps the waiting locations for the retries.
+  void _pause() {
+    unawaited(_subscription?.cancel());
+    _subscription = null;
+    _afterMargin?.cancel();
+    _afterMargin = null;
+    _pausedSince ??= _clock();
+    _set(SharingPhase.paused);
+  }
+
+  /// Everything waiting was sent: watch the device again, at full accuracy since the rider may have moved meanwhile.
+  void _resume() {
+    _pausedSince = null;
+    _adaptive = AdaptiveLocation.initial;
+    _set(lastSent == null ? SharingPhase.waitingForFix : SharingPhase.sharing);
+    _watch();
+  }
+
+  /// Tries the waiting locations again now, instead of at the next retry.
+  Future<void> retryNow() async {
+    if (phase == SharingPhase.paused) await _flush();
   }
 
   void _addToTrail(Fix fix) {
@@ -304,25 +538,51 @@ class LocationSharing extends ChangeNotifier {
     }
   }
 
-  /// Stops collection on this phone and revokes the ride consent.
+  /// Stops collection on this phone, deletes the locations waiting on it and revokes the ride consent.
   Future<void> stop() => _stopWith(SharingPhase.off, null);
 
   Future<void> _stopWith(SharingPhase end, String? message) async {
     final wasSharing = phase != SharingPhase.off && phase != SharingPhase.denied;
+    _run++;
     // Cancelling stops delivery at once; waiting for the stream's own cleanup is not needed.
     unawaited(_subscription?.cancel());
     _subscription = null;
     _cancelTimers();
-    _queued = null;
+    _pausedSince = null;
     if (!wasSharing) {
       _set(end, message);
       return;
     }
     _set(SharingPhase.stopping, message);
+    final cleared = await _discard();
     final revoked = await _revoke();
     if (_disposed) return;
-    _set(revoked ? end : SharingPhase.revokeUncertain, revoked ? message
-        : '${message == null ? '' : '$message '}Sharing stopped on this phone, but the server did not confirm it. Try again to make sure.');
+    _finish(end, message, cleared: cleared, revoked: revoked);
+  }
+
+  void _finish(SharingPhase end, String? message, {required bool cleared, required bool revoked}) {
+    if (cleared && revoked) {
+      _set(end, message);
+      return;
+    }
+    _set(SharingPhase.revokeUncertain, [
+      ?message,
+      if (!revoked) 'Sharing stopped on this phone, but the server did not confirm it.',
+      if (!cleared) 'Locations waiting on this phone could not be deleted.',
+      'Try again to make sure.',
+    ].join(' '));
+  }
+
+  /// Deletes the waiting locations, on the phone too. Returns whether the phone confirmed it.
+  Future<bool> _discard() async {
+    _pending.clear();
+    _replayed.clear();
+    try {
+      await _persist();
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<bool> _revoke() async {
@@ -334,24 +594,28 @@ class LocationSharing extends ChangeNotifier {
     }
   }
 
-  /// Retries the revocation after an unconfirmed stop.
+  /// Retries the cleanup after an unconfirmed stop.
   Future<void> confirmStop() async {
     _set(SharingPhase.stopping, null);
+    final cleared = await _discard();
     final revoked = await _revoke();
     if (_disposed) return;
-    _set(revoked ? SharingPhase.off : SharingPhase.revokeUncertain,
-      revoked ? null : 'Sharing stopped on this phone, but the server did not confirm it. Try again to make sure.');
+    _finish(SharingPhase.off, null, cleared: cleared, revoked: revoked);
   }
 
   @override
   void dispose() {
     _disposed = true;
+    _run++;
     final subscription = _subscription;
     _subscription = null;
     unawaited(subscription?.cancel());
     _cancelTimers();
-    // Leaving the screen ends sharing; the revocation is attempted after the screen is gone.
-    if (phase != SharingPhase.off && phase != SharingPhase.denied) unawaited(_revoke());
+    // Leaving the screen ends sharing; the cleanup is attempted after the screen is gone.
+    if (phase != SharingPhase.off && phase != SharingPhase.denied) {
+      unawaited(_discard());
+      unawaited(_revoke());
+    }
     super.dispose();
   }
 }

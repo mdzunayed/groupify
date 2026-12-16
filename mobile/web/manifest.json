@@ -1,11 +1,11 @@
 {
-    "name": "groupify",
-    "short_name": "groupify",
+    "name": "Groupify",
+    "short_name": "Groupify",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#0B0B0D",
+    "theme_color": "#0B0B0D",
+    "description": "Groupify helps motorcycle and bicycle communities plan rides, share routes and coordinate during a ride.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

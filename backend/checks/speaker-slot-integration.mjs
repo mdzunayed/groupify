@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { UnauthorizedException } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import pg from 'pg';
+import { assertDocumentedResponse } from './api-contract.mjs';
 
 const require = createRequire(import.meta.url);
 const { AppModule } = require('../dist/app.module.js');
@@ -16,7 +17,7 @@ const { RideParticipationService } = require('../dist/rides/ride-participation.s
 const { SpeakerSlotService } = require('../dist/ptt/speaker-slot.service.js');
 const speakerMigration = require('../migrations/1795410000000_ride_speaker_slot.cjs');
 const priorityMigration = require('../migrations/1795417200000_speaker_member_priority.cjs');
-const leader = 'Bearer speaker-leader', member = 'Bearer speaker-member', coleader = 'Bearer speaker-co-leader';
+const leader = 'Bearer speaker-leader', member = 'Bearer speaker-member', coleader = 'Bearer speaker-co-leader', outsider = 'Bearer speaker-outsider';
 const previous = { NODE_ENV: process.env.NODE_ENV, GROUPIFY_DEV_WS_ENABLED: process.env.GROUPIFY_DEV_WS_ENABLED };
 let app, admin, identities, accounts, community, rides;
 
@@ -37,7 +38,7 @@ after(async () => {
 });
 beforeEach(async () => {
   identities = new Map(); accounts = []; rides = [];
-  for (const actor of [leader, member, coleader]) {
+  for (const actor of [leader, member, coleader, outsider]) {
     const id = (await admin.query('INSERT INTO accounts DEFAULT VALUES RETURNING id')).rows[0].id; accounts.push(id);
     const identity = { provider: 'groupify', issuer: 'mongodb-local', subject: `user_fixture_${id}`, sessionId: 'sess_fixture' };
     identities.set(actor, identity);
@@ -45,7 +46,8 @@ beforeEach(async () => {
       [id, identity.provider, identity.issuer, identity.subject]);
   }
   community = (await app.get(CommunityCreationService).create(leader, 'Speaker fixture')).id;
-  await admin.query("INSERT INTO community_memberships (community_id, account_id, role) VALUES ($1, $2, 'Member'), ($1, $3, 'Co-leader')", [community, accounts[1], accounts[2]]);
+  await admin.query("INSERT INTO community_memberships (community_id, account_id, role) VALUES ($1, $2, 'Member'), ($1, $3, 'Co-leader'), ($1, $4, 'Member')",
+    [community, accounts[1], accounts[2], accounts[3]]);
 });
 afterEach(async () => {
   const communities = (await admin.query('SELECT id FROM communities WHERE created_by = ANY($1::uuid[])', [accounts])).rows.map((row) => row.id);
@@ -182,4 +184,70 @@ test('priority downgrade refuses an occupied control slot', async () => {
   priorityMigration.down({ sql(value) { downSql = value; } });
   await assert.rejects(admin.query(downSql), /Speaker priority rollback requires no active claim/);
   assert.equal((await slot(ride)).speaker_role, 'Member');
+});
+
+async function http(actor, ride, action = 'current', body) {
+  const url = `${await app.getUrl()}/v1/communities/${community}/rides/${ride}/speaker${action === 'current' ? '' : `/${action}`}`;
+  const response = await fetch(url, { method: action === 'current' ? 'GET' : 'POST',
+    headers: { Authorization: actor, ...(body ? { 'Content-Type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  const path = `/v1/communities/{communityId}/rides/{rideId}/speaker${action === 'current' ? '' : `/${action}`}`;
+  return { status: response.status, body: await assertDocumentedResponse(response, path, action === 'current' ? 'get' : 'post') };
+}
+
+test('HTTP floor control shows the holder to every participant but control data only to the holder', async () => {
+  const ride = await activeRide();
+  assert.deepEqual((await http(member, ride)).body, { rideId: ride, speaker: null });
+  const memberSession = randomUUID();
+  const claimed = await http(member, ride, 'claim', { sessionId: memberSession });
+  assert.equal(claimed.status, 200);
+  assert.deepEqual(claimed.body.speaker.control, { sessionId: memberSession, fence: claimed.body.speaker.control.fence });
+  assert.equal(claimed.body.speaker.accountId, accounts[1]); assert.equal(claimed.body.speaker.role, 'Member');
+  const own = (await http(member, ride)).body.speaker;
+  assert.deepEqual(own, claimed.body.speaker);
+  const seen = (await http(leader, ride)).body.speaker;
+  assert.deepEqual(seen, { ...own, control: null });
+  assert.equal((await http(member, ride, 'claim', { sessionId: memberSession })).body.speaker.control.fence, own.control.fence);
+  const before = await slot(ride);
+  await http(leader, ride); await http(member, ride);
+  assert.deepEqual(await slot(ride), before, 'reading never changes the slot');
+
+  const leaderSession = randomUUID();
+  const interrupted = await http(leader, ride, 'claim', { sessionId: leaderSession });
+  assert.equal(interrupted.body.speaker.role, 'Leader');
+  assert.ok(BigInt(interrupted.body.speaker.control.fence) > BigInt(own.control.fence));
+  assert.deepEqual((await http(member, ride)).body.speaker, { ...interrupted.body.speaker, control: null });
+  assert.deepEqual((await http(member, ride, 'release', { sessionId: memberSession, fence: own.control.fence })).body, { released: false });
+  assert.equal((await http(member, ride, 'claim', { sessionId: memberSession })).status, 409);
+  assert.equal((await http(coleader, ride, 'claim', { sessionId: randomUUID() })).status, 409);
+  assert.deepEqual((await http(leader, ride, 'release', { sessionId: leaderSession, fence: interrupted.body.speaker.control.fence })).body, { released: true });
+  assert.deepEqual((await http(coleader, ride)).body, { rideId: ride, speaker: null });
+});
+
+test('an account can release its own claim from an earlier session after reading its control data', async () => {
+  const ride = await activeRide();
+  const lost = randomUUID();
+  await http(member, ride, 'claim', { sessionId: lost });
+  assert.equal((await http(member, ride, 'claim', { sessionId: randomUUID() })).status, 409);
+  const { control } = (await http(member, ride)).body.speaker;
+  assert.equal(control.sessionId, lost);
+  assert.deepEqual((await http(member, ride, 'release', control)).body, { released: true });
+  assert.deepEqual((await http(member, ride, 'release', control)).body, { released: false });
+  assert.equal((await http(member, ride, 'claim', { sessionId: randomUUID() })).status, 200);
+});
+
+test('HTTP floor control requires current active participation and closes with the ride', async () => {
+  const ride = await activeRide();
+  for (const action of ['current', 'claim', 'release']) {
+    const body = action === 'current' ? undefined : action === 'claim' ? { sessionId: randomUUID() } : { sessionId: randomUUID(), fence: '1' };
+    assert.equal((await http(outsider, ride, action, body)).status, 403, action);
+    assert.equal((await http('Bearer unknown', ride, action, body)).status, 401, action);
+  }
+  assert.equal((await http(member, ride, 'claim', { sessionId: 'not-a-session' })).status, 400);
+  assert.equal((await http(member, ride, 'release', { sessionId: randomUUID(), fence: '0' })).status, 400);
+  await http(member, ride, 'claim', { sessionId: randomUUID() });
+  await app.get(RideLifecycleService).end(leader, community, ride);
+  assert.equal((await slot(ride)).speaker_account_id, null);
+  for (const action of ['current', 'claim']) {
+    assert.equal((await http(member, ride, action, action === 'claim' ? { sessionId: randomUUID() } : undefined)).status, 409, action);
+  }
 });

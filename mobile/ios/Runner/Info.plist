@@ -8,6 +8,8 @@
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
 	<string>Groupify</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Groupify opens your photos only when you choose a profile picture.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Groupify shares your location with riders on your ride only while you choose to share it on the live ride screen.</string>
 	<key>CFBundleExecutable</key>

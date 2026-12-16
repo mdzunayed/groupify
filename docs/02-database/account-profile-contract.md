@@ -73,6 +73,9 @@ requiredness/timing and asset delivery remain review decisions.
 - `vehicleDescription`: optional plain text, NFC/trim, no control characters,
   at most 160 code points; explicit null clears it, omission preserves it on PATCH.
   Empty normalized text becomes null. No plate/document/location fields are added.
+- `memberSince`: read-only, the month the account was created, in UTC, as `YYYY-MM` (design 13's "Joined Jan 2024").
+  It comes from `accounts.created_at`, so it needs no stored profile field, and only its month leaves the server. It is
+  returned to the profile's owner only, never in the community member routes.
 - `photoAssetId`: read-only in this first draft of profile text operations.
   Photo upload/attachment requires a separate owned-asset, media validation,
   access and deletion contract. No client-supplied URL or unverified asset ID is
@@ -91,7 +94,7 @@ production provider is not selected by the generic draft bearer scheme.
 | `POST /v1/accounts/bootstrap` | Identity-derived, idempotent explicit bootstrap; 201 newly created, 200 existing active account. Deactivated/purging link returns 403, never a fresh replacement account. No body-supplied subject/account ID. |
 | `GET /v1/me` | Minimal lifecycle summary for the mapped self: ID, state, version and current deletion cycle/deadline when applicable. No profile/phone/provider claims. Allowing this limited self-service read while inactive requires review; it grants no product activity. |
 | `POST /v1/me/profile` | Active self only; create one profile from required name/type and optional vehicle description; 201 or 409 if it exists. Photo storage remains blocked. |
-| `GET /v1/me/profile` | Active self only; 200 profile or 404 when absent. No `/users/{id}` lookup, leader editing or community-wide visibility is proposed. |
+| `GET /v1/me/profile` | Active self only; 200 profile or 404 when absent. No `/users/{id}` lookup or leader editing. Members of the same community see only the display name and picture, through the community member routes ([ADR-073](../01-architecture/architecture-decisions/ADR-073-member-names.md)). |
 | `PATCH /v1/me/profile` | Active self only, existing profile, strong `If-Match` ETag; reject missing precondition (428), stale version (409), immutable/unknown fields (400). Omitted fields unchanged; explicit vehicle null clears it. |
 | `POST /v1/me/deletion` | Verified self plus approved action-bound reauthentication proof; atomically deactivate and create one deletion cycle. 202 means durable deactivation and scheduled erasure, not completed deletion. Repeated calls cannot extend the deadline. |
 | `POST /v1/me/recovery` | Explicit self recovery with fresh, approved, purpose/cycle-bound proof and current cycle ID; only before the deadline, under a row lock. 200 on successful activation. Never recover automatically during login/bootstrap. |

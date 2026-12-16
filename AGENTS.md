@@ -1,41 +1,38 @@
-This is an Expo/React Native mobile application. Prioritize mobile-first patterns, performance, and cross-platform compatibility.
+Groupify is a Flutter app (`mobile/`) on a NestJS backend (`backend/`), built for riders in Bangladesh first. The earlier
+Expo app was removed once the Flutter app covered it
+([ADR-066](docs/01-architecture/architecture-decisions/ADR-066-remove-expo-app.md)).
 
-## Expo has changed — do not trust your training data
+## Flutter app (`mobile/`)
 
-Expo ships breaking changes every SDK release. APIs you remember are likely renamed, moved, or removed. Before writing any code that touches an Expo, EAS, or React Native API:
-
-1. Read the major version of the `expo` package in `package.json`.
-2. Fetch the matching versioned docs: `https://docs.expo.dev/versions/v<major>.0.0/`
-3. For anything else, fetch https://docs.expo.dev/llms.txt — an index of all Expo docs with corrections to common LLM misconceptions. Follow its links to the specific page you need; never answer from memory.
-
-## Commands
-
-Use `bunx` instead of `npx` if the project uses bun (`bun.lock` present).
+Flutter 3.50.3 with Dart 3.14; CI installs exactly this version. From `mobile/`:
 
 ```bash
-npx expo install <package>  # ALWAYS use instead of npm/yarn/pnpm/bun add — resolves SDK-compatible versions
-npx expo start              # start the dev server
-npx expo lint               # lint
-npx tsc --noEmit            # typecheck
-npx expo-doctor             # diagnose dependency and config issues
-npx expo install --fix      # fix incompatible package versions
+flutter pub get
+flutter analyze
+flutter test
+flutter run --dart-define=GROUPIFY_API_URL=http://127.0.0.1:3000   # see mobile/README.md for web and Android
 ```
 
-Run lint and typecheck before declaring any task done.
+- Screens follow `design/Groupify app screens-page by page`, one screen at a time.
+- Never show invented numbers. When the backend has no data, show "—" or "Coming soon".
+- The Android and iOS projects in `mobile/android` and `mobile/ios` are checked in and edited directly. App icons and launch
+  screens come from `assets/brand` through `scripts/export-flutter-launch-assets.sh`.
+- Build-time settings are `--dart-define` values (`mobile/lib/config.dart`); they ship inside the app, so never put a secret
+  in one.
+- Map tiles, place search and road routes come from Geoapify's free plan
+  ([ADR-067](docs/01-architecture/architecture-decisions/ADR-067-geoapify-map-tiles.md),
+  [ADR-068](docs/01-architecture/architecture-decisions/ADR-068-geoapify-place-search.md),
+  [ADR-070](docs/01-architecture/architecture-decisions/ADR-070-road-routes.md)).
+  `GROUPIFY_GEOAPIFY_KEY` is the app's own map key, which ships inside the app like any map key and is restricted in the
+  Geoapify project; never put a server key in the app, and never commit a key.
 
-## Navigation & Routing
+## Backend (`backend/`)
 
-- Use **Expo Router** for all navigation. Routes live in `src/app/` — every file there is a screen, `_layout.tsx` files define navigators. Keep non-route code (components, hooks, utils) outside `src/app/`.
-- Import `Link`, `router`, and `useLocalSearchParams` from `expo-router`.
-- Docs: https://docs.expo.dev/router/introduction.md
-
-## Building with EAS
-
-Use EAS to build, sign, and submit the app in the cloud (`eas build`, `eas submit`) and to ship over-the-air updates (`eas update`) — no local Xcode or Android Studio required. Run EAS CLI as `bunx eas-cli <command>` in Bun projects, or `npx eas-cli@latest <command>` otherwise; substitute that for bare `eas` in docs examples.
-Docs: https://docs.expo.dev/eas/index.md
+Node from `.nvmrc`. From `backend/`: `npm ci`, `npm test`, and `npm run test:integration:docker` for PostGIS, Redis and
+MongoDB. Setup is in `docs/authentication.md` and `backend/README.md`.
 
 ## Rules
 
-- If `ios/` and `android/` directories do not exist, they are generated (Continuous Native Generation). Never create or edit them by hand — configure native behavior in `app.json` and config plugins.
-- Expo Go only includes its bundled native modules. After adding a library with native code, the app needs a development build: `npx expo run:ios|android` locally, or `eas build --profile development`.
-- Prefer recommended Expo modules over third-party libraries, and check your available skills before adding dependencies. Docs: https://docs.expo.dev/versions/latest/index.md
+- Run `flutter analyze` and `flutter test` (and the backend tests for backend changes) before calling work done.
+- Ask the owner before choosing a paid or outside service (maps, voice, login codes), changing the database, or removing a
+  feature.

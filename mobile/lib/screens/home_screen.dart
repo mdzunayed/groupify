@@ -46,9 +46,9 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) _load();
   }
 
-  Future<void> _openLive(CommunityRide item) async {
+  Future<void> _openLive(CommunityRide item, {bool sos = false, bool ptt = false}) async {
     await Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<LiveRideExit>(
-      builder: (_) => LiveRideScreen(community: item.community, rideId: item.ride.id)));
+      builder: (_) => LiveRideScreen(community: item.community, rideId: item.ride.id, openSos: sos, openPtt: ptt)));
     if (mounted) _load();
   }
 
@@ -92,9 +92,10 @@ class _HomeScreenState extends State<HomeScreen> {
           const SizedBox(width: Space.md),
           _QuickAction(icon: Icons.route_outlined, label: 'Join Ride', onTap: () => shell.select(AppTab.rides, rides: RidesFilter.upcoming)),
           const SizedBox(width: Space.md),
-          _QuickAction(icon: Icons.sensors, label: 'PTT', onTap: live == null ? null : () => _openLive(live)),
+          _QuickAction(icon: Icons.sensors, label: 'PTT', onTap: live == null ? null : () => _openLive(live, ptt: true)),
           const SizedBox(width: Space.md),
-          _QuickAction(icon: Icons.warning_amber_rounded, label: 'SOS', danger: true, onTap: live == null ? null : () => _openLive(live)),
+          _QuickAction(icon: Icons.warning_amber_rounded, label: 'SOS', danger: true,
+            onTap: live == null ? null : () => _openLive(live, sos: true)),
         ]),
         if (live == null && overview != null) Padding(padding: const EdgeInsets.only(top: Space.sm),
           child: Text('PTT and SOS turn on when you join a live ride.', style: AppText.caption.copyWith(fontWeight: FontWeight.w400))),
@@ -227,14 +228,17 @@ class _UpcomingCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ride = item.ride;
-    return OutlineCard(onTap: onTap, semanticLabel: '${ride.title} in ${item.community.name}, ${rideWhen(ride.instant)}', child: Row(children: [
+    final joined = joinedText(ride);
+    return OutlineCard(onTap: onTap, semanticLabel: '${ride.title} in ${item.community.name}, ${rideWhen(ride.instant)}'
+        '${joined == null ? '' : ', $joined'}', child: Row(children: [
       Artwork(seed: ride.id, ride: true, width: 76, height: 76),
       const SizedBox(width: Space.lg),
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(ride.title, style: AppText.title, maxLines: 1, overflow: TextOverflow.ellipsis),
         const SizedBox(height: 2),
         Text(rideWhen(ride.instant), style: AppText.muted, maxLines: 1, overflow: TextOverflow.ellipsis),
-        Text(ride.joined ? 'You joined' : item.community.name, style: AppText.muted, maxLines: 1, overflow: TextOverflow.ellipsis),
+        // As in the design, "18 joined" ("18 going" for a planned ride); with nobody going yet, it names its community.
+        Text(joined ?? item.community.name, style: AppText.muted, maxLines: 1, overflow: TextOverflow.ellipsis),
       ])),
       const SizedBox(width: Space.sm),
       Container(width: 52, height: 44, decoration: BoxDecoration(color: AppColors.brand, borderRadius: BorderRadius.circular(Radii.md)),

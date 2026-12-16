@@ -1,11 +1,13 @@
 # Phase 8 map provider evaluation
 
+Update, 2026-12-16: the owner asked for Groupify to be built for free and chose Geoapify's free plan for map tiles ([ADR-067](../01-architecture/architecture-decisions/ADR-067-geoapify-map-tiles.md)); the Flutter maps use it when the build has a Geoapify key. Routing, geocoding and offline rows below are still open, and the 2026-11-23 text is kept as history.
+
 Status: blocked at provider verification on 2026-11-23. The owner approved an OpenStreetMap-based ecosystem and a BDT 2,000–3,000 monthly planning allowance. Individual tile, routing and geocoding providers, any payment, and offline data rights remain unselected. The source tracker requires legal, affordable map use and documented offline routes.
 
 | Component | Current evidence | Decision still needed |
 | --- | --- | --- |
-| Renderer | MapLibre React Native 11.5.1 package identifies an MIT license and compatible Expo/React/React Native peer ranges. Temporary Expo SDK58 Android prebuild succeeds. | Physical Android rendering and accessibility proof. |
-| Tiles | No tile service is configured. The local map style contains no tile source. ADR-005's older MapTiler Flex price cited US$30/month, above the BDT planning allowance before tax; current terms could not be reached. | Current price, commercial permission, Bangladesh coverage, attribution, cache/offline rights and quota. |
+| Renderer | The Flutter app renders with `flutter_map` (BSD-3-Clause), which takes any XYZ raster tile template. The earlier Expo app's MapLibre React Native 11.5.1 was removed with it ([ADR-066](../01-architecture/architecture-decisions/ADR-066-remove-expo-app.md)). | Physical Android rendering and accessibility proof. |
+| Tiles | Geoapify's free plan since 2026-12-16 ([ADR-067](../01-architecture/architecture-decisions/ADR-067-geoapify-map-tiles.md)): `osm-bright` for planning, `dark-matter` for the live ride, `@2x` tiles, with the Geoapify, OpenMapTiles and OpenStreetMap credits. Before that, no tile service was configured. The local map style contains no tile source. ADR-005's older MapTiler Flex price cited US$30/month, above the BDT planning allowance before tax; current terms could not be reached. | A check with the real key on Android, iOS and the web, including Bangladesh coverage on a representative route; offline tile rights. |
 | Routing | The app currently connects saved waypoints by a dotted straight line. It never claims a road route. Openrouteservice was a proposal in ADR-005 only. | Current public/commercial plan, coverage, request limits, data transmission terms and offline geometry rights. |
 | Geocoding | No geocoding request or provider is configured. | Service choice, current commercial terms, query quotas, localization, rate limits, caching and offline result rights. |
 | Offline | No tiles or provider-derived route geometry are cached. | Provider/license permission, cache bounds, device privacy and erasure behavior. |
