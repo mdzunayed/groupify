@@ -3,7 +3,7 @@ import type { Client } from "pg";
 
 import { AccountAuthorizationService } from "../accounts/account-authorization.service";
 
-export type CommunityManagementCapability = "manage_roles" | "manage_membership" | "manage_rides" | "manage_invitations";
+export type CommunityManagementCapability = "manage_roles" | "manage_membership" | "manage_rides" | "manage_invitations" | "manage_profile";
 type CommunityRole = "Leader" | "Co-leader" | "Member";
 export type AuthorizedCommunity = Readonly<{ accountId: string; communityId: string; role: CommunityRole }>;
 
@@ -15,7 +15,7 @@ export class CommunityAuthorizationService {
     operation: (client: Client, context: AuthorizedCommunity) => Promise<T>): Promise<T> {
     return this.withMembership(authorization, communityId, async (client, context) => {
       const leaderAction = capability === "manage_roles" || capability === "manage_membership";
-      const sharedAction = capability === "manage_rides" || capability === "manage_invitations";
+      const sharedAction = capability === "manage_rides" || capability === "manage_invitations" || capability === "manage_profile";
       const permitted = (context.role === "Leader" && (leaderAction || sharedAction)) ||
         (context.role === "Co-leader" && sharedAction);
       if (!permitted) throw new ForbiddenException("Community access is not allowed");

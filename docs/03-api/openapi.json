@@ -875,6 +875,71 @@
         }
       }
     },
+    "/v1/communities/{communityId}/description": {
+      "put": {
+        "operationId": "replaceCommunityDescription",
+        "tags": [
+          "Communities"
+        ],
+        "summary": "Replace a community's description",
+        "description": "Requires current verified development session, active mapped account and current Leader or Co-leader membership (manage_profile). The description is normalized to NFC, Windows line ends become line feeds, and it is trimmed; it must then be 1 to 300 code points without control characters other than line feeds. An empty text or null clears it. Members read it with /v1/me/communities (ADR-075). No query parameters.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommunityDescriptionInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/CommunityDescription"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
     "/v1/communities/{communityId}/members": {
       "get": {
         "operationId": "listCommunityMembers",
@@ -4055,7 +4120,8 @@
           "id",
           "name",
           "role",
-          "memberCount"
+          "memberCount",
+          "description"
         ],
         "properties": {
           "id": {
@@ -4077,6 +4143,13 @@
             "type": "integer",
             "minimum": 1,
             "description": "The community's members whose accounts are active, including the caller."
+          },
+          "description": {
+            "type": "string",
+            "nullable": true,
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "Written by a Leader or Co-leader (ADR-075); null when there is none."
           }
         }
       },
@@ -4099,6 +4172,41 @@
             "type": "string",
             "format": "uuid",
             "nullable": true
+          }
+        }
+      },
+      "CommunityDescriptionInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "description"
+        ],
+        "properties": {
+          "description": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 2000,
+            "description": "Up to 300 code points after normalization; empty or null clears it."
+          }
+        }
+      },
+      "CommunityDescription": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "description"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true,
+            "minLength": 1,
+            "maxLength": 300
           }
         }
       },
@@ -5719,6 +5827,33 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/MyCommunities"
+            }
+          }
+        }
+      },
+      "CommunityDescription": {
+        "description": "Committed community description.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/CommunityDescription"
             }
           }
         }

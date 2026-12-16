@@ -79,5 +79,6 @@ Records labeled **Proposed** are recommendations for evaluation, not selections 
 | [ADR-072](ADR-072-rider-and-member-counts.md) | In review | Rider counts on rides (riders on an active ride now, everyone who joined a completed one) and member counts on communities, from existing rows, shown where the designs show them |
 | [ADR-073](ADR-073-member-names.md) | In review | Riders' names and pictures shown to the rest of their community: a member list, member pictures and ride participant lists, used on the community page, Ride Details, the live ride, chat and push-to-talk |
 | [ADR-074](ADR-074-ride-leader-label.md) | In review | The rider who planned a ride is shown as its Ride Leader on Ride Details, as the owner chose; a label only, with no new permission |
+| [ADR-075](ADR-075-community-description.md) | In review | An optional community description, approved by the owner: a new column that Leaders and Co-leaders write and members read under the community name |
 
 The [system architecture](../system-architecture.md), [flows](../flows-and-security.md), [operations](../operations-and-testing.md), and [research/cost model](../research-cost-capacity.md) use these records as their decision register. The owner requested work through the roadmap on separate phase branches for review; that request does not itself approve the proposed decisions.

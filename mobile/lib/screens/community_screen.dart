@@ -36,6 +36,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
   String? _membersCursor;
   ApiException? _membersError;
   bool _loadingMembers = false;
+  late String? _description = widget.community.description;
   bool _started = false;
 
   @override
@@ -97,6 +98,14 @@ class _CommunityScreenState extends State<CommunityScreen> {
     }
   }
 
+  Future<void> _editDescription() async {
+    final saved = await showModalBottomSheet<String?>(context: context, isScrollControlled: true, useSafeArea: true,
+      builder: (_) => _DescriptionSheet(communityId: widget.community.id, initial: _description ?? ''));
+    if (saved == null || !mounted) return;
+    setState(() => _description = saved.isEmpty ? null : saved);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(saved.isEmpty ? 'Description removed.' : 'Description saved.')));
+  }
+
   Future<void> _loadMore() async {
     if (_ridesCursor == null || _loadingMore) return;
     setState(() => _loadingMore = true);
@@ -141,9 +150,10 @@ class _CommunityScreenState extends State<CommunityScreen> {
         tooltip: 'More',
         icon: const Icon(Icons.more_vert, color: AppColors.text),
         style: IconButton.styleFrom(backgroundColor: Colors.white.withValues(alpha: 0.85), minimumSize: const Size(48, 48)),
-        onSelected: (value) => value == 'plan' ? _createRide() : _load(),
+        onSelected: (value) => switch (value) { 'plan' => _createRide(), 'describe' => _editDescription(), _ => _load() },
         itemBuilder: (_) => [
           if (role.canManage) const PopupMenuItem(value: 'plan', child: Text('Plan a ride')),
+          if (role.canManage) PopupMenuItem(value: 'describe', child: Text(_description == null ? 'Add a description' : 'Edit description')),
           const PopupMenuItem(value: 'refresh', child: Text('Refresh')),
         ],
       )),
@@ -166,9 +176,9 @@ class _CommunityScreenState extends State<CommunityScreen> {
                   style: AppText.muted),
               ]))),
           ])),
-          Text(role.canManage
+          Text(_description ?? (role.canManage
               ? 'You can plan rides here and start them when your group is ready.'
-              : 'Rides your leaders plan show up here. Join a live ride to ride together.', style: AppText.body.copyWith(color: AppColors.textMuted)),
+              : 'Rides your leaders plan show up here. Join a live ride to ride together.'), style: AppText.body.copyWith(color: AppColors.textMuted)),
           const SizedBox(height: Space.lg),
           Row(children: [
             Expanded(child: Semantics(label: 'You are a ${role.label} of this community', excludeSemantics: true, child: OutlinedButton.icon(
@@ -369,5 +379,61 @@ class RideStatusPill extends StatelessWidget {
     return Container(padding: const EdgeInsets.symmetric(horizontal: Space.sm, vertical: 2),
       decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(999)),
       child: Text(label, style: TextStyle(fontFamily: 'Montserrat', fontSize: 12, fontWeight: FontWeight.w700, color: fg)));
+  }
+}
+
+/// Writes the community description. Pops with the saved text, '' when it was cleared, or null when nothing was saved.
+class _DescriptionSheet extends StatefulWidget {
+  const _DescriptionSheet({required this.communityId, required this.initial});
+  final String communityId;
+  final String initial;
+
+  @override
+  State<_DescriptionSheet> createState() => _DescriptionSheetState();
+}
+
+class _DescriptionSheetState extends State<_DescriptionSheet> {
+  late final _text = TextEditingController(text: widget.initial);
+  bool _saving = false;
+  String? _error;
+
+  static const maxLength = 300;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    setState(() { _saving = true; _error = null; });
+    try {
+      final saved = await AuthScope.read(context).api.setCommunityDescription(widget.communityId, _text.text);
+      if (mounted) Navigator.of(context).pop(saved ?? '');
+    } on ApiException catch (error) {
+      if (mounted) setState(() { _saving = false; _error = error.message; });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final length = _text.text.trim().characters.length;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(Space.xl, Space.xl, Space.xl, Space.xl + MediaQuery.viewInsetsOf(context).bottom),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Semantics(header: true, child: const Text('Community description', style: AppText.section)),
+        const SizedBox(height: Space.xs),
+        const Text('Every member sees this under the community name.', style: AppText.muted),
+        const SizedBox(height: Space.lg),
+        TextField(controller: _text, autofocus: true, minLines: 3, maxLines: 6, enabled: !_saving,
+          textCapitalization: TextCapitalization.sentences,
+          onChanged: (_) => setState(() {}),
+          decoration: InputDecoration(hintText: 'What is this community about?', errorText: _error,
+            counterText: '$length / $maxLength')),
+        const SizedBox(height: Space.lg),
+        FilledButton(onPressed: _saving || length > maxLength ? null : _save,
+          child: Text(_saving ? 'Saving…' : length == 0 && widget.initial.isNotEmpty ? 'Remove description' : 'Save')),
+      ]),
+    );
   }
 }

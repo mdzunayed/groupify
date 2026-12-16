@@ -36,7 +36,7 @@ extension CommunityRoleLabel on CommunityRole {
 }
 
 class Community {
-  Community({required this.id, required this.name, required this.role, this.memberCount});
+  Community({required this.id, required this.name, required this.role, this.memberCount, this.description});
   final String id;
   final String name;
   final CommunityRole role;
@@ -45,8 +45,11 @@ class Community {
   /// such as right after creating a community.
   final int? memberCount;
 
+  /// What the community is about, written by a Leader or Co-leader (ADR-075); null when there is none.
+  final String? description;
+
   factory Community.fromJson(Map<String, dynamic> json) => Community(id: json['id'] as String, name: json['name'] as String,
-    role: parseRole(json['role']), memberCount: (json['memberCount'] as num?)?.toInt());
+    role: parseRole(json['role']), memberCount: (json['memberCount'] as num?)?.toInt(), description: json['description'] as String?);
 }
 
 /// A community member as the other members see them (ADR-073): the name and picture from the rider's own profile.

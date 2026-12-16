@@ -14,6 +14,7 @@ const { DevelopmentIdentityService } = require("../dist/identity/development-ide
 const { CommunityCreationService } = require("../dist/communities/community-creation.service.js");
 const { ActiveRideAuthorizationService } = require("../dist/rides/active-ride-authorization.service.js");
 const migration = require("../migrations/1795395600000_ride_workflows.cjs");
+const descriptionMigration = require("../migrations/1796136000000_community_description.cjs");
 const first = "Bearer workflow-leader", second = "Bearer workflow-co-leader", member = "Bearer workflow-member";
 const scope = "/v1/communities/{communityId}/rides";
 const eventScope = "/v1/communities/{communityId}/ride-events";
@@ -104,7 +105,7 @@ async function route(id, input, actor = first) {
 
 test("current memberships support discovery, route editing, explicit participation and completed history", async () => {
   const mine = await checked(await request("/v1/me/communities", "GET", undefined, member), 200, "/v1/me/communities");
-  assert.deepEqual(mine, { communities: [{ id: community, name: "Workflow fixture", role: "Member", memberCount: 3 }], nextCursor: null });
+  assert.deepEqual(mine, { communities: [{ id: community, name: "Workflow fixture", role: "Member", memberCount: 3, description: null }], nextCursor: null });
   const ride = await draft(randomUUID(), { mode: "immediate", title: "Sunday Hills Ride", vehicleType: "motorcycle" });
   assert.equal(ride.title, "Sunday Hills Ride"); assert.equal(ride.vehicleType, "motorcycle");
   const planned = await detail(ride.id, member);
@@ -259,6 +260,47 @@ test("ride participants are named by role and join order, and a finished ride ke
   await checked(await request(`${base(ride.id)}/participants`, "GET", undefined, second), 403, participantsPath);
   const other = await fixtureCommunity(first);
   await checked(await request(`/v1/communities/${other}/rides/${ride.id}/participants`), 404, participantsPath);
+});
+
+test("leaders and co-leaders write the community description that every member reads", async () => {
+  const descriptionPath = "/v1/communities/{communityId}/description";
+  const describe = (description, actor = first, headers = {}) =>
+    request(`/v1/communities/${community}/description`, "PUT", { description }, actor, headers);
+  const read = async (actor = member) =>
+    (await checked(await request("/v1/me/communities", "GET", undefined, actor), 200, "/v1/me/communities")).communities[0].description;
+  assert.equal(await read(), null);
+  const text = "  A community for riders who love mountains,\r\nlong rides, and great company.  ";
+  assert.deepEqual(await checked(await describe(text), 200, descriptionPath, "put"),
+    { id: community, description: "A community for riders who love mountains,\nlong rides, and great company." });
+  assert.equal(await read(), "A community for riders who love mountains,\nlong rides, and great company.");
+  // Co-leaders may change it; Members may not, and nothing changes when they try.
+  await checked(await describe("Cafe\u0301 rides every Friday", second), 200, descriptionPath, "put");
+  assert.equal(await read(), "Café rides every Friday");
+  await checked(await describe("Mine now", member), 403, descriptionPath, "put");
+  // 300 code points fit; more, other control characters, other types and extra fields do not.
+  const longest = "\u{1f3cd}".repeat(300);
+  await checked(await describe(longest), 200, descriptionPath, "put");
+  assert.equal(await read(), longest);
+  for (const value of ["x".repeat(301), "tab\there", "bell\u0007", 42, ["text"]]) {
+    await checked(await describe(value), 400, descriptionPath, "put");
+  }
+  await checked(await request(`/v1/communities/${community}/description`, "PUT", { description: "x", name: "y" }), 400, descriptionPath, "put");
+  await checked(await request(`/v1/communities/${community}/description?x=1`, "PUT", { description: "x" }), 400, descriptionPath, "put");
+  await checked(await describe("x", first, { "Content-Type": "text/plain" }), 415, descriptionPath, "put");
+  assert.equal(await read(), longest);
+  // The database refuses to drop descriptions it holds; an empty text clears it.
+  const down = (() => { let value; descriptionMigration.down({ sql: (text) => { value = text; } }); return value; })();
+  await admin.query("BEGIN");
+  try {
+    await assert.rejects(admin.query(down), (error) => error.code === "P0001" &&
+      error.message === "Community description rollback requires communities without descriptions");
+  } finally { await admin.query("ROLLBACK"); }
+  assert.deepEqual(await checked(await describe("   "), 200, descriptionPath, "put"), { id: community, description: null });
+  await checked(await describe(null, second), 200, descriptionPath, "put");
+  assert.equal(await read(), null);
+  // Outsiders cannot write it.
+  const other = await fixtureCommunity(member);
+  await checked(await request(`/v1/communities/${other}/description`, "PUT", { description: "x" }, first), 403, descriptionPath, "put");
 });
 
 test("participant history excludes unjoined rides, requires current membership and keeps scoped cursors", async () => {

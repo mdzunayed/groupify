@@ -134,8 +134,8 @@ async function deniedManagement(communityId, capability, status = 403) {
 
 test("the approved management capability matrix uses the current community role", async () => {
   const community = await create();
-  const all = ["manage_roles", "manage_membership", "manage_rides", "manage_invitations"];
-  for (const [role, grants] of [["Leader", all], ["Co-leader", ["manage_rides", "manage_invitations"]], ["Member", []]]) {
+  const all = ["manage_roles", "manage_membership", "manage_rides", "manage_invitations", "manage_profile"];
+  for (const [role, grants] of [["Leader", all], ["Co-leader", ["manage_rides", "manage_invitations", "manage_profile"]], ["Member", []]]) {
     await admin.query("UPDATE community_memberships SET role = $1 WHERE community_id = $2 AND account_id = $3", [role, community.id, accountId]);
     for (const capability of all) {
       if (!grants.includes(capability)) { await deniedManagement(community.id, capability); continue; }

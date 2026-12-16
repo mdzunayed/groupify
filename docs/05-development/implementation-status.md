@@ -29,6 +29,15 @@ See the newest dated entry for `task/p5-retention-policy-contract` and the
 historical commit snapshots; later recorded hosted results supersede their earlier
 pending CI statements. Implementations remain in review; acceptance belongs to the owner.
 
+## 2026-12-16 — Community description
+
+With the owner's approval, communities gain an optional description
+([ADR-075](../01-architecture/architecture-decisions/ADR-075-community-description.md)). This adds one nullable column, and
+its rollback is refused while any description is set. Leaders and Co-leaders write it through a new route, and members
+read it with their community list. The community page shows it under the name as in design 06, with an "Add a
+description" or "Edit description" sheet for Leaders and Co-leaders. Backend unit (86) and database (183) checks and app
+tests (167) passed; the container smoke check runs in CI.
+
 ## 2026-12-16 — Ride Leader on Ride Details
 
 The owner chose to show the rider who planned a ride as its Ride Leader

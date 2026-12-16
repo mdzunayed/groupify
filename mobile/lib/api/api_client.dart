@@ -213,6 +213,12 @@ class ApiClient {
     return _parse(() => Community.fromJson(data as Map<String, dynamic>));
   }
 
+  /// Replaces the community description (Leader or Co-leader). Empty text clears it; the server's tidied text is returned.
+  Future<String?> setCommunityDescription(String communityId, String text) async {
+    final data = await _json('PUT', '/v1/communities/$communityId/description', body: {'description': text});
+    return _parse(() => data['description'] as String?);
+  }
+
   /// One page (up to 50) of a community's members, Leader first, then Co-leaders, then Members.
   Future<Page<Member>> members(String communityId, {String? after}) async {
     final data = await _json('GET', '/v1/communities/$communityId/members${_cursor(after)}');

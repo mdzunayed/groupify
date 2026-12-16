@@ -18,6 +18,7 @@ same generic 403; malformed UUIDs yield safe 400 after account verification.
 | `manage_membership` | Leader |
 | `manage_rides` | Leader, Co-leader |
 | `manage_invitations` | Leader, Co-leader |
+| `manage_profile` | Leader, Co-leader: edit the community description ([ADR-075](../01-architecture/architecture-decisions/ADR-075-community-description.md)) |
 
 Other grants are absent. Unknown runtime capabilities fail closed even if the caller
 is Leader. Member's active-ride chat/PTT/SOS/location capabilities require separate
