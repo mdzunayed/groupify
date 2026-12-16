@@ -6,6 +6,7 @@ import '../api/models.dart';
 import '../theme.dart';
 import 'common.dart';
 import 'map_imagery.dart';
+import 'place_search.dart';
 import 'route_preview.dart';
 
 /// A route being edited: breakpoints in riding order and an optional destination.
@@ -91,13 +92,17 @@ RidePoint roundedPoint(double latitude, double longitude) {
 
 String coordinates(RidePoint point) => '${point.latitude.toStringAsFixed(4)}, ${point.longitude.toStringAsFixed(4)}';
 
-/// Route planning body: what a map tap adds, the map (or a plain canvas when no tile provider is set up),
-/// coordinate entry and the ordered stop list.
+/// Route planning body: what a search pick or map tap adds, place search and the map (or a plain canvas when the build
+/// has no map key), coordinate entry and the ordered stop list.
 class RoutePlanner extends StatefulWidget {
-  const RoutePlanner({super.key, required this.draft, this.enabled = true, this.initialTarget = RouteTarget.destination});
+  const RoutePlanner({super.key, required this.draft, this.enabled = true, this.initialTarget = RouteTarget.destination,
+    this.search});
   final RouteDraft draft;
   final bool enabled;
   final RouteTarget initialTarget;
+
+  /// Place search; by default the build's, which needs the map key.
+  final PlaceSearch? search;
 
   @override
   State<RoutePlanner> createState() => RoutePlannerState();
@@ -105,8 +110,48 @@ class RoutePlanner extends StatefulWidget {
 
 class RoutePlannerState extends State<RoutePlanner> {
   late RouteTarget _target = widget.initialTarget;
+  PlaceSearch? _ownSearch;
+  final _map = MapController();
+  var _mapReady = false;
 
   set target(RouteTarget value) => setState(() => _target = value);
+
+  PlaceSearch? get _search => widget.search ?? _ownSearch;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.search == null) _ownSearch = PlaceSearch.fromBuild();
+  }
+
+  @override
+  void dispose() {
+    _ownSearch?.close();
+    _map.dispose();
+    super.dispose();
+  }
+
+  /// Where search ranks places from: the middle of the map, else the last stop, else Dhaka.
+  RidePoint _near() {
+    if (_mapReady) {
+      final center = _map.camera.center;
+      return RidePoint(center.latitude, center.longitude);
+    }
+    final stops = widget.draft.stops;
+    return stops.isEmpty ? RidePoint(_TileMap.fallbackCenter.latitude, _TileMap.fallbackCenter.longitude) : stops.last;
+  }
+
+  void _picked(Place place) {
+    _place(roundedPoint(place.point.latitude, place.point.longitude));
+    if (!_mapReady) return;
+    // Unlike a tap, a search pick can be anywhere, so the map moves to show it with the other stops.
+    final stops = widget.draft.stops.map((p) => LatLng(p.latitude, p.longitude)).toList();
+    if (stops.length > 1) {
+      _map.fitCamera(CameraFit.coordinates(coordinates: stops, padding: const EdgeInsets.all(48), maxZoom: 15));
+    } else if (stops.length == 1) {
+      _map.move(stops.single, 14);
+    }
+  }
 
   void _place(RidePoint point) {
     if (!widget.enabled) return;
@@ -133,8 +178,10 @@ class RoutePlannerState extends State<RoutePlanner> {
     return ListenableBuilder(listenable: widget.draft, builder: (context, _) {
       final draft = widget.draft;
       final imagery = mapImagery;
+      final search = _search;
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(imagery != null ? 'Tap the map to add' : 'Add by coordinates', style: AppText.label),
+        Text(search != null && imagery != null ? 'Search or tap the map to add' : search != null ? 'Search or add by coordinates'
+            : imagery != null ? 'Tap the map to add' : 'Add by coordinates', style: AppText.label),
         const SizedBox(height: Space.sm),
         Wrap(spacing: Space.sm, runSpacing: Space.sm, children: [
           for (final (target, label, icon) in [
@@ -155,8 +202,13 @@ class RoutePlannerState extends State<RoutePlanner> {
             ),
         ]),
         const SizedBox(height: Space.md),
+        if (search != null) ...[
+          PlaceSearchField(search: search, near: _near, onPicked: _picked, enabled: widget.enabled,
+            hint: _target == RouteTarget.destination ? 'Search the destination' : 'Search a breakpoint'),
+          const SizedBox(height: Space.md),
+        ],
         if (imagery != null)
-          _TileMap(draft: draft, imagery: imagery, onTap: _place)
+          _TileMap(draft: draft, imagery: imagery, controller: _map, onReady: () => _mapReady = true, onTap: _place)
         else
           RoutePreview(plan: draft.plan, height: 240),
         const SizedBox(height: Space.sm),
@@ -244,13 +296,15 @@ class _StopRow extends StatelessWidget {
 
 /// Interactive map on Geoapify's light style, only built when the build has a map key.
 class _TileMap extends StatelessWidget {
-  const _TileMap({required this.draft, required this.imagery, required this.onTap});
+  const _TileMap({required this.draft, required this.imagery, required this.controller, required this.onReady, required this.onTap});
   final RouteDraft draft;
   final MapImagery imagery;
+  final MapController controller;
+  final VoidCallback onReady;
   final ValueChanged<RidePoint> onTap;
 
   // Dhaka, the launch market, when there is nothing to centre on.
-  static const _fallbackCenter = LatLng(23.8103, 90.4125);
+  static const fallbackCenter = LatLng(23.8103, 90.4125);
 
   @override
   Widget build(BuildContext context) {
@@ -263,8 +317,10 @@ class _TileMap extends StatelessWidget {
       label: 'Route map with ${draft.breakpoints.length} breakpoints${draft.destination == null ? '' : ' and a destination'}. '
           'Use Enter coordinates to add a stop. ${MapImagery.credit}',
       child: ClipRRect(borderRadius: BorderRadius.circular(Radii.xl), child: SizedBox(height: 320, child: ExcludeSemantics(child: FlutterMap(
+        mapController: controller,
         options: MapOptions(
-          initialCenter: stops.isEmpty ? _fallbackCenter : stops.first,
+          onMapReady: onReady,
+          initialCenter: stops.isEmpty ? fallbackCenter : stops.first,
           initialZoom: stops.isEmpty ? 7 : 11,
           minZoom: 3,
           maxZoom: 18,

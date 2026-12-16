@@ -57,9 +57,12 @@ own key and keep any key meant for a server out of the app, restrict the app key
 filter with the web app's address once it is hosted), and never commit a key. Without a key the maps draw a plain coordinate canvas and make no tile request, and leaders add stops by entering
 coordinates.
 
-With tiles, leaders tap the map to place the destination and breakpoints. Each map shows the credits Geoapify's free plan,
-OpenMapTiles and OpenStreetMap ask for, then folds them into an (i) button after five seconds. Distances everywhere are
-straight lines between stops, not road distances.
+With tiles, leaders tap the map to place the destination and breakpoints, or search for a place: the planner uses
+Geoapify's address autocomplete with the same key, limited to Bangladesh and ranked from the middle of the map
+([ADR-068](../docs/01-architecture/architecture-decisions/ADR-068-geoapify-place-search.md)). It waits for three characters
+and a short pause in typing, because each search costs one of the free plan's daily credits, and what the leader types goes
+to Geoapify. Each map shows the credits Geoapify's free plan, OpenMapTiles and OpenStreetMap ask for, then folds them into an
+(i) button after five seconds. Distances everywhere are straight lines between stops, not road distances.
 
 ### Account tools
 

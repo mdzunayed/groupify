@@ -29,6 +29,14 @@ See the newest dated entry for `task/p5-retention-policy-contract` and the
 historical commit snapshots; later recorded hosted results supersede their earlier
 pending CI statements. Implementations remain in review; acceptance belongs to the owner.
 
+## 2026-12-16 — Place search from Geoapify
+
+With the map key, the route planner searches places in Bangladesh as the leader types, with Geoapify's address
+autocomplete ([ADR-068](../01-architecture/architecture-decisions/ADR-068-geoapify-place-search.md)). A pick sets the
+destination or a breakpoint and moves the map to it. Search waits for three characters and a short pause, shows only the
+latest answer, credits Geoapify and OpenStreetMap, and says when it is not available. Stop names are not saved yet; the
+owner approved that database change for a later pull request.
+
 ## 2026-12-16 — Map tiles from Geoapify
 
 The owner asked for Groupify to be built for free and chose Geoapify's free plan for map tiles

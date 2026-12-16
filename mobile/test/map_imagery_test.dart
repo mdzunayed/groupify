@@ -101,7 +101,7 @@ void main() {
     final draft = RouteDraft();
     await tester.pumpWidget(dense(SingleChildScrollView(child: RoutePlanner(draft: draft)), size: const Size(400, 1200)));
 
-    expect(find.text('Tap the map to add'), findsOneWidget);
+    expect(find.text('Search or tap the map to add'), findsOneWidget);
     final layer = tester.widget<TileLayer>(find.byType(TileLayer));
     expect(layer.urlTemplate, 'https://maps.geoapify.com/v1/tile/osm-bright/{z}/{x}/{y}{r}.png?apiKey=$key');
     expect(layer.resolvedRetinaMode, RetinaMode.server);
