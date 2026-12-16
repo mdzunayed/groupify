@@ -1,8 +1,7 @@
 # ADR-073 — Riders' names and pictures within their community
 
-**Status:** In review. It waits on the owner's answer to "Show riders' names and photos to the rest of their
-community?", which was asked on 2026-12-16 with "Yes, within the community" recommended. This record follows that
-option. It needs no database change or outside service: it reads the profile rows riders already save.
+**Status:** In review. The owner answered "Show riders' names and photos to the rest of their community?" with "Yes,
+within the community" on 2026-12-16, and this record follows that answer. It needs no database change or outside service: it reads the profile rows riders already save.
 
 **Decision.** The designs show who is in a community (06, "Members (248)") and on a ride (09, "Participants (18)"; 10,
 the live ride's Participants tab). Until now the app named other riders only by a short code such as "Rider ·3f2a",
