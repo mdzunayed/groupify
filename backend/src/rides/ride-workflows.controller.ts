@@ -41,7 +41,8 @@ export class RideWorkflowsController {
     const page = await this.queries.history(request.headers.authorization, communityId, pageCursor(request));
     response.setHeader("Cache-Control", "no-store");
     return { role: page.role, rides: page.rides.map((entry) => ({ ride: summary(entry.ride), durationSeconds: entry.durationSeconds,
-      destination: entry.destination === null ? null : stopResponse(entry.destination), breakpointCount: entry.breakpointCount })),
+      destination: entry.destination === null ? null : stopResponse(entry.destination), breakpointCount: entry.breakpointCount,
+      distanceMeters: entry.distanceMeters })),
       nextCursor: page.nextCursor };
   }
 

@@ -7,12 +7,15 @@ import type { RideVehicleType } from "./ride-creation.service";
 type RideRow = { id: string; community_id: string; mode: "immediate" | "scheduled"; scheduled_for: Date | null;
   title: string | null; vehicle_type: RideVehicleType | null; state: "draft" | "active" | "completed"; created_at: Date; started_at: Date | null; ended_at: Date | null; joined: boolean;
   going: boolean; participant_count: number };
-type HistoryRow = RideRow & { destination: { latitude: number; longitude: number; name?: string } | null; breakpoint_count: number };
+type HistoryRow = RideRow & { destination: { latitude: number; longitude: number; name?: string } | null; breakpoint_count: number;
+  distance_m: number | null };
 export type RideSummary = Readonly<{ id: string; communityId: string; mode: RideRow["mode"]; scheduledFor: string | null;
   title: string | null; vehicleType: RideVehicleType | null; state: RideRow["state"]; createdAt: string; startedAt: string | null; endedAt: string | null; joined: boolean;
   going: boolean; participantCount: number }>;
-export type RideHistoryEntry = Readonly<{ ride: RideSummary; durationSeconds: number; destination: HistoryRow["destination"]; breakpointCount: number }>;
-type StatisticsRow = { completed_rides: string; total_duration_seconds: string; latest_ended_at: Date | null };
+export type RideHistoryEntry = Readonly<{ ride: RideSummary; durationSeconds: number; destination: HistoryRow["destination"]; breakpointCount: number;
+  distanceMeters: number | null }>;
+type StatisticsRow = { completed_rides: string; total_duration_seconds: string; latest_ended_at: Date | null; measured_rides: string;
+  total_distance_m: string };
 // participantCount: on an active ride, the riders on it now (joined and not left, still members, with active accounts, as
 // chat and SOS recipients are chosen); on a completed ride, everyone who joined it; on a planned ride, which cannot be
 // joined yet, the members who said they are going (ADR-076), under the active-ride rule.
@@ -127,7 +130,7 @@ export class RideQueryService {
       if (after !== undefined) uuid(after);
       const result = await client.query<HistoryRow>(`
         SELECT ${columns}, r.route_plan->'destination' AS destination,
-          jsonb_array_length(r.route_plan->'breakpoints')::int AS breakpoint_count
+          jsonb_array_length(r.route_plan->'breakpoints')::int AS breakpoint_count, p.distance_m
         FROM rides r
         JOIN ride_participants p ON p.ride_id = r.id AND p.account_id = $2
         WHERE r.community_id = $1 AND r.state = 'completed'
@@ -139,7 +142,7 @@ export class RideQueryService {
       `, [context.communityId, context.accountId, after ?? null]);
       const rides: readonly RideHistoryEntry[] = Object.freeze(result.rows.slice(0, 50).map((row) => Object.freeze({
         ride: summary(row), durationSeconds: Math.max(0, Math.floor((row.ended_at!.getTime() - row.started_at!.getTime()) / 1000)),
-        destination: row.destination, breakpointCount: row.breakpoint_count,
+        destination: row.destination, breakpointCount: row.breakpoint_count, distanceMeters: row.distance_m,
       })));
       return Object.freeze({ role: context.role, rides, nextCursor: result.rows.length > 50 ? rides[49].ride.id : null });
     });
@@ -151,17 +154,19 @@ export class RideQueryService {
         SELECT COUNT(*)::text AS completed_rides,
           COALESCE(SUM(GREATEST(0, FLOOR(EXTRACT(EPOCH FROM
             (date_trunc('milliseconds', r.ended_at) - date_trunc('milliseconds', r.started_at)))))), 0)::text AS total_duration_seconds,
-          MAX(r.ended_at) AS latest_ended_at
+          MAX(r.ended_at) AS latest_ended_at,
+          COUNT(p.distance_m)::text AS measured_rides, COALESCE(SUM(p.distance_m), 0)::text AS total_distance_m
         FROM rides r JOIN ride_participants p ON p.ride_id = r.id AND p.account_id = $2
         WHERE r.community_id = $1 AND r.state = 'completed'
       `, [context.communityId, context.accountId]);
       const row = result.rows[0];
       const count = BigInt(row.completed_rides), duration = BigInt(row.total_duration_seconds);
-      if (count > BigInt(Number.MAX_SAFE_INTEGER) || duration > BigInt(Number.MAX_SAFE_INTEGER)) {
+      const measured = BigInt(row.measured_rides), distance = BigInt(row.total_distance_m);
+      if ([count, duration, measured, distance].some((value) => value > BigInt(Number.MAX_SAFE_INTEGER))) {
         throw new ServiceUnavailableException("Ride statistics are unavailable");
       }
       return Object.freeze({ completedRides: Number(count), totalDurationSeconds: Number(duration),
-        latestRideAt: row.latest_ended_at?.toISOString() ?? null });
+        latestRideAt: row.latest_ended_at?.toISOString() ?? null, measuredRides: Number(measured), totalDistanceMeters: Number(distance) });
     });
   }
 }

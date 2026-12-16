@@ -263,7 +263,8 @@ class ApiClient {
 
   Future<RideStatistics> statistics(String communityId) async {
     final data = await _json('GET', '/v1/communities/$communityId/rides/history/stats');
-    return _parse(() => RideStatistics(completedRides: data['completedRides'] as int, totalDurationSeconds: data['totalDurationSeconds'] as int));
+    return _parse(() => RideStatistics(completedRides: data['completedRides'] as int, totalDurationSeconds: data['totalDurationSeconds'] as int,
+      measuredRides: data['measuredRides'] as int? ?? 0, totalDistanceMeters: data['totalDistanceMeters'] as int? ?? 0));
   }
 
   Future<({CommunityRole role, Ride ride})> ride(String communityId, String rideId) async {

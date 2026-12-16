@@ -16,6 +16,8 @@ const { CommunityCreationService } = require('../dist/communities/community-crea
 const { LocationConsentService } = require('../dist/tracking/location-consent.service.js');
 const migration = require('../migrations/1795402800000_ride_location_consent.cjs');
 const sampleMigration = require('../migrations/1795406400000_ride_location_samples.cjs');
+const distanceMigration = require('../migrations/1796143200000_ride_distance.cjs');
+const { metresBetween } = require('../dist/rides/ride-distance.js');
 const execute = promisify(execFile);
 const leader = 'Bearer consent-leader', member = 'Bearer consent-member';
 const scope = '/v1/communities/{communityId}/rides/{rideId}/location-consent';
@@ -123,6 +125,41 @@ test('leave and end revoke consent transactionally; rejoining requires a fresh e
   assert.equal((await get(id)).consented, false);
   await assert.rejects(service.withConsent(member, community, id, async () => true), (error) => error.status === 409);
   await checked(await request(path(id), 'PUT', { consented: true }), 409, scope, 'put');
+});
+
+test('ending a ride records how far each rider went from the points they shared, once', async () => {
+  const id = await ride(); await action(id, 'start');
+  await action(id, 'join', member); await action(id, 'join', leader); await set(id, true);
+  const granted = (await stored(id)).granted_at.getTime();
+  // Four points about 500 m apart a minute each, a reading 600 m off with 400 m uncertainty, and a 150 km jump in a
+  // minute: only the clean moves count.
+  const points = [[0, 23.8, 10], [60, 23.8045, 10], [90, 23.81, 400], [120, 23.809, 10], [150, 25.2, 10], [180, 23.8135, 10]];
+  for (const [seconds, latitude, accuracy] of points) {
+    await admin.query(`INSERT INTO ride_location_samples (ride_id, account_id, sample_id, captured_at, latitude, longitude, accuracy_m)
+      VALUES ($1, $2, $3, $4, $5, 90.4, $6)`, [id, accounts[1], randomUUID(), new Date(granted + seconds * 1000), latitude, accuracy]);
+  }
+  const clean = [23.8, 23.8045, 23.809, 23.8135].map((latitude) => ({ latitude, longitude: 90.4 }));
+  const expected = Math.round(metresBetween(clean[0], clean[1]) + metresBetween(clean[1], clean[2]) + metresBetween(clean[2], clean[3]));
+  await action(id, 'end');
+  const historyRoute = '/v1/communities/{communityId}/rides/history';
+  const history = async (actor) => checked(await request(`/v1/communities/${community}/rides/history`, 'GET', undefined, actor), 200, historyRoute);
+  const stats = async (actor) => checked(await request(`/v1/communities/${community}/rides/history/stats`, 'GET', undefined, actor), 200,
+    `${historyRoute}/stats`);
+  assert.equal((await history(member)).rides[0].distanceMeters, expected);
+  assert.ok(Math.abs(expected - 1501) < 5, String(expected));
+  assert.deepEqual([(await stats(member)).measuredRides, (await stats(member)).totalDistanceMeters], [1, expected]);
+  // The leader shared nothing, so their distance is not measured rather than 0 km.
+  assert.equal((await history(leader)).rides[0].distanceMeters, null);
+  assert.deepEqual([(await stats(leader)).measuredRides, (await stats(leader)).totalDistanceMeters], [0, 0]);
+  // Ending again changes nothing, and the distance stays after the points are deleted.
+  await action(id, 'end');
+  await admin.query('DELETE FROM ride_location_samples WHERE ride_id = $1', [id]);
+  assert.equal((await history(member)).rides[0].distanceMeters, expected);
+  // Recorded distances are not dropped by a rollback.
+  let down; distanceMigration.down({ sql: (value) => { down = value; } });
+  await admin.query('BEGIN');
+  try { await assert.rejects(admin.query(down), (error) => error.code === 'P0001'); }
+  finally { await admin.query('ROLLBACK'); }
 });
 
 test('membership removal and account deactivation clear old grants before re-entry', async () => {

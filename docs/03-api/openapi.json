@@ -5136,7 +5136,8 @@
           "ride",
           "durationSeconds",
           "destination",
-          "breakpointCount"
+          "breakpointCount",
+          "distanceMeters"
         ],
         "properties": {
           "ride": {
@@ -5178,6 +5179,12 @@
           "breakpointCount": {
             "type": "integer",
             "minimum": 0
+          },
+          "distanceMeters": {
+            "type": "integer",
+            "minimum": 0,
+            "nullable": true,
+            "description": "How far the caller went on this ride, in metres, measured once as it ended from the location points they shared (ADR-077). Null when they shared none."
           }
         }
       },
@@ -5218,7 +5225,9 @@
         "required": [
           "completedRides",
           "totalDurationSeconds",
-          "latestRideAt"
+          "latestRideAt",
+          "measuredRides",
+          "totalDistanceMeters"
         ],
         "properties": {
           "completedRides": {
@@ -5233,6 +5242,16 @@
             "type": "string",
             "format": "date-time",
             "nullable": true
+          },
+          "measuredRides": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Completed rides in this community with a recorded distance for the caller (ADR-077)."
+          },
+          "totalDistanceMeters": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The caller's recorded distance over those rides, in metres. Rides without a recorded distance add nothing."
           }
         }
       },

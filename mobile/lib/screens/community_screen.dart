@@ -308,14 +308,16 @@ class _CommunityScreenState extends State<CommunityScreen> {
         message: 'Rides you join here show up once they finish.'),
       for (final entry in history ?? const <RideHistoryEntry>[]) Padding(padding: const EdgeInsets.only(bottom: Space.md), child: OutlineCard(
         onTap: () => _openRide(entry.ride.id),
-        semanticLabel: 'Completed ${entry.ride.title}, ${rideWhen(entry.ride.endedAt!)}, ${duration(entry.durationSeconds)}',
+        semanticLabel: 'Completed ${entry.ride.title}, ${rideWhen(entry.ride.endedAt!)}, ${duration(entry.durationSeconds)}'
+            '${entry.distanceMeters == null ? '' : ', ${km(entry.distanceMeters! / 1000)}'}',
         child: Row(children: [
           Artwork(seed: entry.ride.id, ride: true, width: 64, height: 64),
           const SizedBox(width: Space.lg),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(entry.ride.title, style: AppText.title),
             Text(rideWhen(entry.ride.endedAt!), style: AppText.muted),
-            Text('${duration(entry.durationSeconds)} · ${entry.breakpointCount} ${entry.breakpointCount == 1 ? 'breakpoint' : 'breakpoints'}',
+            Text([duration(entry.durationSeconds), if (entry.distanceMeters != null) km(entry.distanceMeters! / 1000),
+              '${entry.breakpointCount} ${entry.breakpointCount == 1 ? 'breakpoint' : 'breakpoints'}'].join(' · '),
               style: AppText.muted),
           ])),
           const Icon(Icons.chevron_right, color: AppColors.iconMuted),

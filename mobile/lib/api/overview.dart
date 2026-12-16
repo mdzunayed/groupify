@@ -16,13 +16,16 @@ class CommunityHistory {
 /// Everything the tab screens show, read in one pass from the rider's communities.
 class RiderOverview {
   RiderOverview({required this.communities, required this.moreCommunities, required this.rides, required this.history,
-    required this.completedRides, required this.partial});
+    required this.completedRides, required this.partial, this.measuredRides, this.distanceMeters});
   final List<Community> communities;
   final bool moreCommunities;
   final List<CommunityRide> rides;
   final List<CommunityHistory> history;
   /// Null when a community's statistics could not be read, so the total would be wrong.
   final int? completedRides;
+  /// Completed rides with a recorded distance, and that distance in metres (ADR-077); null like [completedRides].
+  final int? measuredRides;
+  final int? distanceMeters;
   /// True when some communities could not be read: their rides are missing, not empty.
   final bool partial;
 
@@ -46,13 +49,13 @@ Future<RiderOverview> loadOverview(ApiClient api, {bool history = false, bool st
       final rides = await api.rides(community.id);
       final past = history ? await api.history(community.id) : null;
       final stats = statistics ? await api.statistics(community.id) : null;
-      return (community: community, rides: rides.rides.items, past: past?.items ?? const <RideHistoryEntry>[], completed: stats?.completedRides);
+      return (community: community, rides: rides.rides.items, past: past?.items ?? const <RideHistoryEntry>[], stats: stats);
     } on ApiException catch (error) {
       if (error.kind == ApiFailure.authentication) rethrow;
       return null;
     }
   }));
-  final settled = results.whereType<({Community community, List<Ride> rides, List<RideHistoryEntry> past, int? completed})>().toList();
+  final settled = results.whereType<({Community community, List<Ride> rides, List<RideHistoryEntry> past, RideStatistics? stats})>().toList();
   final partial = settled.length != results.length;
   final past = [for (final r in settled) for (final e in r.past) CommunityHistory(e, r.community)]
     ..sort((a, b) => (b.entry.ride.endedAt ?? b.entry.ride.instant).compareTo(a.entry.ride.endedAt ?? a.entry.ride.instant));
@@ -61,7 +64,9 @@ Future<RiderOverview> loadOverview(ApiClient api, {bool history = false, bool st
     moreCommunities: page.nextCursor != null || page.items.length > communityLimit,
     rides: [for (final r in settled) for (final ride in r.rides) CommunityRide(ride, r.community)],
     history: past,
-    completedRides: statistics && !partial ? settled.fold<int>(0, (sum, r) => sum + (r.completed ?? 0)) : null,
+    completedRides: statistics && !partial ? settled.fold<int>(0, (sum, r) => sum + (r.stats?.completedRides ?? 0)) : null,
+    measuredRides: statistics && !partial ? settled.fold<int>(0, (sum, r) => sum + (r.stats?.measuredRides ?? 0)) : null,
+    distanceMeters: statistics && !partial ? settled.fold<int>(0, (sum, r) => sum + (r.stats?.totalDistanceMeters ?? 0)) : null,
     partial: partial,
   );
 }

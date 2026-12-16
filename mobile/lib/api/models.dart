@@ -140,22 +140,32 @@ class Ride {
 }
 
 class RideHistoryEntry {
-  RideHistoryEntry({required this.ride, required this.durationSeconds, required this.breakpointCount});
+  RideHistoryEntry({required this.ride, required this.durationSeconds, required this.breakpointCount, this.distanceMeters});
   final Ride ride;
   final int durationSeconds;
   final int breakpointCount;
+
+  /// How far this rider went, measured from the points they shared as the ride ended (ADR-077); null when they shared
+  /// none, or the server sent none.
+  final int? distanceMeters;
 
   factory RideHistoryEntry.fromJson(Map<String, dynamic> json) => RideHistoryEntry(
     ride: Ride.fromJson(json['ride'] as Map<String, dynamic>),
     durationSeconds: json['durationSeconds'] as int,
     breakpointCount: json['breakpointCount'] as int,
+    distanceMeters: json['distanceMeters'] as int?,
   );
 }
 
 class RideStatistics {
-  RideStatistics({required this.completedRides, required this.totalDurationSeconds});
+  RideStatistics({required this.completedRides, required this.totalDurationSeconds, this.measuredRides = 0,
+    this.totalDistanceMeters = 0});
   final int completedRides;
   final int totalDurationSeconds;
+
+  /// Completed rides with a recorded distance for this rider, and that distance in total.
+  final int measuredRides;
+  final int totalDistanceMeters;
 }
 
 enum RiderType {

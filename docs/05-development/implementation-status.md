@@ -29,6 +29,16 @@ See the newest dated entry for `task/p5-retention-policy-contract` and the
 historical commit snapshots; later recorded hosted results supersede their earlier
 pending CI statements. Implementations remain in review; acceptance belongs to the owner.
 
+## 2026-12-16 — Recorded ride distance
+
+The owner chose to record ride distance next ([ADR-077](../01-architecture/architecture-decisions/ADR-077-ride-distance.md)).
+When a ride ends, the server measures each rider's distance from the points they shared, with the live screen's jitter
+rule and limits on uncertain points and impossible jumps, and keeps it in a new nullable `ride_participants.distance_m`
+column (rollback refused while any is recorded). Ride history and statistics return the rider's own distance and total.
+Profile's km tile now shows the total instead of "—", with a caption on which rides it covers, and past ride cards show
+the distance. Backend unit (91) and database (185) checks and app tests (180) passed; the container smoke check runs in
+CI.
+
 ## 2026-12-16 — "Going" on planned rides
 
 The owner chose "Going" on planned rides next ([ADR-076](../01-architecture/architecture-decisions/ADR-076-ride-going.md)).

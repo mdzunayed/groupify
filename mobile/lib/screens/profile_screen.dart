@@ -80,6 +80,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final vehicle = profile?.vehicleDescription;
     final overview = _overview;
     final rides = overview?.completedRides?.toString() ?? '—';
+    // Distance comes from the location riders share on rides (ADR-077); with none recorded it stays "—", never 0.
+    final measured = overview?.measuredRides ?? 0;
+    final distance = measured > 0 && overview?.distanceMeters != null ? kmTotal(overview!.distanceMeters!) : '—';
+    final completed = overview?.completedRides ?? 0;
     final groups = overview == null ? '—' : '${overview.communities.length}${overview.moreCommunities ? '+' : ''}';
     final shell = ShellScope.of(context);
 
@@ -104,12 +108,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
       OutlineCard(padding: const EdgeInsets.symmetric(vertical: Space.lg), child: IntrinsicHeight(child: Row(children: [
         _Stat(value: rides, label: 'Rides'),
         const VerticalDivider(width: 1, color: AppColors.border),
-        const _Stat(value: '—', label: 'km'),
+        _Stat(value: distance, label: 'km'),
         const VerticalDivider(width: 1, color: AppColors.border),
         _Stat(value: groups, label: 'Groups'),
       ]))),
       Text(_statsFailed || (overview?.partial ?? false) ? 'Some numbers could not be loaded. They show “—” until they can.'
-          : 'Distance shows once rides record it.', textAlign: TextAlign.center, style: AppText.caption.copyWith(fontWeight: FontWeight.w400)),
+          : measured == 0 ? 'Distance counts the location you share on rides.'
+          : measured < completed ? 'Distance counts the $measured of $completed rides where you shared your location.'
+          : 'Distance counts the location you shared on your rides.',
+        textAlign: TextAlign.center, style: AppText.caption.copyWith(fontWeight: FontWeight.w400)),
       Column(children: [
         MenuRow(icon: Icons.route_outlined, label: 'My Rides', onTap: () => shell.select(AppTab.rides, rides: RidesFilter.mine)),
         MenuRow(icon: Icons.people_outline, label: 'Joined Groups', onTap: () => shell.select(AppTab.groups)),

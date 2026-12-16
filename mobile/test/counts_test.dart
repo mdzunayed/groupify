@@ -118,7 +118,8 @@ void main() {
 
     await tester.tap(find.text('Past'));
     await tester.pumpAndSettle();
-    expect(find.text('12 joined · Mountain Riders · ${duration(4800)}'), findsOneWidget);
+    expect(find.text('12 joined · Mountain Riders'), findsOneWidget);
+    expect(find.textContaining(duration(4800)), findsOneWidget);
   });
 
   testWidgets('Home shows how many joined the next ride', (tester) async {

@@ -54,8 +54,11 @@ class _RidesScreenState extends State<RidesScreen> {
         for (final r in overview.upcoming.where((r) => r.ride.yours))
           (ride: r.ride, community: r.community, when: rideWhen(r.ride.instant), detail: r.community.name),
       if (overview != null && _filter == RidesFilter.past)
+        // A finished ride's day, how long it took and, when it was recorded, how far the rider went (ADR-077).
         for (final h in overview.history) (ride: h.entry.ride, community: h.community,
-          when: rideWhen(h.entry.ride.endedAt ?? h.entry.ride.instant), detail: '${h.community.name} · ${duration(h.entry.durationSeconds)}'),
+          when: [shortDate(h.entry.ride.endedAt ?? h.entry.ride.instant), duration(h.entry.durationSeconds),
+            if (h.entry.distanceMeters != null) km(h.entry.distanceMeters! / 1000)].join(' · '),
+          detail: h.community.name),
     ];
     final filter = _query.trim().toLowerCase();
     final visible = filter.isEmpty ? cards

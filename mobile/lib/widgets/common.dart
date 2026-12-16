@@ -339,6 +339,20 @@ double directKm(double lat1, double lon1, double lat2, double lon2) {
 
 String km(double value) => value < 10 ? '${value.toStringAsFixed(1)} km' : '${value.round()} km';
 
+/// A total distance for a stat tile, without the unit: "4.2" under 10 km, then whole kilometres with thousands
+/// separators ("1,260"), as design 13 shows.
+String kmTotal(int metres) {
+  final value = metres / 1000;
+  if (value < 10) return value.toStringAsFixed(1);
+  final digits = value.round().toString();
+  final grouped = StringBuffer();
+  for (var i = 0; i < digits.length; i++) {
+    if (i > 0 && (digits.length - i) % 3 == 0) grouped.write(',');
+    grouped.write(digits[i]);
+  }
+  return grouped.toString();
+}
+
 /// A full-width menu row with an icon, a label and a chevron (Profile design 13). Without [onTap] it shows [detail] instead.
 class MenuRow extends StatelessWidget {
   const MenuRow({super.key, required this.icon, required this.label, this.onTap, this.detail, this.danger = false});
