@@ -3,9 +3,13 @@ import { BadRequestException, ConflictException, HttpException, Injectable, NotF
 import { AccountAuthorizationService } from "../accounts/account-authorization.service";
 
 type RiderType = "motorcycle" | "bicycle";
-export type ProfileText = Readonly<{ profileId: string; displayName: string; riderType: RiderType; vehicleDescription: string | null; version: string }>;
-type StoredProfile = { id: string; display_name: string; rider_type: RiderType; vehicle_description: string | null; version: string };
-const columns = "id, display_name, rider_type, vehicle_description, version::text AS version";
+export type ProfileText = Readonly<{ profileId: string; displayName: string; riderType: RiderType; vehicleDescription: string | null; version: string;
+  memberSince: string }>;
+type StoredProfile = { id: string; display_name: string; rider_type: RiderType; vehicle_description: string | null; version: string;
+  member_since: string };
+// The month the account was created, in UTC; the profile shows "Joined Jan 2024" and needs nothing finer.
+const columns = `id, display_name, rider_type, vehicle_description, version::text AS version,
+  (SELECT to_char(a.created_at AT TIME ZONE 'UTC', 'YYYY-MM') FROM accounts a WHERE a.id = rider_profiles.account_id) AS member_since`;
 
 function invalid(): never { throw new BadRequestException("Profile text is invalid"); }
 function text(value: unknown, maximum: number) {
@@ -37,7 +41,8 @@ function version(ifMatch: unknown) {
   return { profileId: match[1], version: match[2] };
 }
 function result(row: StoredProfile): ProfileText {
-  return Object.freeze({ profileId: row.id, displayName: row.display_name, riderType: row.rider_type, vehicleDescription: row.vehicle_description, version: row.version });
+  return Object.freeze({ profileId: row.id, displayName: row.display_name, riderType: row.rider_type, vehicleDescription: row.vehicle_description, version: row.version,
+    memberSince: row.member_since });
 }
 
 @Injectable()

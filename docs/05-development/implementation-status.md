@@ -29,6 +29,13 @@ See the newest dated entry for `task/p5-retention-policy-contract` and the
 historical commit snapshots; later recorded hosted results supersede their earlier
 pending CI statements. Implementations remain in review; acceptance belongs to the owner.
 
+## 2026-12-16 — "Joined" month on Profile
+
+Profile now reads "Motorcycle rider · Joined Jan 2024" under the name, as design 13 shows "Rider · Joined Jan 2024".
+The rider's own profile response gains a read-only `memberSince`, the month (UTC) their account was created, taken from
+the existing account row with no database change. The vehicle moved to its own line below. Other riders never see the
+month. Backend unit (86) and database (183) checks and app tests (170) passed; the container smoke check runs in CI.
+
 ## 2026-12-16 — Community description
 
 With the owner's approval, communities gain an optional description

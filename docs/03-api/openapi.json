@@ -3527,9 +3527,15 @@
           "displayName",
           "riderType",
           "vehicleDescription",
-          "version"
+          "version",
+          "memberSince"
         ],
         "properties": {
+          "memberSince": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$",
+            "description": "The month the account was created, in UTC (YYYY-MM). Shown as \"Joined Jan 2024\" on the profile; read-only."
+          },
           "displayName": {
             "type": "string",
             "minLength": 1,

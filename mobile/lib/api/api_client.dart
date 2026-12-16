@@ -500,6 +500,7 @@ class ApiClient {
     riderType: json['riderType'] == 'motorcycle' ? RiderType.motorcycle : RiderType.bicycle,
     vehicleDescription: json['vehicleDescription'] as String?,
     etag: etag ?? (throw const FormatException()),
+    memberSince: Profile.parseMonth(json['memberSince']),
   );
 
   /// Saves a JPEG or PNG profile picture of at most [maxPhotoBytes]. The server crops it to a 512 px square from its

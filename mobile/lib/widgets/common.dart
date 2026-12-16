@@ -35,6 +35,9 @@ String clockTime(DateTime time) {
   return '$hour:${time.minute.toString().padLeft(2, '0')} ${time.hour < 12 ? 'AM' : 'PM'}';
 }
 
+/// "Jan 2024", for a month that is already in the timezone it should be read in (such as [Profile.memberSince], in UTC).
+String monthYear(DateTime month) => '${_months[month.month - 1]} ${month.year}';
+
 String shortDate(DateTime time) => '${_months[time.month - 1]} ${time.day}';
 
 /// "Jan 14, 2027 at 7:05 PM" in the device timezone, for deadlines.

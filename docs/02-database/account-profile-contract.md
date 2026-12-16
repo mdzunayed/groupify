@@ -73,6 +73,9 @@ requiredness/timing and asset delivery remain review decisions.
 - `vehicleDescription`: optional plain text, NFC/trim, no control characters,
   at most 160 code points; explicit null clears it, omission preserves it on PATCH.
   Empty normalized text becomes null. No plate/document/location fields are added.
+- `memberSince`: read-only, the month the account was created, in UTC, as `YYYY-MM` (design 13's "Joined Jan 2024").
+  It comes from `accounts.created_at`, so it needs no stored profile field, and only its month leaves the server. It is
+  returned to the profile's owner only, never in the community member routes.
 - `photoAssetId`: read-only in this first draft of profile text operations.
   Photo upload/attachment requires a separate owned-asset, media validation,
   access and deletion contract. No client-supplied URL or unverified asset ID is

@@ -167,11 +167,21 @@ RiderType? parseVehicleType(Object? value) => switch (value) {
 };
 
 class Profile {
-  Profile({required this.displayName, required this.riderType, required this.vehicleDescription, required this.etag});
+  Profile({required this.displayName, required this.riderType, required this.vehicleDescription, required this.etag,
+    this.memberSince});
   final String displayName;
   final RiderType riderType;
   final String? vehicleDescription;
   final String etag;
+
+  /// The month the account was created (UTC; the day is always 1), or null when the server did not send one.
+  final DateTime? memberSince;
+
+  /// "2024-01" as the server sends it, or null for anything else.
+  static DateTime? parseMonth(Object? value) {
+    final match = value is String ? RegExp(r'^(\d{4})-(0[1-9]|1[0-2])$').firstMatch(value) : null;
+    return match == null ? null : DateTime.utc(int.parse(match[1]!), int.parse(match[2]!));
+  }
 }
 
 class Page<T> {

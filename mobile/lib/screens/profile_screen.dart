@@ -73,9 +73,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final account = AuthScope.of(context).account;
     final profile = _profile;
     final name = profile?.displayName ?? account?.displayName ?? 'Rider';
-    final riderLine = profile == null ? 'Rider'
-        : '${profile.riderType == RiderType.motorcycle ? 'Motorcycle' : 'Bicycle'} rider'
-          '${profile.vehicleDescription == null ? '' : ' · ${profile.vehicleDescription}'}';
+    // As in the design, "Rider · Joined Jan 2024"; the rider type replaces "Rider" and the vehicle goes on its own line.
+    final since = profile?.memberSince;
+    final riderLine = '${profile == null ? 'Rider' : '${profile.riderType == RiderType.motorcycle ? 'Motorcycle' : 'Bicycle'} rider'}'
+        '${since == null ? '' : ' · Joined ${monthYear(since)}'}';
+    final vehicle = profile?.vehicleDescription;
     final overview = _overview;
     final rides = overview?.completedRides?.toString() ?? '—';
     final groups = overview == null ? '—' : '${overview.communities.length}${overview.moreCommunities ? '+' : ''}';
@@ -91,7 +93,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
         const SizedBox(height: Space.md),
         Semantics(header: true, child: Text(name, style: AppText.name.copyWith(fontSize: 24), maxLines: 1, overflow: TextOverflow.ellipsis)),
         const SizedBox(height: Space.xs),
-        Text(!_profileLoaded && _profileError == null ? 'Loading your details…' : riderLine, style: AppText.muted),
+        Text(!_profileLoaded && _profileError == null ? 'Loading your details…' : riderLine, style: AppText.muted,
+          textAlign: TextAlign.center),
+        if (vehicle != null) Text(vehicle, style: AppText.muted, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis),
       ]),
       if (_profileError != null) InlineState(kind: StateKind.error, title: 'Rider details unavailable', message: _profileError!.message,
         actionLabel: 'Retry', onAction: _load),
