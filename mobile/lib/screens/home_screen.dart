@@ -228,14 +228,17 @@ class _UpcomingCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ride = item.ride;
-    return OutlineCard(onTap: onTap, semanticLabel: '${ride.title} in ${item.community.name}, ${rideWhen(ride.instant)}', child: Row(children: [
+    final joined = joinedText(ride);
+    return OutlineCard(onTap: onTap, semanticLabel: '${ride.title} in ${item.community.name}, ${rideWhen(ride.instant)}'
+        '${joined == null ? '' : ', $joined'}', child: Row(children: [
       Artwork(seed: ride.id, ride: true, width: 76, height: 76),
       const SizedBox(width: Space.lg),
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(ride.title, style: AppText.title, maxLines: 1, overflow: TextOverflow.ellipsis),
         const SizedBox(height: 2),
         Text(rideWhen(ride.instant), style: AppText.muted, maxLines: 1, overflow: TextOverflow.ellipsis),
-        Text(ride.joined ? 'You joined' : item.community.name, style: AppText.muted, maxLines: 1, overflow: TextOverflow.ellipsis),
+        // As in the design, "18 joined"; a planned ride, which nobody can join yet, names its community instead.
+        Text(joined ?? item.community.name, style: AppText.muted, maxLines: 1, overflow: TextOverflow.ellipsis),
       ])),
       const SizedBox(width: Space.sm),
       Container(width: 52, height: 44, decoration: BoxDecoration(color: AppColors.brand, borderRadius: BorderRadius.circular(Radii.md)),

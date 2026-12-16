@@ -117,7 +117,9 @@ class _CommunityRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Semantics(button: true, label: '${community.name}, ${community.role.label}', excludeSemantics: true, child: InkWell(
+    // "248 members" as in the design, or the rider's role when the count is not known.
+    final detail = community.memberCount == null ? community.role.label : members(community.memberCount!);
+    return Semantics(button: true, label: '${community.name}, $detail', excludeSemantics: true, child: InkWell(
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: Space.md),
@@ -128,7 +130,7 @@ class _CommunityRow extends StatelessWidget {
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(community.name, style: AppText.title.copyWith(fontSize: 18), maxLines: 1, overflow: TextOverflow.ellipsis),
             const SizedBox(height: Space.xs),
-            Text(community.role.label, style: AppText.muted),
+            Text(detail, style: AppText.muted),
           ])),
           const Icon(Icons.chevron_right, color: AppColors.iconMuted),
         ]),

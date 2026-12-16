@@ -4,14 +4,25 @@ import { CommunityAuthorizationService } from "../communities/community-authoriz
 import type { RideVehicleType } from "./ride-creation.service";
 
 type RideRow = { id: string; community_id: string; mode: "immediate" | "scheduled"; scheduled_for: Date | null;
-  title: string | null; vehicle_type: RideVehicleType | null; state: "draft" | "active" | "completed"; created_at: Date; started_at: Date | null; ended_at: Date | null; joined: boolean };
+  title: string | null; vehicle_type: RideVehicleType | null; state: "draft" | "active" | "completed"; created_at: Date; started_at: Date | null; ended_at: Date | null; joined: boolean;
+  participant_count: number };
 type HistoryRow = RideRow & { destination: { latitude: number; longitude: number; name?: string } | null; breakpoint_count: number };
 export type RideSummary = Readonly<{ id: string; communityId: string; mode: RideRow["mode"]; scheduledFor: string | null;
-  title: string | null; vehicleType: RideVehicleType | null; state: RideRow["state"]; createdAt: string; startedAt: string | null; endedAt: string | null; joined: boolean }>;
+  title: string | null; vehicleType: RideVehicleType | null; state: RideRow["state"]; createdAt: string; startedAt: string | null; endedAt: string | null; joined: boolean;
+  participantCount: number }>;
 export type RideHistoryEntry = Readonly<{ ride: RideSummary; durationSeconds: number; destination: HistoryRow["destination"]; breakpointCount: number }>;
 type StatisticsRow = { completed_rides: string; total_duration_seconds: string; latest_ended_at: Date | null };
+// participantCount: on an active ride, the riders on it now (joined and not left, still members, with active accounts, as
+// chat and SOS recipients are chosen); on a completed ride, everyone who joined it; a draft cannot be joined yet.
 const columns = `r.id, r.community_id, r.mode, r.scheduled_for, r.title, r.vehicle_type, r.state, r.created_at, r.started_at, r.ended_at,
-  (r.state = 'active' AND EXISTS (SELECT 1 FROM ride_participants p WHERE p.ride_id = r.id AND p.account_id = $2 AND p.left_at IS NULL)) AS joined`;
+  (r.state = 'active' AND EXISTS (SELECT 1 FROM ride_participants p WHERE p.ride_id = r.id AND p.account_id = $2 AND p.left_at IS NULL)) AS joined,
+  (CASE r.state
+    WHEN 'active' THEN (SELECT COUNT(*) FROM ride_participants counted
+      JOIN community_memberships cm ON cm.community_id = r.community_id AND cm.account_id = counted.account_id
+      JOIN accounts a ON a.id = counted.account_id AND a.state = 'active'
+      WHERE counted.ride_id = r.id AND counted.left_at IS NULL)
+    WHEN 'completed' THEN (SELECT COUNT(*) FROM ride_participants counted WHERE counted.ride_id = r.id)
+    ELSE 0 END)::int AS participant_count`;
 
 function uuid(value: unknown): asserts value is string {
   if (typeof value !== "string" || value.length !== 36 || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) {
@@ -21,7 +32,7 @@ function uuid(value: unknown): asserts value is string {
 function summary(row: RideRow): RideSummary {
   return Object.freeze({ id: row.id, communityId: row.community_id, mode: row.mode, scheduledFor: row.scheduled_for?.toISOString() ?? null,
     title: row.title, vehicleType: row.vehicle_type, state: row.state, createdAt: row.created_at.toISOString(), startedAt: row.started_at?.toISOString() ?? null,
-    endedAt: row.ended_at?.toISOString() ?? null, joined: row.joined });
+    endedAt: row.ended_at?.toISOString() ?? null, joined: row.joined, participantCount: row.participant_count });
 }
 
 @Injectable()

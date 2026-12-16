@@ -135,7 +135,8 @@ class _CommunityScreenState extends State<CommunityScreen> {
                 Semantics(header: true, child: Text(widget.community.name, style: AppText.section.copyWith(fontSize: 24, fontWeight: FontWeight.w800),
                   maxLines: 1, overflow: TextOverflow.ellipsis)),
                 const SizedBox(height: 2),
-                Text('Private community · ${role.label}', style: AppText.muted),
+                Text('Private community · ${widget.community.memberCount == null ? role.label : members(widget.community.memberCount!)}',
+                  style: AppText.muted),
               ]))),
           ])),
           Text(role.canManage

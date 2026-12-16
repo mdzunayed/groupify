@@ -12,6 +12,7 @@ export class CommunityQueryController {
   async list(@Req() request: IncomingMessage, @Res({ passthrough: true }) response: ServerResponse) {
     const page = await this.communities.listMine(request.headers.authorization, pageCursor(request));
     response.setHeader("Cache-Control", "no-store");
-    return { communities: page.communities.map((community) => ({ id: community.id, name: community.name, role: community.role })), nextCursor: page.nextCursor };
+    return { communities: page.communities.map((community) => ({ id: community.id, name: community.name, role: community.role,
+      memberCount: community.memberCount })), nextCursor: page.nextCursor };
   }
 }

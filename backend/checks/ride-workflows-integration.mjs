@@ -92,11 +92,11 @@ async function route(id, input, actor = first) {
 
 test("current memberships support discovery, route editing, explicit participation and completed history", async () => {
   const mine = await checked(await request("/v1/me/communities", "GET", undefined, member), 200, "/v1/me/communities");
-  assert.deepEqual(mine, { communities: [{ id: community, name: "Workflow fixture", role: "Member" }], nextCursor: null });
+  assert.deepEqual(mine, { communities: [{ id: community, name: "Workflow fixture", role: "Member", memberCount: 3 }], nextCursor: null });
   const ride = await draft(randomUUID(), { mode: "immediate", title: "Sunday Hills Ride", vehicleType: "motorcycle" });
   assert.equal(ride.title, "Sunday Hills Ride"); assert.equal(ride.vehicleType, "motorcycle");
   const planned = await detail(ride.id, member);
-  assert.equal(planned.ride.joined, false);
+  assert.equal(planned.ride.joined, false); assert.equal(planned.ride.participantCount, 0);
   assert.equal(planned.ride.title, "Sunday Hills Ride"); assert.equal(planned.ride.vehicleType, "motorcycle");
   const listed = await checked(await request(base(), "GET", undefined, member), 200, scope);
   assert.deepEqual(listed.rides.find((entry) => entry.id === ride.id), planned.ride);
@@ -107,15 +107,18 @@ test("current memberships support discovery, route editing, explicit participati
   assert.deepEqual(saved.breakpoints, [{ ...plan.breakpoints[0], name: null }]);
   assert.deepEqual(await route(ride.id, undefined, member), saved);
   await command(ride.id, "start");
-  assert.equal((await detail(ride.id)).ride.joined, false);
+  assert.equal((await detail(ride.id)).ride.joined, false); assert.equal((await detail(ride.id)).ride.participantCount, 0);
   assert.deepEqual(await command(ride.id, "join", member), { id: ride.id, communityId: community, joined: true, role: "Member" });
-  assert.equal((await detail(ride.id, member)).ride.joined, true);
+  assert.equal((await detail(ride.id, member)).ride.joined, true); assert.equal((await detail(ride.id)).ride.participantCount, 1);
   await command(ride.id, "leave", member);
-  assert.equal((await detail(ride.id, member)).ride.joined, false);
-  await command(ride.id, "join", member);
+  assert.equal((await detail(ride.id, member)).ride.joined, false); assert.equal((await detail(ride.id)).ride.participantCount, 0);
+  await command(ride.id, "join", member); await command(ride.id, "join");
+  assert.equal((await detail(ride.id, member)).ride.participantCount, 2);
   await command(ride.id, "end", second);
   const history = await detail(ride.id, member);
   assert.equal(history.ride.state, "completed"); assert.equal(history.ride.joined, false);
+  // Everyone who joined counts once the ride is over, however often they left and came back.
+  assert.equal(history.ride.participantCount, 2);
   assert.deepEqual(await route(ride.id, undefined, member), saved);
   const personalHistory = await checked(await request(`${base()}/history`, "GET", undefined, member), 200, `${scope}/history`);
   assert.equal(personalHistory.rides.length, 1);
@@ -124,6 +127,31 @@ test("current memberships support discovery, route editing, explicit participati
   assert.equal(personalHistory.rides[0].breakpointCount, 1);
   assert.equal(personalHistory.rides[0].durationSeconds,
     Math.floor((Date.parse(history.ride.endedAt) - Date.parse(history.ride.startedAt)) / 1000));
+});
+
+test("counts leave out riders who left, members who were removed and deactivated accounts until the ride is over", async () => {
+  const ride = await draft(); await command(ride.id, "start");
+  for (const actor of [first, second, member]) await command(ride.id, "join", actor);
+  const count = async () => {
+    const { ride: value } = await detail(ride.id);
+    const listed = (await checked(await request(base(), "GET"), 200, scope)).rides.find((entry) => entry.id === ride.id);
+    assert.equal(listed.participantCount, value.participantCount);
+    return value.participantCount;
+  };
+  const members = async () => (await checked(await request("/v1/me/communities"), 200, "/v1/me/communities")).communities[0].memberCount;
+  assert.equal(await count(), 3); assert.equal(await members(), 3);
+  await command(ride.id, "leave", member);
+  assert.equal(await count(), 2); assert.equal(await members(), 3);
+  await admin.query("DELETE FROM community_memberships WHERE community_id = $1 AND account_id = $2", [community, accounts[1]]);
+  assert.equal(await count(), 1); assert.equal(await members(), 2);
+  await command(ride.id, "join", member);
+  assert.equal(await count(), 2);
+  await admin.query("UPDATE accounts SET state = 'deactivated' WHERE id = $1", [accounts[2]]);
+  assert.equal(await count(), 1); assert.equal(await members(), 1);
+  // A draft has no riders yet, and a completed ride counts everyone who joined it.
+  assert.equal((await detail((await draft()).id)).ride.participantCount, 0);
+  await command(ride.id, "end");
+  assert.equal(await count(), 3);
 });
 
 test("participant history excludes unjoined rides, requires current membership and keeps scoped cursors", async () => {

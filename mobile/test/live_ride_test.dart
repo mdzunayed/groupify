@@ -440,6 +440,26 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('the live ride says how many riders are on it, as in the design', (tester) async {
+    final body = rideJson();
+    (body['ride'] as Map<String, Object?>)['participantCount'] = 18;
+    final api = ApiClient(baseUrl: 'https://api.test', tokenProvider: () => 'token', client: MockClient((request) async {
+      return switch ((request.method, request.url.path)) {
+        ('POST', '/v1/accounts/bootstrap') => json({'accountId': me}),
+        ('GET', base) => json(body),
+        ('GET', '$base/route') => json({'id': r, 'communityId': c, 'revision': 0, 'destination': null, 'breakpoints': []}),
+        ('GET', '$base/emergencies/active') => noSos(),
+        _ => json({'statusCode': 404}, 404),
+      };
+    }));
+    await openLive(tester, api, FakeSource());
+    expect(find.text('Live · 18 riders'), findsOneWidget);
+    expect(find.text('Participants (18)'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('with a road, the next stop and Remaining are measured along it, and in straight lines off it', (tester) async {
     const start = RidePoint(23.80, 90.40), bend = RidePoint(23.825, 90.41), cafe = RidePoint(23.85, 90.40);
     const middle = RidePoint(23.925, 90.40), lake = RidePoint(24.0, 90.4);

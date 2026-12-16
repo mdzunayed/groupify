@@ -3853,7 +3853,8 @@
         "required": [
           "id",
           "name",
-          "role"
+          "role",
+          "memberCount"
         ],
         "properties": {
           "id": {
@@ -3870,6 +3871,11 @@
               "Co-leader",
               "Member"
             ]
+          },
+          "memberCount": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The community's members whose accounts are active, including the caller."
           }
         }
       },
@@ -3909,7 +3915,8 @@
           "createdAt",
           "startedAt",
           "endedAt",
-          "joined"
+          "joined",
+          "participantCount"
         ],
         "properties": {
           "id": {
@@ -3973,6 +3980,11 @@
           },
           "joined": {
             "type": "boolean"
+          },
+          "participantCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Riders on the ride. For an active ride, those on it now: joined and not left, still members, with active accounts. For a completed ride, everyone who joined it. A draft ride cannot be joined, so it has 0."
           }
         }
       },

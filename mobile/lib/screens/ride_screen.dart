@@ -168,6 +168,10 @@ class _RideScreenState extends State<RideScreen> {
       RideState.draft => ('Planned', AppColors.brand),
       RideState.completed => ('Completed', AppColors.textMuted),
     };
+    // "Going · 18 participants" as in the design; a planned ride, which nobody can join yet, names its community.
+    final count = ride.participantCount;
+    final who = ride.state != RideState.draft && count != null
+        ? '$count ${count == 1 ? 'participant' : 'participants'}' : widget.community.name;
     return [
       Semantics(header: true, child: Text(ride.title, style: AppText.display.copyWith(fontSize: 30))),
       const SizedBox(height: Space.xs),
@@ -181,7 +185,7 @@ class _RideScreenState extends State<RideScreen> {
           shape: BoxShape.circle)),
         const SizedBox(width: Space.sm),
         Text(statusLabel, style: AppText.label.copyWith(color: statusColor, fontSize: 16)),
-        Flexible(child: Text(' · ${widget.community.name}', style: AppText.body.copyWith(color: AppColors.textMuted), overflow: TextOverflow.ellipsis)),
+        Flexible(child: Text(' · $who', style: AppText.body.copyWith(color: AppColors.textMuted), overflow: TextOverflow.ellipsis)),
       ]),
       const SizedBox(height: Space.xl),
       SegmentTabs<_RideTab>(value: _tab, onChanged: (tab) => setState(() => _tab = tab), options: const [

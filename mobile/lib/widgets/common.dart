@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../api/models.dart';
 import '../theme.dart';
 
 // ---------- Formatting ----------
@@ -10,6 +11,22 @@ const _days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /// "Sun, Jan 26 · 7:00 AM" in the device timezone.
+/// "248 members", "1 member".
+String members(int count) => '$count ${count == 1 ? 'member' : 'members'}';
+
+/// "18 joined": how many riders are on an active ride, or took part in a completed one (design 07). Null for a draft,
+/// which cannot be joined yet, and when the server sent no count.
+String? joinedCount(Ride ride) =>
+    ride.state == RideState.draft || ride.participantCount == null ? null : '${ride.participantCount} joined';
+
+/// [joinedCount], or "You and 17 others joined" when the rider is one of them (Home, design 04).
+String? joinedText(Ride ride) {
+  final count = ride.participantCount;
+  if (!ride.joined) return joinedCount(ride);
+  final others = ride.state == RideState.draft || count == null ? 0 : count - 1;
+  return others <= 0 ? 'You joined' : 'You and $others ${others == 1 ? 'other' : 'others'} joined';
+}
+
 String rideWhen(DateTime time) => '${_days[time.weekday - 1]}, ${_months[time.month - 1]} ${time.day} · ${clockTime(time)}';
 
 /// "7:05 AM" in the device timezone.
@@ -125,8 +142,10 @@ class SegmentTabs<T> extends StatelessWidget {
               height: 44,
               alignment: Alignment.center,
               decoration: BoxDecoration(color: option == value ? AppColors.brand : Colors.transparent, borderRadius: BorderRadius.circular(Radii.md)),
-              child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: 'Montserrat', fontSize: 15,
-                fontWeight: option == value ? FontWeight.w700 : FontWeight.w600, color: option == value ? AppColors.onBrand : AppColors.textMuted)),
+              // A label too long for its third, such as "Participants (18)", is made a little smaller rather than cut off.
+              padding: const EdgeInsets.symmetric(horizontal: Space.xs),
+              child: FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1, style: TextStyle(fontFamily: 'Montserrat', fontSize: 15,
+                fontWeight: option == value ? FontWeight.w700 : FontWeight.w600, color: option == value ? AppColors.onBrand : AppColors.textMuted))),
             ),
           ))),
       ]),

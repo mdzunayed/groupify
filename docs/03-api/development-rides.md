@@ -6,7 +6,7 @@ All routes require the current verified development Bearer session and an active
 
 | Endpoint under `/v1/communities/{communityId}` | Result |
 | --- | --- |
-| `GET /rides` and `GET /rides/{rideId}` | Newest-first paginated metadata and own current joined state |
+| `GET /rides` and `GET /rides/{rideId}` | Newest-first paginated metadata, own current joined state and `participantCount`: riders on an active ride now (joined, still members, active accounts), everyone who joined a completed ride, 0 for a draft ([ADR-072](../01-architecture/architecture-decisions/ADR-072-rider-and-member-counts.md)) |
 | `POST /rides` | Immediate or scheduled draft with optional UUID `Idempotency-Key` |
 | `GET /rides/{rideId}/route` | Optional destination, ordered breakpoints, route revision and `road`; each stop has `name`, null when unnamed, and `road` is null when the route has none |
 | `PUT /rides/{rideId}/route` | Complete draft-only replacement using `expectedRevision`; each point may carry an optional `name`, and the optional `road` (one leg per pair of consecutive stops) is saved with the stops, while a replacement without it clears it ([ADR-070](../01-architecture/architecture-decisions/ADR-070-road-routes.md)) |

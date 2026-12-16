@@ -36,20 +36,25 @@ extension CommunityRoleLabel on CommunityRole {
 }
 
 class Community {
-  Community({required this.id, required this.name, required this.role});
+  Community({required this.id, required this.name, required this.role, this.memberCount});
   final String id;
   final String name;
   final CommunityRole role;
 
-  factory Community.fromJson(Map<String, dynamic> json) =>
-      Community(id: json['id'] as String, name: json['name'] as String, role: parseRole(json['role']));
+  /// Members with active accounts, the caller included, as the community list gives it; null where the server sent none,
+  /// such as right after creating a community.
+  final int? memberCount;
+
+  factory Community.fromJson(Map<String, dynamic> json) => Community(id: json['id'] as String, name: json['name'] as String,
+    role: parseRole(json['role']), memberCount: (json['memberCount'] as num?)?.toInt());
 }
 
 enum RideState { draft, active, completed }
 
 class Ride {
   Ride({required this.id, required this.communityId, required this.scheduled, required this.scheduledFor, this.name, this.vehicleType,
-    required this.state, required this.createdAt, required this.startedAt, required this.endedAt, required this.joined});
+    required this.state, required this.createdAt, required this.startedAt, required this.endedAt, required this.joined,
+    this.participantCount});
   final String id;
   final String communityId;
   final bool scheduled;
@@ -63,6 +68,10 @@ class Ride {
   final DateTime? startedAt;
   final DateTime? endedAt;
   final bool joined;
+
+  /// The riders on an active ride now, or everyone who joined a completed one; 0 for a draft, which cannot be joined yet.
+  /// Null where the server sent none.
+  final int? participantCount;
 
   factory Ride.fromJson(Map<String, dynamic> json) {
     DateTime? time(Object? v) => v == null ? null : DateTime.parse(v as String).toLocal();
@@ -79,6 +88,7 @@ class Ride {
       startedAt: time(json['startedAt']),
       endedAt: time(json['endedAt']),
       joined: json['joined'] as bool,
+      participantCount: (json['participantCount'] as num?)?.toInt(),
     );
   }
 

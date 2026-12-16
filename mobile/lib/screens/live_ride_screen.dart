@@ -634,6 +634,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
     final me = _me;
     final route = _route;
     final sharingCount = _riders.visible && _riders.refreshedAt != null ? _riders.locations.length : null;
+    final riders = _ride?.participantCount;
     final summary = [
       'Live ride map.',
       if (route == null || route.isEmpty) 'No route shown.' else
@@ -665,7 +666,9 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
             padding: const EdgeInsets.fromLTRB(Space.lg, Space.sm, Space.sm, 0),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               _TopBar(
-                subtitle: '${_closed == null ? 'Live' : 'Ended'}${sharingCount == null ? '' : ' · $sharingCount sharing location'}',
+                // "Live · 18 riders" as in the design: the riders on the ride, whether or not they share their location.
+                subtitle: '${_closed == null ? 'Live' : 'Ended'}${riders == null ? '' : ' · $riders ${riders == 1 ? 'rider' : 'riders'}'}'
+                    '${sharingCount == null ? '' : ' · $sharingCount sharing location'}',
                 live: _closed == null,
                 onBack: () => Navigator.of(context).pop(),
                 menu: _menu(),
@@ -777,8 +780,10 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
               _header(ride),
               if (_expanded) ...[
                 const SizedBox(height: Space.md + 2),
-                SegmentTabs<_LiveTab>(value: _tab, onChanged: (tab) => setState(() => _tab = tab), options: const [
-                  (_LiveTab.navigation, 'Navigation'), (_LiveTab.participants, 'Participants'), (_LiveTab.info, 'Ride Info'),
+                SegmentTabs<_LiveTab>(value: _tab, onChanged: (tab) => setState(() => _tab = tab), options: [
+                  (_LiveTab.navigation, 'Navigation'),
+                  (_LiveTab.participants, _ride?.participantCount == null ? 'Participants' : 'Participants (${_ride!.participantCount})'),
+                  (_LiveTab.info, 'Ride Info'),
                 ]),
                 const SizedBox(height: Space.md + 2),
                 ...switch (_tab) {

@@ -83,7 +83,8 @@ class _RidesScreenState extends State<RidesScreen> {
         InlineState(kind: StateKind.error, title: 'Some communities did not load', message: 'Rides from those communities are missing.',
           actionLabel: 'Retry', onAction: _load),
       for (final card in visible) _RideCard(ride: card.ride, when: card.when,
-        detail: _filter != RidesFilter.past && card.ride.joined ? 'Joined · ${card.detail}' : card.detail,
+        // "18 joined" as in the design; the green tick on the card says when the rider is one of them.
+        detail: [?(joinedCount(card.ride) ?? (card.ride.joined ? 'Joined' : null)), card.detail].join(' · '),
         onTap: () async {
           await Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<void>(builder: (_) => RideScreen(community: card.community, rideId: card.ride.id)));
           if (mounted) _load();
@@ -107,7 +108,8 @@ class _RideCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return OutlineCard(onTap: onTap, semanticLabel: '${ride.title}, $when, $detail', padding: const EdgeInsets.all(Space.md), child: Row(children: [
+    return OutlineCard(onTap: onTap, semanticLabel: '${ride.title}, $when, ${ride.joined ? 'you joined, ' : ''}$detail',
+        padding: const EdgeInsets.all(Space.md), child: Row(children: [
       Artwork(seed: ride.id, ride: true, width: 96, height: 88),
       const SizedBox(width: Space.lg),
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

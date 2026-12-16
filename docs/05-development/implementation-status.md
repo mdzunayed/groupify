@@ -29,6 +29,17 @@ See the newest dated entry for `task/p5-retention-policy-contract` and the
 historical commit snapshots; later recorded hosted results supersede their earlier
 pending CI statements. Implementations remain in review; acceptance belongs to the owner.
 
+## 2026-12-16 — Rider and member counts
+
+Ride summaries now carry `participantCount` and the community list carries `memberCount`
+([ADR-072](../01-architecture/architecture-decisions/ADR-072-rider-and-member-counts.md)), counted from existing rows
+with no database change. An active ride counts the riders on it now, a completed ride everyone who joined it, and a draft
+0, since it cannot be joined yet. The app shows them where the designs do: "18 joined" on Home and Rides, "18
+participants" in Ride Details, "Live · 18 riders" and "Participants (18)" on the live ride, and "248 members" in Groups
+and on the community page. Backend unit, database and HTTP checks and app tests passed. The container smoke check could
+not build its image here, because npm could not verify the network proxy's certificate inside the image build; it runs in
+CI.
+
 ## 2026-12-16 — Distance along the road on the live ride
 
 On the live ride, a route with a saved road now measures the next stop and the rest of the route along that road, from

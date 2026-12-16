@@ -9,7 +9,7 @@ import { stopResponse } from "./ride-route.service";
 function summary(ride: RideSummary) {
   return { id: ride.id, communityId: ride.communityId, mode: ride.mode, scheduledFor: ride.scheduledFor,
     title: ride.title, vehicleType: ride.vehicleType, state: ride.state,
-    createdAt: ride.createdAt, startedAt: ride.startedAt, endedAt: ride.endedAt, joined: ride.joined };
+    createdAt: ride.createdAt, startedAt: ride.startedAt, endedAt: ride.endedAt, joined: ride.joined, participantCount: ride.participantCount };
 }
 
 @Controller("v1/communities/:communityId/rides")
