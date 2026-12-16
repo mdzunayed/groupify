@@ -13,10 +13,12 @@ import 'package:groupify/live/sos.dart';
 import 'package:groupify/main.dart';
 import 'package:groupify/screens/community_screen.dart';
 import 'package:groupify/screens/live_ride_screen.dart';
+import 'package:groupify/screens/ptt_screen.dart';
 import 'package:groupify/screens/ride_chat_screen.dart';
 import 'package:groupify/screens/ride_screen.dart';
 import 'package:groupify/screens/shell.dart';
 import 'package:groupify/theme.dart';
+import 'package:groupify/widgets/member_avatar.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
@@ -184,6 +186,8 @@ void main() {
     // The rider who planned the ride leads it, as in design 09.
     expect(find.text('Ride Leader'), findsNWidgets(2));
     expect(find.bySemanticsLabel('Rohan M., Ride Leader'), findsOneWidget);
+    // The design's gold crown beside the Ride Leader's name.
+    expect(find.descendant(of: find.bySemanticsLabel('Rohan M., Ride Leader'), matching: find.byType(Crown)), findsOneWidget);
     expect(find.text('Your Community'), findsOneWidget);
     await tester.tap(find.text('Participants (3)'));
     await tester.pumpAndSettle();
@@ -210,6 +214,14 @@ void main() {
     await tester.tap(find.text('Participants'));
     await tester.pumpAndSettle();
     expect(find.text('Nobody has joined yet'), findsOneWidget);
+  });
+
+  testWidgets('push-to-talk says how many riders are on the ride, as design 11 does', (tester) async {
+    await open(tester, api([]), const PttScreen(communityId: c, rideId: live, rideTitle: 'Sunday Hills Ride',
+      role: CommunityRole.coLeader, interval: Duration(hours: 1)));
+    expect(find.text('Sunday Hills Ride · 3 riders'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
   });
 
   testWidgets('the live ride lists riders by name, and chat names who wrote', (tester) async {

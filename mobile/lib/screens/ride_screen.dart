@@ -282,7 +282,7 @@ class _RideScreenState extends State<RideScreen> {
             Flexible(child: Text('You are ${role == CommunityRole.member ? 'a Member' : 'the ${role.label}'}', style: AppText.muted,
               maxLines: 1, overflow: TextOverflow.ellipsis)),
             if (role == CommunityRole.leader) const Padding(padding: EdgeInsets.only(left: Space.xs),
-              child: Icon(Icons.workspace_premium, size: 18, color: AppColors.crown, semanticLabel: 'Leader')),
+              child: Crown(semanticLabel: 'Leader')),
           ]),
         ])),
         RoundIcon(icon: Icons.groups_outlined, label: 'Back to ${widget.community.name}', onPressed: () => Navigator.of(context).pop()),
@@ -309,7 +309,7 @@ class _RideScreenState extends State<RideScreen> {
           Row(children: [
             Flexible(child: Text(you ? '${leader.name} (you)' : leader.name, style: AppText.title.copyWith(fontSize: 18),
               maxLines: 1, overflow: TextOverflow.ellipsis)),
-            const Padding(padding: EdgeInsets.only(left: Space.xs), child: Icon(Icons.workspace_premium, size: 18, color: AppColors.crown)),
+            const Padding(padding: EdgeInsets.only(left: Space.xs), child: Crown()),
           ]),
           const Text('Ride Leader', style: AppText.muted),
         ])),

@@ -79,6 +79,12 @@ class _PttScreenState extends State<PttScreen> {
     }
   }
 
+  /// Riders currently on the ride, from the shared participant list; null until it loads.
+  int? get _riderCount {
+    final riders = _names.latest;
+    return riders == null ? null : riders.participants.length + riders.others;
+  }
+
   String _who(FloorHolder holder) => holder.mine ? 'You' : _names.name(holder.accountId);
 
   String _short(ApiException error) => switch (error.kind) {
@@ -145,7 +151,10 @@ class _PttScreenState extends State<PttScreen> {
               Semantics(header: true, child: const Text('PTT — Group Channel', textAlign: TextAlign.center,
                 style: TextStyle(fontFamily: 'Montserrat', fontSize: 28, fontWeight: FontWeight.w800, color: Colors.white, height: 1.2))),
               const SizedBox(height: Space.sm),
-              Text(widget.rideTitle, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis,
+              // Design 11's "Lakeside Loop Ride · 18 connected". The app knows who is on the ride, not who has this screen
+              // open, so it counts riders.
+              Text('${widget.rideTitle}${_riderCount == null ? '' : ' · ${_riderCount == 1 ? '1 rider' : '$_riderCount riders'}'}',
+                textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontFamily: 'Montserrat', fontSize: 17, color: Color(0xCCFFFFFF), height: 1.35)),
               const SizedBox(height: Space.md),
               const _VoicePill(),

@@ -29,6 +29,13 @@ See the newest dated entry for `task/p5-retention-policy-contract` and the
 historical commit snapshots; later recorded hosted results supersede their earlier
 pending CI statements. Implementations remain in review; acceptance belongs to the owner.
 
+## 2026-12-16 — Crown and rider count on the ride screens
+
+Compared with designs 09–12, the Leader's mark beside a name is now the design's gold crown, drawn in the app, on Ride
+Details, the community member list and ride participant lists. Push-to-talk's subtitle adds the number of riders on the
+ride ("Sunday Hills Ride · 3 riders"); the design's "18 connected" would need voice presence, which does not exist, so
+it counts riders instead. No backend change. App tests (171) passed.
+
 ## 2026-12-16 — "Joined" month on Profile
 
 Profile now reads "Motorcycle rider · Joined Jan 2024" under the name, as design 13 shows "Rider · Joined Jan 2024".

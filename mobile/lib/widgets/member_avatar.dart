@@ -50,6 +50,46 @@ class _MemberAvatarState extends State<MemberAvatar> {
   }
 }
 
+/// The Leader's small gold crown (design 09): a band with three points, drawn rather than taken from an icon font, which
+/// has no crown.
+class Crown extends StatelessWidget {
+  const Crown({super.key, this.size = 18, this.semanticLabel});
+  final double size;
+  final String? semanticLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final crown = CustomPaint(size: Size(size, size), painter: const _CrownPainter());
+    return semanticLabel == null ? ExcludeSemantics(child: crown) : Semantics(label: semanticLabel, image: true, child: crown);
+  }
+}
+
+class _CrownPainter extends CustomPainter {
+  const _CrownPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width, h = size.height;
+    final paint = Paint()..color = AppColors.crown..isAntiAlias = true;
+    // Three points over a band, in a 24-unit box like a Material icon.
+    double x(double v) => v / 24 * w;
+    double y(double v) => v / 24 * h;
+    canvas.drawPath(Path()
+      ..moveTo(x(3), y(7))
+      ..lineTo(x(8), y(12))
+      ..lineTo(x(12), y(5))
+      ..lineTo(x(16), y(12))
+      ..lineTo(x(21), y(7))
+      ..lineTo(x(19.5), y(17))
+      ..lineTo(x(4.5), y(17))
+      ..close(), paint);
+    canvas.drawRRect(RRect.fromLTRBR(x(4.5), y(18.5), x(19.5), y(20.5), Radius.circular(x(1))), paint);
+  }
+
+  @override
+  bool shouldRepaint(_CrownPainter oldDelegate) => false;
+}
+
 /// One member in a list: picture, name with a crown for the Leader, and their community role.
 class MemberRow extends StatelessWidget {
   const MemberRow({super.key, required this.communityId, required this.member, this.you = false, this.detail});
@@ -72,7 +112,7 @@ class MemberRow extends StatelessWidget {
           Row(children: [
             Flexible(child: Text(name, style: AppText.label, maxLines: 1, overflow: TextOverflow.ellipsis)),
             if (member.role == CommunityRole.leader) const Padding(padding: EdgeInsets.only(left: Space.xs),
-              child: Icon(Icons.workspace_premium, size: 16, color: AppColors.crown)),
+              child: Crown(size: 16)),
           ]),
           Text(role, style: AppText.muted, maxLines: 1, overflow: TextOverflow.ellipsis),
         ])),
