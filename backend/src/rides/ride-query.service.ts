@@ -6,24 +6,29 @@ import type { RideVehicleType } from "./ride-creation.service";
 
 type RideRow = { id: string; community_id: string; mode: "immediate" | "scheduled"; scheduled_for: Date | null;
   title: string | null; vehicle_type: RideVehicleType | null; state: "draft" | "active" | "completed"; created_at: Date; started_at: Date | null; ended_at: Date | null; joined: boolean;
-  participant_count: number };
+  going: boolean; participant_count: number };
 type HistoryRow = RideRow & { destination: { latitude: number; longitude: number; name?: string } | null; breakpoint_count: number };
 export type RideSummary = Readonly<{ id: string; communityId: string; mode: RideRow["mode"]; scheduledFor: string | null;
   title: string | null; vehicleType: RideVehicleType | null; state: RideRow["state"]; createdAt: string; startedAt: string | null; endedAt: string | null; joined: boolean;
-  participantCount: number }>;
+  going: boolean; participantCount: number }>;
 export type RideHistoryEntry = Readonly<{ ride: RideSummary; durationSeconds: number; destination: HistoryRow["destination"]; breakpointCount: number }>;
 type StatisticsRow = { completed_rides: string; total_duration_seconds: string; latest_ended_at: Date | null };
 // participantCount: on an active ride, the riders on it now (joined and not left, still members, with active accounts, as
-// chat and SOS recipients are chosen); on a completed ride, everyone who joined it; a draft cannot be joined yet.
-const participantCount = `(CASE r.state
+// chat and SOS recipients are chosen); on a completed ride, everyone who joined it; on a planned ride, which cannot be
+// joined yet, the members who said they are going (ADR-076), under the active-ride rule.
+export const participantCount = `(CASE r.state
     WHEN 'active' THEN (SELECT COUNT(*) FROM ride_participants counted
       JOIN community_memberships cm ON cm.community_id = r.community_id AND cm.account_id = counted.account_id
       JOIN accounts a ON a.id = counted.account_id AND a.state = 'active'
       WHERE counted.ride_id = r.id AND counted.left_at IS NULL)
     WHEN 'completed' THEN (SELECT COUNT(*) FROM ride_participants counted WHERE counted.ride_id = r.id)
-    ELSE 0 END)::int`;
+    ELSE (SELECT COUNT(*) FROM ride_going counted
+      JOIN community_memberships cm ON cm.community_id = r.community_id AND cm.account_id = counted.account_id
+      JOIN accounts a ON a.id = counted.account_id AND a.state = 'active'
+      WHERE counted.ride_id = r.id) END)::int`;
 const columns = `r.id, r.community_id, r.mode, r.scheduled_for, r.title, r.vehicle_type, r.state, r.created_at, r.started_at, r.ended_at,
   (r.state = 'active' AND EXISTS (SELECT 1 FROM ride_participants p WHERE p.ride_id = r.id AND p.account_id = $2 AND p.left_at IS NULL)) AS joined,
+  (r.state = 'draft' AND EXISTS (SELECT 1 FROM ride_going g WHERE g.ride_id = r.id AND g.account_id = $2)) AS going,
   ${participantCount} AS participant_count`;
 const listedParticipants = 1000;
 
@@ -35,7 +40,7 @@ function uuid(value: unknown): asserts value is string {
 function summary(row: RideRow): RideSummary {
   return Object.freeze({ id: row.id, communityId: row.community_id, mode: row.mode, scheduledFor: row.scheduled_for?.toISOString() ?? null,
     title: row.title, vehicleType: row.vehicle_type, state: row.state, createdAt: row.created_at.toISOString(), startedAt: row.started_at?.toISOString() ?? null,
-    endedAt: row.ended_at?.toISOString() ?? null, joined: row.joined, participantCount: row.participant_count });
+    endedAt: row.ended_at?.toISOString() ?? null, joined: row.joined, going: row.going, participantCount: row.participant_count });
 }
 
 @Injectable()
@@ -68,7 +73,8 @@ export class RideQueryService {
   /**
    * The riders of one ride, named for the rest of their community (ADR-073). An active ride lists the riders on it now, as
    * its count does; a completed ride lists everyone who joined it and is still an active member. Anyone counted but not
-   * listed, such as a rider who has since left the community, is only counted in `others`. A draft has no riders yet.
+   * listed, such as a rider who has since left the community, is only counted in `others`. A planned ride lists the
+   * members going to it (ADR-076).
    * `plannedBy` is the member who created the ride, shown as its Ride Leader (ADR-074); it is a label only and grants
    * nothing, and it is null once they are no longer an active member.
    */
@@ -91,12 +97,16 @@ export class RideQueryService {
         ) planner ON true
         LEFT JOIN LATERAL (
           SELECT p.account_id, m.role, profile.display_name, photo.digest AS photo_digest, p.first_joined_at
-          FROM ride_participants p
+          FROM (
+            SELECT joined.account_id, joined.first_joined_at FROM ride_participants joined
+            WHERE joined.ride_id = r.id AND (r.state = 'completed' OR (r.state = 'active' AND joined.left_at IS NULL))
+            UNION ALL
+            SELECT going.account_id, going.created_at FROM ride_going going WHERE going.ride_id = r.id AND r.state = 'draft'
+          ) p
           JOIN community_memberships m ON m.community_id = r.community_id AND m.account_id = p.account_id
           JOIN accounts a ON a.id = p.account_id AND a.state = 'active'
           LEFT JOIN rider_profiles profile ON profile.account_id = p.account_id
           LEFT JOIN rider_profile_photos photo ON photo.account_id = p.account_id
-          WHERE p.ride_id = r.id AND (r.state = 'completed' OR (r.state = 'active' AND p.left_at IS NULL))
           ORDER BY ${roleRank("m.role")}, p.first_joined_at, p.account_id
           LIMIT ${listedParticipants}
         ) listed ON true

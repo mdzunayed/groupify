@@ -146,6 +146,24 @@ class _RideScreenState extends State<RideScreen> {
     if (mounted && done && action == 'join' && _ride?.state == RideState.active && _ride!.joined) await _openLive();
   }
 
+  /// Says whether this rider is going to the planned ride (ADR-076), then shows the ride's new count and list.
+  Future<void> _setGoing(bool going) async {
+    final api = AuthScope.read(context).api;
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _busy = true);
+    try {
+      await api.setGoing(widget.community.id, widget.rideId, going);
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(going ? "You're going. The leader can see you're coming." : "You're no longer going.")));
+    } on ApiException catch (error) {
+      messenger.showSnackBar(SnackBar(content: Text('${error.message} The ride was refreshed to show its current state.')));
+    }
+    if (!mounted) return;
+    await _load();
+    if (mounted) setState(() => _busy = false);
+  }
+
   @override
   Widget build(BuildContext context) {
     final ride = _ride;
@@ -181,13 +199,15 @@ class _RideScreenState extends State<RideScreen> {
     final (statusLabel, statusColor) = switch (ride.state) {
       RideState.active when ride.joined => ('Going', AppColors.successText),
       RideState.active => ('Live now', AppColors.successText),
+      RideState.draft when ride.going => ('Going', AppColors.successText),
       RideState.draft => ('Planned', AppColors.brand),
       RideState.completed => ('Completed', AppColors.textMuted),
     };
-    // "Going · 18 participants" as in the design; a planned ride, which nobody can join yet, names its community.
+    // "Going · 18 participants" as in the design; on a planned ride the participants are the riders going. With nobody
+    // going yet, it names its community.
     final count = ride.participantCount;
-    final who = ride.state != RideState.draft && count != null
-        ? '$count ${count == 1 ? 'participant' : 'participants'}' : widget.community.name;
+    final hasCount = count != null && (ride.state != RideState.draft || count > 0);
+    final who = hasCount ? '$count ${count == 1 ? 'participant' : 'participants'}' : widget.community.name;
     return [
       Semantics(header: true, child: Text(ride.title, style: AppText.display.copyWith(fontSize: 30))),
       const SizedBox(height: Space.xs),
@@ -206,7 +226,7 @@ class _RideScreenState extends State<RideScreen> {
       const SizedBox(height: Space.xl),
       SegmentTabs<_RideTab>(value: _tab, onChanged: (tab) => setState(() => _tab = tab), options: [
         (_RideTab.overview, 'Overview'),
-        (_RideTab.participants, ride.state != RideState.draft && count != null ? 'Participants ($count)' : 'Participants'),
+        (_RideTab.participants, hasCount ? 'Participants ($count)' : 'Participants'),
         (_RideTab.route, 'Route'),
       ]),
       const SizedBox(height: Space.xl),
@@ -319,10 +339,6 @@ class _RideScreenState extends State<RideScreen> {
   }
 
   List<Widget> _participants(Ride ride) {
-    if (ride.state == RideState.draft) {
-      return const [InlineState(icon: Icons.group_outlined, title: 'Nobody has joined yet',
-        message: 'Riders join once the leader starts the ride.')];
-    }
     final riders = _riders;
     final me = AuthScope.read(context).api.appAccountId;
     final others = riders?.others ?? 0;
@@ -331,8 +347,16 @@ class _RideScreenState extends State<RideScreen> {
       if (_ridersError != null) InlineState(kind: StateKind.error, title: 'Participants could not be loaded', message: _ridersError!.message,
         actionLabel: 'Retry', onAction: _loadRiders),
       if (riders != null && riders.participants.isEmpty && others == 0) InlineState(icon: Icons.group_outlined,
-        title: ride.state == RideState.active ? 'Nobody is on the ride right now' : 'Nobody joined this ride',
-        message: ride.state == RideState.active ? 'Riders show up here as they join.' : null),
+        title: switch (ride.state) {
+          RideState.draft => 'Nobody is going yet',
+          RideState.active => 'Nobody is on the ride right now',
+          RideState.completed => 'Nobody joined this ride',
+        },
+        message: switch (ride.state) {
+          RideState.draft => "Riders who tap “I'm going” show up here. They join the ride once it starts.",
+          RideState.active => 'Riders show up here as they join.',
+          RideState.completed => null,
+        }),
       for (final member in riders?.participants ?? const <Member>[])
         MemberRow(communityId: widget.community.id, member: member, you: member.accountId == me),
       if (riders != null && others > 0) Padding(padding: const EdgeInsets.only(top: Space.sm), child: Text(
@@ -340,7 +364,11 @@ class _RideScreenState extends State<RideScreen> {
             ? '$others more ${others == 1 ? 'rider' : 'riders'} took part who ${others == 1 ? 'is' : 'are'} no longer in this community.'
             : 'And $others more ${others == 1 ? 'rider' : 'riders'}.', style: AppText.muted)),
       if (riders != null && (riders.participants.isNotEmpty || others > 0)) Padding(padding: const EdgeInsets.only(top: Space.md),
-        child: Text(ride.state == RideState.active ? 'Riders on the ride now, leaders first.' : 'Everyone who joined this ride, leaders first.',
+        child: Text(switch (ride.state) {
+          RideState.draft => 'Riders going to this ride, leaders first.',
+          RideState.active => 'Riders on the ride now, leaders first.',
+          RideState.completed => 'Everyone who joined this ride, leaders first.',
+        },
           style: AppText.caption.copyWith(fontWeight: FontWeight.w400))),
     ];
   }
@@ -395,10 +423,22 @@ class _RideScreenState extends State<RideScreen> {
     ];
   }
 
+  /// "I'm going", or "Can't make it" once the rider is going.
+  Widget _goingButton(Ride ride) => ride.going
+      ? OutlinedButton.icon(onPressed: _busy ? null : () => _setGoing(false), icon: const Icon(Icons.close),
+          label: const FittedBox(child: Text("Can't make it")))
+      : FilledButton.icon(onPressed: _busy ? null : () => _setGoing(true), icon: const Icon(Icons.check),
+          label: const FittedBox(child: Text("I'm going")));
+
   Widget _action(Ride ride, CommunityRole role) {
     return switch (ride.state) {
-      RideState.draft when role.canManage => FilledButton(onPressed: _busy ? null : () => _command('start'), child: const Text('Start Ride')),
-      RideState.draft => const FilledButton(onPressed: null, child: Text('Waiting for the leader to start')),
+      // Leaders and Co-leaders can say they are going too, beside starting the ride.
+      RideState.draft when role.canManage => Row(children: [
+        Expanded(child: _goingButton(ride)),
+        const SizedBox(width: Space.md),
+        Expanded(child: FilledButton(onPressed: _busy ? null : () => _command('start'), child: const Text('Start Ride'))),
+      ]),
+      RideState.draft => _goingButton(ride),
       RideState.active when !ride.joined => FilledButton(onPressed: _busy ? null : () => _command('join'), child: const Text('Join Ride')),
       RideState.active => FilledButton.icon(onPressed: _busy ? null : _openLive, icon: const Icon(Icons.navigation_outlined),
         label: const Text('Open Live Ride')),

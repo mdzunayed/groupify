@@ -36,6 +36,8 @@ export class RideLifecycleService {
           UPDATE rides SET state = 'active', started_at = GREATEST(clock_timestamp(), created_at), started_by = $2
           WHERE id = $1 RETURNING id, community_id, state, started_at, ended_at
         `, [ride.id, context.accountId])).rows[0];
+        // "Going" only describes a planned ride (ADR-076); once it starts, riders join it instead.
+        await client.query("DELETE FROM ride_going WHERE ride_id = $1", [ride.id]);
       } else if (action === "end" && ride.state === "active") {
         ride = (await client.query<RideRow>(`
           UPDATE rides SET state = 'completed', ended_at = GREATEST(clock_timestamp(), started_at), ended_by = $2

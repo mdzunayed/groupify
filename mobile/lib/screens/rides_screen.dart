@@ -51,7 +51,7 @@ class _RidesScreenState extends State<RidesScreen> {
       if (overview != null && _filter == RidesFilter.upcoming)
         for (final r in overview.upcoming) (ride: r.ride, community: r.community, when: rideWhen(r.ride.instant), detail: r.community.name),
       if (overview != null && _filter == RidesFilter.mine)
-        for (final r in overview.upcoming.where((r) => r.ride.joined))
+        for (final r in overview.upcoming.where((r) => r.ride.yours))
           (ride: r.ride, community: r.community, when: rideWhen(r.ride.instant), detail: r.community.name),
       if (overview != null && _filter == RidesFilter.past)
         for (final h in overview.history) (ride: h.entry.ride, community: h.community,
@@ -62,7 +62,7 @@ class _RidesScreenState extends State<RidesScreen> {
         : cards.where((c) => '${c.ride.title} ${c.community.name}'.toLowerCase().contains(filter)).toList();
     final empty = switch (_filter) {
       RidesFilter.upcoming => ('No upcoming rides', 'Rides planned in your communities will show up here.'),
-      RidesFilter.mine => ("You haven't joined a ride", 'Join an upcoming ride and it will show up here.'),
+      RidesFilter.mine => ('No rides of yours yet', "Say you're going to a planned ride, or join a live one, and it will show up here."),
       RidesFilter.past => ('No past rides yet', 'Rides you finish will show up here.'),
     };
 
@@ -83,8 +83,8 @@ class _RidesScreenState extends State<RidesScreen> {
         InlineState(kind: StateKind.error, title: 'Some communities did not load', message: 'Rides from those communities are missing.',
           actionLabel: 'Retry', onAction: _load),
       for (final card in visible) _RideCard(ride: card.ride, when: card.when,
-        // "18 joined" as in the design; the green tick on the card says when the rider is one of them.
-        detail: [?(joinedCount(card.ride) ?? (card.ride.joined ? 'Joined' : null)), card.detail].join(' · '),
+        // "18 joined" ("18 going" for a planned ride) as in the design; the green tick says when the rider is one of them.
+        detail: [?(joinedCount(card.ride) ?? (card.ride.joined ? 'Joined' : card.ride.going ? 'Going' : null)), card.detail].join(' · '),
         onTap: () async {
           await Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<void>(builder: (_) => RideScreen(community: card.community, rideId: card.ride.id)));
           if (mounted) _load();
@@ -108,7 +108,7 @@ class _RideCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return OutlineCard(onTap: onTap, semanticLabel: '${ride.title}, $when, ${ride.joined ? 'you joined, ' : ''}$detail',
+    return OutlineCard(onTap: onTap, semanticLabel: '${ride.title}, $when, ${ride.joined ? 'you joined, ' : ride.going ? "you're going, " : ''}$detail',
         padding: const EdgeInsets.all(Space.md), child: Row(children: [
       Artwork(seed: ride.id, ride: true, width: 96, height: 88),
       const SizedBox(width: Space.lg),
@@ -125,7 +125,7 @@ class _RideCard extends StatelessWidget {
         Text(when, style: AppText.muted, maxLines: 1, overflow: TextOverflow.ellipsis),
         const SizedBox(height: Space.xs),
         Row(children: [
-          Icon(ride.joined ? Icons.check_circle : Icons.person_outline, size: 16, color: ride.joined ? AppColors.successText : AppColors.iconMuted),
+          Icon(ride.yours ? Icons.check_circle : Icons.person_outline, size: 16, color: ride.yours ? AppColors.successText : AppColors.iconMuted),
           const SizedBox(width: Space.sm),
           Expanded(child: Text(detail, style: AppText.muted, maxLines: 1, overflow: TextOverflow.ellipsis)),
         ]),

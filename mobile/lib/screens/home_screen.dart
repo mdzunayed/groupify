@@ -237,7 +237,7 @@ class _UpcomingCard extends StatelessWidget {
         Text(ride.title, style: AppText.title, maxLines: 1, overflow: TextOverflow.ellipsis),
         const SizedBox(height: 2),
         Text(rideWhen(ride.instant), style: AppText.muted, maxLines: 1, overflow: TextOverflow.ellipsis),
-        // As in the design, "18 joined"; a planned ride, which nobody can join yet, names its community instead.
+        // As in the design, "18 joined" ("18 going" for a planned ride); with nobody going yet, it names its community.
         Text(joined ?? item.community.name, style: AppText.muted, maxLines: 1, overflow: TextOverflow.ellipsis),
       ])),
       const SizedBox(width: Space.sm),

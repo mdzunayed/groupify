@@ -29,6 +29,16 @@ See the newest dated entry for `task/p5-retention-policy-contract` and the
 historical commit snapshots; later recorded hosted results supersede their earlier
 pending CI statements. Implementations remain in review; acceptance belongs to the owner.
 
+## 2026-12-16 — "Going" on planned rides
+
+The owner chose "Going" on planned rides next ([ADR-076](../01-architecture/architecture-decisions/ADR-076-ride-going.md)).
+A new `ride_going` table records the members who say they are coming to a ride that has not started; its rollback is
+refused while it holds answers, and its rows are removed when the ride starts or the account is erased. New `PUT` and
+`DELETE` routes mark and clear the answer. A planned ride's count and participant list now cover the riders going.
+Ride Details has "I'm going" and "Can't make it", the Rides cards and Home read "18 going" or "You and 17 others going",
+and My Rides includes planned rides the rider is going to. Backend unit (86) and database (184) checks and app tests
+(176) passed; the container smoke check runs in CI.
+
 ## 2026-12-16 — Crown and rider count on the ride screens
 
 Compared with designs 09–12, the Leader's mark beside a name is now the design's gold crown, drawn in the app, on Ride

@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, HttpCode, Param, Post, Req, Res, UnsupportedMediaTypeException } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Req, Res, UnsupportedMediaTypeException } from "@nestjs/common";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import type { CommunityMember } from "../communities/community-members.service";
@@ -10,7 +10,8 @@ import { stopResponse } from "./ride-route.service";
 function summary(ride: RideSummary) {
   return { id: ride.id, communityId: ride.communityId, mode: ride.mode, scheduledFor: ride.scheduledFor,
     title: ride.title, vehicleType: ride.vehicleType, state: ride.state,
-    createdAt: ride.createdAt, startedAt: ride.startedAt, endedAt: ride.endedAt, joined: ride.joined, participantCount: ride.participantCount };
+    createdAt: ride.createdAt, startedAt: ride.startedAt, endedAt: ride.endedAt, joined: ride.joined, going: ride.going,
+    participantCount: ride.participantCount };
 }
 
 @Controller("v1/communities/:communityId/rides")
@@ -87,6 +88,33 @@ export class RideWorkflowsController {
   join(@Param("communityId") communityId: string, @Param("rideId") rideId: string, @Body() body: unknown,
     @Req() request: IncomingMessage, @Res({ passthrough: true }) response: ServerResponse) {
     return this.change(communityId, rideId, body, request, response, true);
+  }
+
+  private async answer(communityId: string, rideId: string, body: unknown, request: IncomingMessage, response: ServerResponse, going: boolean) {
+    const hasBody = Number(request.headers["content-length"] ?? 0) > 0 || request.headers["transfer-encoding"] !== undefined;
+    if (hasBody && request.headers["content-type"]?.split(";")[0].trim().toLowerCase() !== "application/json") {
+      throw new UnsupportedMediaTypeException("Ride going requires JSON");
+    }
+    if (request.url?.includes("?") || (body !== undefined && (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).length !== 0))) {
+      throw new BadRequestException("Ride going is invalid");
+    }
+    const result = await this.participants.going(request.headers.authorization, communityId, rideId, going);
+    response.setHeader("Cache-Control", "no-store");
+    return { id: result.id, communityId: result.communityId, going: result.going, participantCount: result.participantCount };
+  }
+
+  @Put(":rideId/going")
+  @HttpCode(200)
+  markGoing(@Param("communityId") communityId: string, @Param("rideId") rideId: string, @Body() body: unknown,
+    @Req() request: IncomingMessage, @Res({ passthrough: true }) response: ServerResponse) {
+    return this.answer(communityId, rideId, body, request, response, true);
+  }
+
+  @Delete(":rideId/going")
+  @HttpCode(200)
+  clearGoing(@Param("communityId") communityId: string, @Param("rideId") rideId: string, @Body() body: unknown,
+    @Req() request: IncomingMessage, @Res({ passthrough: true }) response: ServerResponse) {
+    return this.answer(communityId, rideId, body, request, response, false);
   }
 
   @Post(":rideId/leave")

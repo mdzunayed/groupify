@@ -301,6 +301,15 @@ class ApiClient {
   Future<void> rideCommand(String communityId, String rideId, String action) =>
       _json('POST', '/v1/communities/$communityId/rides/$rideId/$action', body: const {});
 
+  /// Says this rider is (or is no longer) going to a planned ride, and returns how many members are now going.
+  Future<int> setGoing(String communityId, String rideId, bool going) async {
+    final data = await _json(going ? 'PUT' : 'DELETE', '/v1/communities/$communityId/rides/$rideId/going', body: const {});
+    return _parse(() {
+      if (data['going'] != going) throw const FormatException('going');
+      return (data['participantCount'] as num).toInt();
+    });
+  }
+
   Future<RoutePlan> route(String communityId, String rideId) async {
     final data = await _json('GET', '/v1/communities/$communityId/rides/$rideId/route');
     return _parse(() => RoutePlan.fromJson(data as Map<String, dynamic>));

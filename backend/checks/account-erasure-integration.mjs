@@ -20,7 +20,7 @@ test('due erasure blocks on a scoped hold, then erases Mongo identity and redact
   const suffix = randomUUID().replaceAll('-', '').slice(0, 16);
   const username = `erase_${suffix}`;
   const password = 'fixture-password-strong';
-  let accountId, peerId, communityId, rideId, archiveCommunityId, archiveRideId, tombstoneId, subject;
+  let accountId, peerId, communityId, rideId, plannedRideId, archiveCommunityId, archiveRideId, tombstoneId, subject;
   await admin.connect(); await mongo.connect();
   try {
     const registered = await identity.register({ username, displayName: 'Erase Me', password }, 'erasure-fixture');
@@ -50,6 +50,9 @@ test('due erasure blocks on a scoped hold, then erases Mongo identity and redact
       INSERT INTO ride_participants(ride_id, account_id, first_joined_at, joined_at)
       SELECT $1::uuid, $2::uuid, now, now FROM instant
       UNION ALL SELECT $1::uuid, $3::uuid, now, now FROM instant`, [rideId, accountId, peerId]);
+    plannedRideId = (await admin.query(`INSERT INTO rides(community_id, created_by, mode)
+      VALUES ($1, $2, 'immediate') RETURNING id`, [communityId, peerId])).rows[0].id;
+    await admin.query('INSERT INTO ride_going(ride_id, account_id) VALUES ($1, $2), ($1, $3)', [plannedRideId, accountId, peerId]);
     await admin.query(`INSERT INTO rider_profiles(account_id, display_name, rider_type)
       VALUES ($1, 'Erase Me', 'motorcycle')`, [accountId]);
     const photo = await sharp({ create: { width: 16, height: 16, channels: 3,
@@ -140,7 +143,13 @@ test('due erasure blocks on a scoped hold, then erases Mongo identity and redact
     assert.equal((await admin.query('SELECT triggered_by FROM ride_emergencies WHERE id = $1', [emergencyId])).rows[0].triggered_by, tombstoneId);
     assert.equal((await admin.query('SELECT count(*)::int AS n FROM ride_participants WHERE account_id = $1', [accountId])).rows[0].n, 0);
     assert.equal((await admin.query('SELECT count(*)::int AS n FROM ride_participants WHERE account_id = $1', [tombstoneId])).rows[0].n, 1);
+    // An erased rider is no longer going to planned rides; other riders' answers stay.
+    assert.deepEqual((await admin.query('SELECT account_id FROM ride_going WHERE ride_id = $1', [plannedRideId])).rows, [{ account_id: peerId }]);
   } finally {
+    if (plannedRideId) {
+      await admin.query('DELETE FROM ride_lifecycle_events WHERE ride_id = $1', [plannedRideId]);
+      await admin.query('DELETE FROM rides WHERE id = $1', [plannedRideId]);
+    }
     if (archiveRideId) {
       await admin.query('DELETE FROM ride_lifecycle_events WHERE ride_id = $1', [archiveRideId]);
       await admin.query('DELETE FROM rides WHERE id = $1', [archiveRideId]);

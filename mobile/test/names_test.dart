@@ -207,13 +207,13 @@ void main() {
     expect(find.text('1 more rider took part who is no longer in this community.'), findsOneWidget);
   });
 
-  testWidgets('a planned ride shows who will lead it, and nobody has joined it yet', (tester) async {
+  testWidgets('a planned ride shows who will lead it, and nobody is going yet', (tester) async {
     await open(tester, api([]), RideScreen(community: community, rideId: planned));
     expect(find.bySemanticsLabel('Zunayed, you, Ride Leader'), findsOneWidget);
     expect(find.text('Zunayed (you)'), findsOneWidget);
     await tester.tap(find.text('Participants'));
     await tester.pumpAndSettle();
-    expect(find.text('Nobody has joined yet'), findsOneWidget);
+    expect(find.text('Nobody is going yet'), findsOneWidget);
   });
 
   testWidgets('push-to-talk says how many riders are on the ride, as design 11 does', (tester) async {

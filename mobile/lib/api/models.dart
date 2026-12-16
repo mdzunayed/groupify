@@ -87,7 +87,7 @@ enum RideState { draft, active, completed }
 class Ride {
   Ride({required this.id, required this.communityId, required this.scheduled, required this.scheduledFor, this.name, this.vehicleType,
     required this.state, required this.createdAt, required this.startedAt, required this.endedAt, required this.joined,
-    this.participantCount});
+    this.going = false, this.participantCount});
   final String id;
   final String communityId;
   final bool scheduled;
@@ -102,7 +102,13 @@ class Ride {
   final DateTime? endedAt;
   final bool joined;
 
-  /// The riders on an active ride now, or everyone who joined a completed one; 0 for a draft, which cannot be joined yet.
+  /// Whether this rider said they are going to this planned ride (ADR-076). False once it has started.
+  final bool going;
+
+  /// Joined this live ride, or going to this planned one.
+  bool get yours => joined || going;
+
+  /// The riders on an active ride now, everyone who joined a completed one, or the members going to a planned one.
   /// Null where the server sent none.
   final int? participantCount;
 
@@ -121,6 +127,7 @@ class Ride {
       startedAt: time(json['startedAt']),
       endedAt: time(json['endedAt']),
       joined: json['joined'] as bool,
+      going: json['going'] as bool? ?? false,
       participantCount: (json['participantCount'] as num?)?.toInt(),
     );
   }

@@ -15,6 +15,7 @@ const { CommunityCreationService } = require("../dist/communities/community-crea
 const { ActiveRideAuthorizationService } = require("../dist/rides/active-ride-authorization.service.js");
 const migration = require("../migrations/1795395600000_ride_workflows.cjs");
 const descriptionMigration = require("../migrations/1796136000000_community_description.cjs");
+const goingMigration = require("../migrations/1796139600000_ride_going.cjs");
 const first = "Bearer workflow-leader", second = "Bearer workflow-co-leader", member = "Bearer workflow-member";
 const scope = "/v1/communities/{communityId}/rides";
 const eventScope = "/v1/communities/{communityId}/ride-events";
@@ -260,6 +261,56 @@ test("ride participants are named by role and join order, and a finished ride ke
   await checked(await request(`${base(ride.id)}/participants`, "GET", undefined, second), 403, participantsPath);
   const other = await fixtureCommunity(first);
   await checked(await request(`/v1/communities/${other}/rides/${ride.id}/participants`), 404, participantsPath);
+});
+
+test("members say they are going to a planned ride, which counts and lists them until it starts", async () => {
+  await profile(accounts[2], "Tania A.");
+  const goingPath = `${scope}/{rideId}/going`;
+  const answer = async (id, going, actor = member) =>
+    checked(await request(`${base(id)}/going`, going ? "PUT" : "DELETE", {}, actor), 200, goingPath, going ? "put" : "delete");
+  const riders = async (id) => checked(await request(`${base(id)}/participants`, "GET", undefined, first), 200, `${scope}/{rideId}/participants`);
+  const ride = await draft();
+  assert.deepEqual(await answer(ride.id, true), { id: ride.id, communityId: community, going: true, participantCount: 1 });
+  // Answering twice changes nothing.
+  assert.deepEqual(await answer(ride.id, true), { id: ride.id, communityId: community, going: true, participantCount: 1 });
+  assert.equal((await answer(ride.id, true, second)).participantCount, 2);
+  const mine = await detail(ride.id, member), leaders = await detail(ride.id);
+  assert.equal(mine.ride.going, true); assert.equal(mine.ride.participantCount, 2); assert.equal(mine.ride.joined, false);
+  assert.equal(leaders.ride.going, false);
+  const listed = (await checked(await request(base(), "GET", undefined, member), 200, scope)).rides.find((value) => value.id === ride.id);
+  assert.equal(listed.going, true); assert.equal(listed.participantCount, 2);
+  // Going riders are listed like participants, by role and then by when they answered.
+  assert.deepEqual((await riders(ride.id)).participants.map((value) => [value.accountId, value.displayName]),
+    [[accounts[1], null], [accounts[2], "Tania A."]]);
+  assert.deepEqual(await answer(ride.id, false, second), { id: ride.id, communityId: community, going: false, participantCount: 1 });
+  assert.deepEqual(await answer(ride.id, false, second), { id: ride.id, communityId: community, going: false, participantCount: 1 });
+  // Deactivated accounts and riders who left the community are not counted.
+  await answer(ride.id, true, second);
+  await admin.query("UPDATE accounts SET state = 'deactivated' WHERE id = $1", [accounts[2]]);
+  assert.equal((await detail(ride.id)).ride.participantCount, 1);
+  await admin.query("UPDATE accounts SET state = 'active' WHERE id = $1", [accounts[2]]);
+  // Bad input and other communities change nothing.
+  await checked(await request(`${base(ride.id)}/going`, "PUT", { going: true }, member), 400, goingPath, "put");
+  await checked(await request(`${base(ride.id)}/going?x=1`, "PUT", {}, member), 400, goingPath, "put");
+  await checked(await request(`${base(ride.id)}/going`, "PUT", "{}", member, { "Content-Type": "text/plain" }), 415, goingPath, "put");
+  await checked(await request(`${base("invalid")}/going`, "PUT", {}, member), 400, goingPath, "put");
+  await checked(await request(`${base(randomUUID())}/going`, "PUT", {}, member), 404, goingPath, "put");
+  const other = await fixtureCommunity(first);
+  await checked(await request(`/v1/communities/${other}/rides/${ride.id}/going`, "PUT", {}, member), 403, goingPath, "put");
+  await checked(await request(`/v1/communities/${other}/rides/${ride.id}/going`, "PUT", {}, first), 404, goingPath, "put");
+  assert.equal((await detail(ride.id)).ride.participantCount, 2);
+  // The downgrade keeps riders' answers.
+  let down; goingMigration.down({ sql: (value) => { down = value; } });
+  await admin.query("BEGIN");
+  try { await assert.rejects(admin.query(down), (error) => error.code === "P0001"); }
+  finally { await admin.query("ROLLBACK"); }
+  // Starting the ride clears the answers: riders join it instead, and a started ride takes none.
+  await command(ride.id, "start");
+  assert.equal((await admin.query("SELECT count(*)::int AS count FROM ride_going WHERE ride_id = $1", [ride.id])).rows[0].count, 0);
+  const started = await detail(ride.id, member);
+  assert.equal(started.ride.going, false); assert.equal(started.ride.participantCount, 0);
+  await checked(await request(`${base(ride.id)}/going`, "PUT", {}, member), 409, goingPath, "put");
+  await checked(await request(`${base(ride.id)}/going`, "DELETE", {}, member), 409, goingPath, "delete");
 });
 
 test("leaders and co-leaders write the community description that every member reads", async () => {

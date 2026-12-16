@@ -1853,6 +1853,152 @@
         }
       }
     },
+    "/v1/communities/{communityId}/rides/{rideId}/going": {
+      "put": {
+        "operationId": "markRideGoing",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "Say you are going to a planned ride",
+        "description": "Marks the caller as going to a ride that has not started (ADR-076). Idempotent. Requires current community membership; any role may answer. It grants nothing: it is not joining, shares no location and opens no chat. A started or finished ride answers 409. The answers of a ride are removed when it starts.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RideGoing"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmptyRideCommand"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "clearRideGoing",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "Say you are no longer going to a planned ride",
+        "description": "Clears the caller's answer on a ride that has not started (ADR-076). Idempotent. Same rules as PUT.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/RideGoing"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmptyRideCommand"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/communities/{communityId}/rides/{rideId}/leave": {
       "post": {
         "operationId": "leaveDevelopmentRide",
@@ -4290,6 +4436,7 @@
           "startedAt",
           "endedAt",
           "joined",
+          "going",
           "participantCount"
         ],
         "properties": {
@@ -4355,10 +4502,14 @@
           "joined": {
             "type": "boolean"
           },
+          "going": {
+            "type": "boolean",
+            "description": "Whether the caller said they are going to this planned ride (ADR-076). Always false once the ride has started."
+          },
           "participantCount": {
             "type": "integer",
             "minimum": 0,
-            "description": "Riders on the ride. For an active ride, those on it now: joined and not left, still members, with active accounts. For a completed ride, everyone who joined it. A draft ride cannot be joined, so it has 0."
+            "description": "Riders on the ride. For an active ride, those on it now: joined and not left, still members, with active accounts. For a completed ride, everyone who joined it. A planned (draft) ride cannot be joined, so it counts the members going to it, under the active-ride rule (ADR-076)."
           }
         }
       },
@@ -4504,6 +4655,35 @@
               "Co-leader",
               "Member"
             ]
+          }
+        }
+      },
+      "RideGoing": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "communityId",
+          "going",
+          "participantCount"
+        ],
+        "description": "The caller's answer on a planned ride and the ride's new count, from the same transaction (ADR-076).",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "communityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "going": {
+            "type": "boolean"
+          },
+          "participantCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Members now going to the ride, as RideSummary.participantCount counts a planned ride."
           }
         }
       },
@@ -5968,6 +6148,33 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/RideParticipants"
+            }
+          }
+        }
+      },
+      "RideGoing": {
+        "description": "The caller's committed answer on a planned ride.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RideGoing"
             }
           }
         }

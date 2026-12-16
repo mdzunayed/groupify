@@ -143,6 +143,7 @@ Each item is a separate branch with an OpenAPI update and integration cases, fol
 | B10 | **Discover and join** public communities | 05 Discover | OD-14 invitations and join policy |
 | B11 | **SOS self-cancel ("I'm safe")** | 12 | D7 / OD-18 |
 | B12 | **Saved routes** | 13 | D8 |
+| B13 | **"Going" on planned rides**: members say they are coming, so planned rides show "18 going" and list who. Done in review ([ADR-076](../01-architecture/architecture-decisions/ADR-076-ride-going.md)) | 04, 07, 09 | — |
 | B13 | **Phone/SMS OTP** | 03 | D2 / OD-04 |
 
 ---

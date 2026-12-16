@@ -14,17 +14,24 @@ const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 
 /// "248 members", "1 member".
 String members(int count) => '$count ${count == 1 ? 'member' : 'members'}';
 
-/// "18 joined": how many riders are on an active ride, or took part in a completed one (design 07). Null for a draft,
-/// which cannot be joined yet, and when the server sent no count.
-String? joinedCount(Ride ride) =>
-    ride.state == RideState.draft || ride.participantCount == null ? null : '${ride.participantCount} joined';
+/// "18 joined": how many riders are on an active ride, or took part in a completed one (design 07). A planned ride,
+/// which cannot be joined yet, says how many are going ("18 going"), and nothing while nobody is. Null when the server
+/// sent no count.
+String? joinedCount(Ride ride) {
+  final count = ride.participantCount;
+  if (count == null) return null;
+  if (ride.state != RideState.draft) return '$count joined';
+  return count == 0 ? null : '$count going';
+}
 
-/// [joinedCount], or "You and 17 others joined" when the rider is one of them (Home, design 04).
+/// [joinedCount], or "You and 17 others joined" ("… going") when the rider is one of them (Home, design 04).
 String? joinedText(Ride ride) {
   final count = ride.participantCount;
-  if (!ride.joined) return joinedCount(ride);
-  final others = ride.state == RideState.draft || count == null ? 0 : count - 1;
-  return others <= 0 ? 'You joined' : 'You and $others ${others == 1 ? 'other' : 'others'} joined';
+  if (!ride.yours) return joinedCount(ride);
+  final others = count == null ? 0 : count - 1;
+  final verb = ride.state == RideState.draft ? 'going' : 'joined';
+  if (others <= 0) return ride.state == RideState.draft ? "You're going" : 'You joined';
+  return 'You and $others ${others == 1 ? 'other' : 'others'} $verb';
 }
 
 String rideWhen(DateTime time) => '${_days[time.weekday - 1]}, ${_months[time.month - 1]} ${time.day} · ${clockTime(time)}';
