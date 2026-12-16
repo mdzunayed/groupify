@@ -136,15 +136,23 @@ class Page<T> {
 }
 
 class RidePoint {
-  const RidePoint(this.latitude, this.longitude);
+  const RidePoint(this.latitude, this.longitude, {this.name});
   final double latitude;
   final double longitude;
 
+  /// A route stop's place name, such as "Riverside Cafe", when the leader picked a place or named the stop. Rider and
+  /// SOS positions have none.
+  final String? name;
+
   factory RidePoint.fromJson(Map<String, dynamic> json) =>
-      RidePoint((json['latitude'] as num).toDouble(), (json['longitude'] as num).toDouble());
+      RidePoint((json['latitude'] as num).toDouble(), (json['longitude'] as num).toDouble(), name: json['name'] as String?);
+
+  /// The same place with [name] instead, or without a name when it is null.
+  RidePoint named(String? name) => RidePoint(latitude, longitude, name: name);
 }
 
-/// The saved route: an ordered list of breakpoints and an optional destination. No start point and no road geometry.
+/// The saved route: an ordered list of breakpoints and an optional destination, each stop with an optional name. No start
+/// point and no road geometry.
 class RoutePlan {
   RoutePlan({required this.revision, required this.destination, required this.breakpoints});
   final int revision;

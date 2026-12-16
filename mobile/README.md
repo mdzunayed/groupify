@@ -61,8 +61,10 @@ With tiles, leaders tap the map to place the destination and breakpoints, or sea
 Geoapify's address autocomplete with the same key, limited to Bangladesh and ranked from the middle of the map
 ([ADR-068](../docs/01-architecture/architecture-decisions/ADR-068-geoapify-place-search.md)). It waits for three characters
 and a short pause in typing, because each search costs one of the free plan's daily credits, and what the leader types goes
-to Geoapify. Each map shows the credits Geoapify's free plan, OpenMapTiles and OpenStreetMap ask for, then folds them into an
-(i) button after five seconds. Distances everywhere are straight lines between stops, not road distances.
+to Geoapify. A picked place also names the stop, and a tap on a stop in the list names or renames it; the server keeps the
+names with the route ([ADR-069](../docs/01-architecture/architecture-decisions/ADR-069-route-stop-names.md)). Each map
+shows the credits Geoapify's free plan, OpenMapTiles and OpenStreetMap ask for, then folds them into an (i) button after
+five seconds. Distances everywhere are straight lines between stops, not road distances.
 
 ### Account tools
 

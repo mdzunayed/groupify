@@ -1044,6 +1044,9 @@ void main() {
       final route = RoutePlan(revision: 1, destination: stops.last, breakpoints: stops.sublist(0, 2));
       expect(stopName(route, 1), 'Breakpoint\u00A02');
       expect(stopName(route, 2), 'Destination');
+      final named = RoutePlan(revision: 1, destination: const RidePoint(24.0, 90.4, name: 'Lakeview Point'),
+        breakpoints: const [RidePoint(23.85, 90.4, name: 'Riverside Cafe'), RidePoint(23.9, 90.4)]);
+      expect([for (var i = 0; i < 3; i++) stopName(named, i)], ['Riverside Cafe', 'Breakpoint\u00A02', 'Lakeview Point']);
       final now = DateTime(2026, 12, 15, 10);
       expect(agoShort(now.subtract(const Duration(seconds: 3)), now), 'just now');
       expect(agoShort(now.subtract(const Duration(seconds: 42)), now), '42\u00A0s ago');

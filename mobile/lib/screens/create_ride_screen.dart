@@ -246,7 +246,8 @@ class _CreateRideScreenState extends State<CreateRideScreen> {
       _FieldButton(icon: Icons.location_on_outlined, trailing: Icons.chevron_right, onTap: () => _openRoute(),
         text: !hasRoute ? (mapImagery != null ? 'Set Route on Map' : 'Set Route')
             : [
-                _draft.destination == null ? 'No destination yet' : 'Destination set',
+                switch (_draft.destination) {
+                  null => 'No destination yet', RidePoint(name: final name?) => 'To $name', _ => 'Destination set' },
                 if (breakpoints.isNotEmpty) '${breakpoints.length} breakpoint${breakpoints.length == 1 ? '' : 's'}',
               ].join(' · '),
         detail: _draft.stops.length > 1 ? '${km(_draft.directKmTotal)} in straight lines between stops' : null),
@@ -259,7 +260,8 @@ class _CreateRideScreenState extends State<CreateRideScreen> {
         Container(width: 28, height: 28, alignment: Alignment.center, decoration: const BoxDecoration(color: AppColors.brand, shape: BoxShape.circle),
           child: Text('${i + 1}', style: const TextStyle(fontFamily: 'Montserrat', fontWeight: FontWeight.w700, color: Colors.white))),
         const SizedBox(width: Space.md),
-        Expanded(child: Text('Breakpoint ${i + 1} · ${coordinates(breakpoints[i])}', style: AppText.body)),
+        Expanded(child: Text(breakpoints[i].name ?? 'Breakpoint ${i + 1} · ${coordinates(breakpoints[i])}', style: AppText.body,
+          maxLines: 2, overflow: TextOverflow.ellipsis)),
         IconButton(tooltip: 'Remove breakpoint ${i + 1}', onPressed: _busy ? null : () => setState(() => _draft.removeBreakpoint(i)),
           icon: const Icon(Icons.close, color: AppColors.iconMuted)),
       ])),

@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { pageCursor } from "../http/page-cursor";
 import { RideQueryService, type RideSummary } from "./ride-query.service";
 import { RideParticipationService } from "./ride-participation.service";
+import { stopResponse } from "./ride-route.service";
 
 function summary(ride: RideSummary) {
   return { id: ride.id, communityId: ride.communityId, mode: ride.mode, scheduledFor: ride.scheduledFor,
@@ -38,7 +39,8 @@ export class RideWorkflowsController {
     const page = await this.queries.history(request.headers.authorization, communityId, pageCursor(request));
     response.setHeader("Cache-Control", "no-store");
     return { role: page.role, rides: page.rides.map((entry) => ({ ride: summary(entry.ride), durationSeconds: entry.durationSeconds,
-      destination: entry.destination, breakpointCount: entry.breakpointCount })), nextCursor: page.nextCursor };
+      destination: entry.destination === null ? null : stopResponse(entry.destination), breakpointCount: entry.breakpointCount })),
+      nextCursor: page.nextCursor };
   }
 
   @Get(":rideId")

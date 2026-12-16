@@ -93,6 +93,12 @@ void main() {
     expect(saved.revision, 1);
     expect(sent['PUT /v1/communities/$community/rides/r1/route'], {'expectedRevision': 0,
       'destination': {'latitude': 24.3636, 'longitude': 91.7558}, 'breakpoints': []});
+    // Names go only with the stops that have one.
+    await api.saveRoute(community, 'r1', expectedRevision: 1, destination: const RidePoint(24.3636, 91.7558, name: 'Lakeview Point'),
+      breakpoints: const [RidePoint(23.8, 90.4), RidePoint(23.9, 90.5, name: 'Riverside Cafe')]);
+    expect(sent['PUT /v1/communities/$community/rides/r1/route'], {'expectedRevision': 1,
+      'destination': {'latitude': 24.3636, 'longitude': 91.7558, 'name': 'Lakeview Point'},
+      'breakpoints': [{'latitude': 23.8, 'longitude': 90.4}, {'latitude': 23.9, 'longitude': 90.5, 'name': 'Riverside Cafe'}]});
   });
 
   test('canonical instants always carry exactly milliseconds in UTC', () {

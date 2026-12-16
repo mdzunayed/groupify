@@ -5,7 +5,7 @@ import type { RideVehicleType } from "./ride-creation.service";
 
 type RideRow = { id: string; community_id: string; mode: "immediate" | "scheduled"; scheduled_for: Date | null;
   title: string | null; vehicle_type: RideVehicleType | null; state: "draft" | "active" | "completed"; created_at: Date; started_at: Date | null; ended_at: Date | null; joined: boolean };
-type HistoryRow = RideRow & { destination: { latitude: number; longitude: number } | null; breakpoint_count: number };
+type HistoryRow = RideRow & { destination: { latitude: number; longitude: number; name?: string } | null; breakpoint_count: number };
 export type RideSummary = Readonly<{ id: string; communityId: string; mode: RideRow["mode"]; scheduledFor: string | null;
   title: string | null; vehicleType: RideVehicleType | null; state: RideRow["state"]; createdAt: string; startedAt: string | null; endedAt: string | null; joined: boolean }>;
 export type RideHistoryEntry = Readonly<{ ride: RideSummary; durationSeconds: number; destination: HistoryRow["destination"]; breakpointCount: number }>;

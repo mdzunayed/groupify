@@ -397,6 +397,48 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('named stops show where the ride goes and name the next stop', (tester) async {
+    final api = ApiClient(baseUrl: 'https://api.test', tokenProvider: () => 'token', client: MockClient((request) async {
+      return switch ((request.method, request.url.path)) {
+        ('POST', '/v1/accounts/bootstrap') => json({'accountId': me}),
+        ('GET', base) => json(rideJson()),
+        ('GET', '$base/route') => json({'id': r, 'communityId': c, 'revision': 1,
+          'destination': {'latitude': 24.0, 'longitude': 90.4, 'name': 'Lakeview Point'},
+          'breakpoints': [{'latitude': 23.85, 'longitude': 90.4, 'name': 'Riverside Cafe'}]}),
+        ('PUT', '$base/location-consent') => json({'rideId': r, 'communityId': c,
+          'consented': (jsonDecode(request.body) as Map)['consented']}),
+        ('POST', '$base/location-samples') => json({'sampleId': (jsonDecode(request.body) as Map)['sampleId'],
+          'receivedAt': DateTime.now().toUtc().toIso8601String()}),
+        ('GET', '$base/emergencies/active') => noSos(),
+        _ => json({'statusCode': 404}, 404),
+      };
+    }));
+    final source = FakeSource();
+    await openLive(tester, api, source);
+    // As in the design: "To Lakeview Point" under the ride title.
+    expect(find.text('To Lakeview Point'), findsOneWidget);
+    expect(find.text('Mountain Riders'), findsNothing);
+
+    await tester.tap(find.widgetWithText(TextButton, 'Share'));
+    await tester.pumpAndSettle();
+    source.fixes.add(Fix(latitude: 23.80, longitude: 90.40, accuracyM: 6, capturedAt: DateTime.now().add(const Duration(seconds: 3))));
+    await tester.pumpAndSettle();
+    expect(find.text('5.6 km to Riverside Cafe'), findsOneWidget);
+
+    await tester.tap(find.text('Ride Info'));
+    await tester.pumpAndSettle();
+    expect(find.text('Lakeview Point'), findsOneWidget);
+    await tester.tap(find.text('Navigation'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.bySemanticsLabel('About these numbers'));
+    await tester.tap(find.bySemanticsLabel('About these numbers'));
+    await tester.pumpAndSettle();
+    expect(find.text('Next stop: Riverside Cafe, 5.6 km away in a straight line'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('SOS asks first, then shows only confirmed status, and stays active after Close', (tester) async {
     const sosId = '66666666-6666-4666-8666-666666666666';
     final calls = <String>[];

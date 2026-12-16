@@ -46,9 +46,10 @@ const arrivalKm = 0.15;
   return (math.sqrt(cx * cx + cy * cy), clamped);
 }
 
-/// "Breakpoint 2" or "Destination" for stop [index] of [route]. A non-breaking space keeps the number with its word.
-String stopName(RoutePlan route, int index) =>
-    route.destination != null && index == route.stops.length - 1 ? 'Destination' : 'Breakpoint\u00A0${index + 1}';
+/// The name of stop [index] of [route], such as "Riverside Cafe", or "Breakpoint 2" or "Destination" when it has none.
+/// A non-breaking space keeps the number with its word.
+String stopName(RoutePlan route, int index) => route.stops[index].name ??
+    (route.destination != null && index == route.stops.length - 1 ? 'Destination' : 'Breakpoint\u00A0${index + 1}');
 
 /// "8 s ago", "2 min ago", "1 h ago": short relative times for live data.
 String agoShort(DateTime time, [DateTime? now]) {

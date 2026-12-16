@@ -35,3 +35,6 @@ clear, order and bounds, conflicts, concurrency with start, demotion locking,
 commit rollback, migration preservation and guarded downgrade. Phase acceptance,
 app/API exposure and map-provider decisions remain pending. Planned-coordinate
 retention and erasure require explicit treatment before broader exposure.
+
+Update, 2026-12-16: each stop may also carry an optional place name, saved and revised with its coordinates
+([ADR-069](ADR-069-route-stop-names.md)).

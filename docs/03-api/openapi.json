@@ -3620,6 +3620,41 @@
             "type": "number",
             "minimum": -180,
             "maximum": 180
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "nullable": true,
+            "description": "Optional place name of the stop, such as \"Riverside Cafe\". The server applies Unicode NFC and trims surrounding whitespace; it must keep 1 to 80 code points and no control characters. Null or omitted means the stop has no name."
+          }
+        }
+      },
+      "RideStop": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "latitude",
+          "longitude",
+          "name"
+        ],
+        "properties": {
+          "latitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "nullable": true,
+            "description": "Place name of the stop, such as \"Riverside Cafe\", or null when it has none."
           }
         }
       },
@@ -3654,6 +3689,13 @@
                 "type": "number",
                 "minimum": -180,
                 "maximum": 180
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "nullable": true,
+                "description": "Optional place name of the stop, such as \"Riverside Cafe\". The server applies Unicode NFC and trims surrounding whitespace; it must keep 1 to 80 code points and no control characters. Null or omitted means the stop has no name."
               }
             },
             "nullable": true
@@ -3695,7 +3737,8 @@
             "additionalProperties": false,
             "required": [
               "latitude",
-              "longitude"
+              "longitude",
+              "name"
             ],
             "properties": {
               "latitude": {
@@ -3707,6 +3750,13 @@
                 "type": "number",
                 "minimum": -180,
                 "maximum": 180
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "nullable": true,
+                "description": "Place name of the stop, such as \"Riverside Cafe\", or null when it has none."
               }
             },
             "nullable": true
@@ -3714,7 +3764,7 @@
           "breakpoints": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/RidePoint"
+              "$ref": "#/components/schemas/RideStop"
             }
           }
         }
@@ -4395,7 +4445,8 @@
             "additionalProperties": false,
             "required": [
               "latitude",
-              "longitude"
+              "longitude",
+              "name"
             ],
             "properties": {
               "latitude": {
@@ -4407,6 +4458,13 @@
                 "type": "number",
                 "minimum": -180,
                 "maximum": 180
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "nullable": true,
+                "description": "Place name of the stop, such as \"Riverside Cafe\", or null when it has none."
               }
             },
             "nullable": true

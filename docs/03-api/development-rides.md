@@ -8,8 +8,8 @@ All routes require the current verified development Bearer session and an active
 | --- | --- |
 | `GET /rides` and `GET /rides/{rideId}` | Newest-first paginated metadata and own current joined state |
 | `POST /rides` | Immediate or scheduled draft with optional UUID `Idempotency-Key` |
-| `GET /rides/{rideId}/route` | Optional destination, ordered breakpoints and route revision |
-| `PUT /rides/{rideId}/route` | Complete draft-only replacement using `expectedRevision` |
+| `GET /rides/{rideId}/route` | Optional destination, ordered breakpoints and route revision; each stop has `name`, null when unnamed |
+| `PUT /rides/{rideId}/route` | Complete draft-only replacement using `expectedRevision`; each point may carry an optional `name` |
 | `POST /rides/{rideId}/start` and `/end` | Explicit idempotent lifecycle transitions |
 | `POST /rides/{rideId}/join` and `/leave` | Explicit active-only participation |
 | `GET /ride-events` | Baseline cursor or up to 50 committed created/started/ended events after a decimal cursor |

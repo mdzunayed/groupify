@@ -776,7 +776,9 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Semantics(header: true, child: Text(ride.title, style: AppText.section.copyWith(fontSize: 22, fontWeight: FontWeight.w800),
             maxLines: 1, overflow: TextOverflow.ellipsis)),
-          Text(widget.community.name, style: AppText.muted.copyWith(fontSize: 15), maxLines: 1, overflow: TextOverflow.ellipsis),
+          // As in the design ("To Lakeview Point") when the destination has a name.
+          Text(switch (_route?.destination?.name) { final name? => 'To $name', null => widget.community.name },
+            style: AppText.muted.copyWith(fontSize: 15), maxLines: 1, overflow: TextOverflow.ellipsis),
         ])),
         IconButton(
           tooltip: _expanded ? 'Show less' : 'Show more',
@@ -921,6 +923,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
         value: ride.vehicleType?.label ?? 'Not set'),
       _InfoRow(icon: Icons.play_circle_outline, label: 'Started', value: ride.startedAt == null ? '—' : rideWhen(ride.startedAt!)),
       _InfoRow(icon: Icons.route_outlined, label: 'Route', value: routeText),
+      if (route?.destination?.name case final name?) _InfoRow(icon: Icons.flag_outlined, label: 'Destination', value: name),
       _InfoRow(icon: Icons.badge_outlined, label: 'Your role', value: _myRole.label),
       const SizedBox(height: Space.md),
       OutlinedButton.icon(onPressed: open ? _openChat : null, icon: const Icon(Icons.chat_bubble_outline),
@@ -1141,7 +1144,8 @@ class _SharingCard extends StatelessWidget {
                   color: problem ? const Color(0xFFFCA5A5) : paused ? amber : const Color(0xFF93C5FD))),
         const SizedBox(width: Space.md),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-          Text(title, style: const TextStyle(fontFamily: 'Montserrat', fontSize: 17, fontWeight: FontWeight.w700, color: Colors.white)),
+          Text(title, maxLines: 2, overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontFamily: 'Montserrat', fontSize: 17, fontWeight: FontWeight.w700, color: Colors.white)),
           if (detail.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text(detail,
             style: const TextStyle(fontFamily: 'Montserrat', fontSize: 13, height: 1.35, color: Color(0xD9FFFFFF)))),
         ])),

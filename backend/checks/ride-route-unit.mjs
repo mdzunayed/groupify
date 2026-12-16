@@ -55,6 +55,29 @@ test("replacement validates strict complete intent, finite WGS84 points and dens
   assert.equal(queries.length, 0);
 });
 
+test("stop names are normalized, stored only when present and returned unchanged", async () => {
+  const named = { destination: { ...destination, name: "  Cafe\u0301 Hills\u00a0" },
+    breakpoints: [{ ...breakpoints[0], name: null }, { ...breakpoints[1], name: "\u{1f3cd}".repeat(80) }] };
+  const stored = { destination: { ...destination, name: "Caf\u00e9 Hills" }, breakpoints: [breakpoints[0], { ...breakpoints[1], name: "\u{1f3cd}".repeat(80) }] };
+  const { service, queries } = fixture([[row()], [row(stored, 1)], [row(stored, 1)]]);
+  const value = await service.replace("fixture", communityId, id, { expectedRevision: 0, ...named });
+  assert.deepEqual(JSON.parse(queries[1][1][1]), stored);
+  assert.deepEqual(value, { id, communityId, revision: 1, ...stored });
+  assert.equal(Object.hasOwn(value.breakpoints[0], "name"), false);
+  for (const object of [value.destination, ...value.breakpoints]) assert.ok(Object.isFrozen(object));
+  assert.deepEqual(await service.get("fixture", communityId, id), value);
+});
+
+test("stop names must be text of 1 to 80 characters without control characters", async () => {
+  const { service, queries } = fixture([]);
+  for (const name of ["", "   ", "\u00a0", "x".repeat(81), "\u{1f3cd}".repeat(81), "Hill\nRoad", "Hill\u0085Road", "\ud800", 5, true, {}, []]) {
+    for (const plan of [{ destination: { ...destination, name }, breakpoints: [] }, { destination: null, breakpoints: [{ ...destination, name }] }]) {
+      await assert.rejects(service.replace("fixture", communityId, id, { expectedRevision: 0, ...plan }), (error) => error.getStatus() === 400);
+    }
+  }
+  assert.equal(queries.length, 0);
+});
+
 test("stale revisions, exhausted revisions and started/completed rides cannot be overwritten", async () => {
   for (const existing of [row(empty, 1), row(empty, 2147483647), row(empty, 0, "active"), row(empty, 0, "completed")]) {
     const { service, queries } = fixture([[existing]]);

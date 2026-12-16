@@ -9,8 +9,8 @@ import 'map_imagery.dart';
 import 'place_search.dart';
 import 'route_preview.dart';
 
-/// A route being edited: breakpoints in riding order and an optional destination.
-/// The backend stores exactly this (no start point, no names, no road geometry).
+/// A route being edited: breakpoints in riding order and an optional destination, each with an optional place name.
+/// The backend stores exactly this (no start point and no road geometry).
 class RouteDraft extends ChangeNotifier {
   RouteDraft({RidePoint? destination, List<RidePoint> breakpoints = const []}) : _breakpoints = [...breakpoints] {
     _destination = destination;
@@ -42,7 +42,8 @@ class RouteDraft extends ChangeNotifier {
   }
 
   bool sameAs(RoutePlan plan) {
-    bool same(RidePoint? a, RidePoint? b) => a == null || b == null ? a == b : a.latitude == b.latitude && a.longitude == b.longitude;
+    bool same(RidePoint? a, RidePoint? b) => a == null || b == null ? a == b
+        : a.latitude == b.latitude && a.longitude == b.longitude && a.name == b.name;
     if (!same(_destination, plan.destination) || _breakpoints.length != plan.breakpoints.length) return false;
     for (var i = 0; i < _breakpoints.length; i++) {
       if (!same(_breakpoints[i], plan.breakpoints[i])) return false;
@@ -58,6 +59,20 @@ class RouteDraft extends ChangeNotifier {
 
   void setDestination(RidePoint? point) {
     _destination = point;
+    notifyListeners();
+  }
+
+  /// Gives breakpoint [index] a name, or removes its name when [name] is null.
+  void nameBreakpoint(int index, String? name) {
+    if (index < 0 || index >= _breakpoints.length) return;
+    _breakpoints[index] = _breakpoints[index].named(name);
+    notifyListeners();
+  }
+
+  /// Gives the destination a name, or removes its name when [name] is null.
+  void nameDestination(String? name) {
+    if (_destination == null) return;
+    _destination = _destination!.named(name);
     notifyListeners();
   }
 
@@ -91,6 +106,33 @@ RidePoint roundedPoint(double latitude, double longitude) {
 }
 
 String coordinates(RidePoint point) => '${point.latitude.toStringAsFixed(4)}, ${point.longitude.toStringAsFixed(4)}';
+
+/// The longest stop name the server keeps, in Unicode code points (ADR-069).
+const stopNameMaxLength = 80;
+
+/// [raw] as the server keeps a stop name, or null when nothing is left: control characters become spaces and the ends
+/// are trimmed. The server also applies Unicode NFC, which writes ড়, ঢ় and য় as a letter and a nukta; writing them that
+/// way here too means [String.runes] counts the length the server counts.
+String? tidyStopName(String raw) {
+  final tidy = raw.replaceAll(RegExp(r'[\p{Cc}\p{Cs}]', unicode: true), ' ')
+      .replaceAll('\u09DC', '\u09A1\u09BC').replaceAll('\u09DD', '\u09A2\u09BC').replaceAll('\u09DF', '\u09AF\u09BC')
+      .trim();
+  return tidy.isEmpty ? null : tidy;
+}
+
+/// A place name from search as a stop name, cut to fit at a whole character with "…" when it is too long.
+String? placeStopName(String raw) {
+  final tidy = tidyStopName(raw);
+  if (tidy == null || tidy.runes.length <= stopNameMaxLength) return tidy;
+  final kept = StringBuffer();
+  var length = 0;
+  for (final character in tidy.characters) {
+    length += character.runes.length;
+    if (length > stopNameMaxLength - 1) break;
+    kept.write(character);
+  }
+  return '${kept.toString().trimRight()}…';
+}
 
 /// Route planning body: what a search pick or map tap adds, place search and the map (or a plain canvas when the build
 /// has no map key), coordinate entry and the ordered stop list.
@@ -142,7 +184,7 @@ class RoutePlannerState extends State<RoutePlanner> {
   }
 
   void _picked(Place place) {
-    _place(roundedPoint(place.point.latitude, place.point.longitude));
+    _place(roundedPoint(place.point.latitude, place.point.longitude).named(placeStopName(place.name)));
     if (!_mapReady) return;
     // Unlike a tap, a search pick can be anywhere, so the map moves to show it with the other stops.
     final stops = widget.draft.stops.map((p) => LatLng(p.latitude, p.longitude)).toList();
@@ -227,11 +269,17 @@ class RoutePlannerState extends State<RoutePlanner> {
   }
 }
 
-/// Breakpoints in order with move and remove controls, then the destination.
+/// Breakpoints in order with move and remove controls, then the destination. Tapping a stop names it.
 class RouteStopList extends StatelessWidget {
   const RouteStopList({super.key, required this.draft, this.enabled = true});
   final RouteDraft draft;
   final bool enabled;
+
+  Future<void> _name(BuildContext context, String title, String? name, ValueChanged<String?> apply) async {
+    final result = await showModalBottomSheet<({String? name})>(context: context, isScrollControlled: true, showDragHandle: true,
+      backgroundColor: AppColors.surface, builder: (_) => _NameSheet(title: title, name: name));
+    if (result != null) apply(result.name);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -248,8 +296,11 @@ class RouteStopList extends StatelessWidget {
       for (var i = 0; i < breakpoints.length; i++) _StopRow(
         badge: Text('${i + 1}', style: const TextStyle(fontFamily: 'Montserrat', fontWeight: FontWeight.w700, color: Colors.white)),
         color: AppColors.brand,
-        title: 'Breakpoint ${i + 1}',
+        label: 'Breakpoint ${i + 1}',
+        name: breakpoints[i].name,
         detail: '${coordinates(breakpoints[i])}${leg(i)}',
+        onName: enabled ? () => _name(context, '${breakpoints[i].name == null ? 'Name' : 'Rename'} breakpoint ${i + 1}', breakpoints[i].name,
+          (name) => draft.nameBreakpoint(i, name)) : null,
         actions: [
           IconButton(tooltip: 'Move breakpoint ${i + 1} earlier', onPressed: enabled && i > 0 ? () => draft.moveBreakpoint(i, i - 1) : null,
             icon: const Icon(Icons.arrow_upward)),
@@ -262,8 +313,11 @@ class RouteStopList extends StatelessWidget {
       if (draft.destination != null) _StopRow(
         badge: const Icon(Icons.flag, size: 16, color: Colors.white),
         color: AppColors.text,
-        title: 'Destination',
+        label: 'Destination',
+        name: draft.destination!.name,
         detail: '${coordinates(draft.destination!)}${leg(stops.length - 1)}',
+        onName: enabled ? () => _name(context, '${draft.destination!.name == null ? 'Name' : 'Rename'} the destination',
+          draft.destination!.name, draft.nameDestination) : null,
         actions: [
           IconButton(tooltip: 'Remove destination', onPressed: enabled ? () => draft.setDestination(null) : null, icon: const Icon(Icons.close)),
         ],
@@ -274,24 +328,95 @@ class RouteStopList extends StatelessWidget {
   }
 }
 
+/// One stop: its name (or "Breakpoint 2" until it has one) over its position, a tap target that names it, and actions.
 class _StopRow extends StatelessWidget {
-  const _StopRow({required this.badge, required this.color, required this.title, required this.detail, required this.actions});
+  const _StopRow({required this.badge, required this.color, required this.label, required this.name, required this.detail,
+    required this.onName, required this.actions});
   final Widget badge;
   final Color color;
-  final String title;
+  final String label;
+  final String? name;
   final String detail;
+  final VoidCallback? onName;
   final List<Widget> actions;
 
   @override
-  Widget build(BuildContext context) => Padding(padding: const EdgeInsets.symmetric(vertical: Space.xs), child: Row(children: [
-    Container(width: 30, height: 30, alignment: Alignment.center, decoration: BoxDecoration(color: color, shape: BoxShape.circle), child: badge),
-    const SizedBox(width: Space.md),
-    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(title, style: AppText.label),
-      Text(detail, style: AppText.caption),
-    ])),
-    ...actions,
-  ]));
+  Widget build(BuildContext context) {
+    final title = name ?? label;
+    final caption = name == null ? detail : '$label · $detail';
+    return Padding(padding: const EdgeInsets.symmetric(vertical: Space.xs), child: Row(children: [
+      Container(width: 30, height: 30, alignment: Alignment.center, decoration: BoxDecoration(color: color, shape: BoxShape.circle), child: badge),
+      const SizedBox(width: Space.sm),
+      Expanded(child: Semantics(
+        button: onName != null,
+        label: '$title. $caption',
+        hint: onName == null ? null : name == null ? 'Name this stop' : 'Rename this stop',
+        onTap: onName,
+        excludeSemantics: true,
+        child: InkWell(
+          onTap: onName,
+          borderRadius: BorderRadius.circular(Radii.sm),
+          child: Padding(padding: const EdgeInsets.all(Space.xs), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Flexible(child: Text(title, style: AppText.label, maxLines: 2, overflow: TextOverflow.ellipsis)),
+              if (onName != null) const Padding(padding: EdgeInsets.only(left: Space.xs),
+                child: Icon(Icons.edit_outlined, size: 14, color: AppColors.iconMuted)),
+            ]),
+            Text(caption, style: AppText.caption),
+          ])),
+        ),
+      )),
+      ...actions,
+    ]));
+  }
+}
+
+/// Names a stop. Pops with the new name, `(name: null)` to remove it, or nothing when dismissed.
+class _NameSheet extends StatefulWidget {
+  const _NameSheet({required this.title, required this.name});
+  final String title;
+  final String? name;
+
+  @override
+  State<_NameSheet> createState() => _NameSheetState();
+}
+
+class _NameSheetState extends State<_NameSheet> {
+  late final _input = TextEditingController(text: widget.name);
+  String? _error;
+
+  @override
+  void dispose() {
+    _input.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final name = tidyStopName(_input.text);
+    if (name != null && name.runes.length > stopNameMaxLength) {
+      setState(() => _error = 'Keep the name to $stopNameMaxLength characters.');
+      return;
+    }
+    Navigator.of(context).pop<({String? name})>((name: name));
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.xl + MediaQuery.viewInsetsOf(context).bottom),
+    child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Semantics(header: true, child: Text(widget.title, style: AppText.section)),
+      const SizedBox(height: Space.xs),
+      const Text('Riders see this name in Ride Details and during the ride.', style: AppText.muted),
+      const SizedBox(height: Space.lg),
+      TextField(controller: _input, autofocus: true, textCapitalization: TextCapitalization.words,
+        textInputAction: TextInputAction.done, onSubmitted: (_) => _submit(),
+        decoration: InputDecoration(labelText: 'Name', hintText: 'e.g. Riverside Cafe', errorText: _error)),
+      const SizedBox(height: Space.xl),
+      FilledButton(onPressed: _submit, child: const Text('Save name')),
+      if (widget.name != null) Padding(padding: const EdgeInsets.only(top: Space.sm), child: TextButton(
+        onPressed: () => Navigator.of(context).pop<({String? name})>((name: null)), child: const Text('Remove name'))),
+    ]),
+  );
 }
 
 /// Interactive map on Geoapify's light style, only built when the build has a map key.
@@ -371,21 +496,26 @@ class _CoordinateSheet extends StatefulWidget {
 
 class _CoordinateSheetState extends State<_CoordinateSheet> {
   final _input = TextEditingController();
+  final _name = TextEditingController();
   String? _error;
+  String? _nameError;
 
   @override
   void dispose() {
     _input.dispose();
+    _name.dispose();
     super.dispose();
   }
 
   void _submit() {
     final point = parseCoordinates(_input.text);
-    if (point == null) {
-      setState(() => _error = 'Enter latitude and longitude, for example 23.8103, 90.4125.');
-      return;
-    }
-    Navigator.of(context).pop(point);
+    final name = tidyStopName(_name.text);
+    setState(() {
+      _error = point == null ? 'Enter latitude and longitude, for example 23.8103, 90.4125.' : null;
+      _nameError = name != null && name.runes.length > stopNameMaxLength ? 'Keep the name to $stopNameMaxLength characters.' : null;
+    });
+    if (point == null || _nameError != null) return;
+    Navigator.of(context).pop(point.named(name));
   }
 
   @override
@@ -398,9 +528,12 @@ class _CoordinateSheetState extends State<_CoordinateSheet> {
         const SizedBox(height: Space.xs),
         const Text('Paste coordinates or a maps link that contains them.', style: AppText.muted),
         const SizedBox(height: Space.lg),
-        TextField(controller: _input, autofocus: true, autocorrect: false,
-          textInputAction: TextInputAction.done, onSubmitted: (_) => _submit(),
+        TextField(controller: _input, autofocus: true, autocorrect: false, textInputAction: TextInputAction.next,
           decoration: InputDecoration(labelText: 'Latitude, longitude', hintText: '23.8103, 90.4125', errorText: _error)),
+        const SizedBox(height: Space.md),
+        TextField(controller: _name, textCapitalization: TextCapitalization.words,
+          textInputAction: TextInputAction.done, onSubmitted: (_) => _submit(),
+          decoration: InputDecoration(labelText: 'Name (optional)', hintText: 'e.g. Riverside Cafe', errorText: _nameError)),
         const SizedBox(height: Space.xl),
         FilledButton(onPressed: _submit, child: Text(destination ? 'Set destination' : 'Add breakpoint')),
       ]),

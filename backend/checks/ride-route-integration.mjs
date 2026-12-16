@@ -13,9 +13,13 @@ const { RideCreationService } = require("../dist/rides/ride-creation.service.js"
 const { RideLifecycleService } = require("../dist/rides/ride-lifecycle.service.js");
 const { RideRouteService } = require("../dist/rides/ride-route.service.js");
 const migration = require("../migrations/1795392000000_ride_route_plan.cjs");
+const namesMigration = require("../migrations/1796128800000_ride_route_stop_names.cjs");
 const empty = { destination: null, breakpoints: [] };
 const plan = { destination: { latitude: 23.8, longitude: 90.4 },
   breakpoints: [{ latitude: -90, longitude: -180 }, { latitude: 90, longitude: 180 }, { latitude: -90, longitude: -180 }] };
+const named = { destination: { latitude: 23.8, longitude: 90.4, name: "Caf\u00e9 \u09b9\u09be\u099f" },
+  breakpoints: [{ latitude: 23.7, longitude: 90.3 }, { latitude: 23.75, longitude: 90.35, name: "\u{1f3cd}".repeat(80) }] };
+function sql(step) { let value; step({ sql: (text) => { value = text; } }); return value; }
 let admin;
 let accounts;
 let communities;
@@ -96,6 +100,19 @@ test("authorized route replacement preserves coordinates, repeated points and or
   }
 });
 
+test("stop names are saved normalized, only on the stops that have one, and read back unchanged", async () => {
+  const ride = await draft();
+  const saved = await routes.replace("leader", community, ride.id, { expectedRevision: 0,
+    destination: { ...named.destination, name: " Cafe\u0301 \u09b9\u09be\u099f\u3000" },
+    breakpoints: [{ ...named.breakpoints[0], name: null }, named.breakpoints[1]] });
+  assert.deepEqual(saved, { id: ride.id, communityId: community, revision: 1, ...named });
+  assert.deepEqual((await row(ride.id)).route_plan, named);
+  assert.deepEqual(await routes.get("member", community, ride.id), saved);
+  await assert.rejects(routes.replace("leader", community, ride.id, { expectedRevision: 1, ...named,
+    breakpoints: [{ ...named.breakpoints[0], name: "Hill\nRoad" }] }), (error) => error.getStatus() === 400);
+  assert.deepEqual((await row(ride.id)).route_plan, named);
+});
+
 test("route reads and writes retain account, membership and community isolation", async () => {
   const ride = await draft();
   const attempt = (token, scope = community, rideId = ride.id) => routes.replace(token, scope, rideId, { expectedRevision: 0, ...plan });
@@ -122,7 +139,11 @@ test("SQL constraints reject malformed route plans and revisions without partial
     { ...empty, destination: { latitude: "0", longitude: 0 } },
     { ...empty, destination: { latitude: 0, longitude: 0, altitude: 1 } },
     { ...empty, breakpoints: null }, { ...empty, breakpoints: [null] },
-    { ...empty, breakpoints: [{ latitude: 0, longitude: -181 }] }]) {
+    { ...empty, breakpoints: [{ latitude: 0, longitude: -181 }] },
+    // Stop names follow the API rule exactly: NFC text of 1 to 80 characters, trimmed, without control characters.
+    ...[null, 5, "", "x".repeat(81), " Cafe", "Cafe ", "\u00a0Cafe", "Cafe\u3000", "Cafe\ufeff", "\u2028Cafe", "Ca\nfe", "Ca\u007ffe",
+      "Ca\u0085fe", "Cafe\u0301", "\u0958"].flatMap((name) => [{ ...empty, destination: { latitude: 0, longitude: 0, name } },
+      { ...empty, breakpoints: [{ latitude: 0, longitude: 0, name }] }])]) {
     await assert.rejects(admin.query("UPDATE rides SET route_plan = $2::jsonb WHERE id = $1", [ride.id, JSON.stringify(value)]), (error) => error.code === "23514");
   }
   await assert.rejects(admin.query("UPDATE rides SET route_plan = NULL WHERE id = $1", [ride.id]), (error) => error.code === "23502");
@@ -215,19 +236,59 @@ test("deferred commit failures roll back plan and revision together", async () =
   } finally { await admin.query("DROP TRIGGER fixture_route_commit ON rides; DROP FUNCTION fixture_reject_route_commit()"); }
 });
 
+test("names the database accepts read back unchanged through the API", async () => {
+  const ride = await draft();
+  for (const name of ["x".repeat(80), "Caf\u00e9", "\u09b9\u09be\u099f\u0996\u09cb\u09b2\u09be", "Mid\u00a0Road", "A\u200bB"]) {
+    const value = { destination: { latitude: 23.8, longitude: 90.4, name }, breakpoints: [{ latitude: 23.7, longitude: 90.3, name }] };
+    await admin.query("UPDATE rides SET route_plan = $2::jsonb WHERE id = $1", [ride.id, JSON.stringify(value)]);
+    assert.deepEqual(await routes.get("leader", community, ride.id), { id: ride.id, communityId: community, revision: 0, ...value });
+  }
+});
+
+test("the stop name migration refuses rollback while a stop has a name and otherwise restores unnamed points", async () => {
+  const ride = await draft();
+  const up = sql(namesMigration.up);
+  const down = sql(namesMigration.down);
+  await routes.replace("leader", community, ride.id, { expectedRevision: 0, ...named });
+  for (const value of [named, { ...named, destination: { latitude: 23.8, longitude: 90.4 } }, { ...named, breakpoints: [] }]) {
+    await admin.query("UPDATE rides SET route_plan = $2::jsonb WHERE id = $1", [ride.id, JSON.stringify(value)]);
+    await admin.query("BEGIN");
+    try { await assert.rejects(admin.query(down), (error) => error.code === "P0001" && error.message === "Stop name rollback requires routes without stop names"); }
+    finally { await admin.query("ROLLBACK"); }
+  }
+  await admin.query("UPDATE rides SET route_plan = $2::jsonb WHERE id = $1", [ride.id, JSON.stringify(plan)]);
+  await admin.query("BEGIN");
+  try {
+    await admin.query(down);
+    await assert.rejects(admin.query("UPDATE rides SET route_plan = $2::jsonb WHERE id = $1", [ride.id, JSON.stringify(named)]),
+      (error) => error.code === "23514");
+  } finally { await admin.query("ROLLBACK"); }
+  await admin.query("BEGIN");
+  try {
+    await admin.query(down);
+    await admin.query(up);
+    await admin.query(up);
+    await admin.query("UPDATE rides SET route_plan = $2::jsonb WHERE id = $1", [ride.id, JSON.stringify(named)]);
+    assert.deepEqual((await row(ride.id)).route_plan, named);
+  } finally { await admin.query("ROLLBACK"); }
+  assert.deepEqual((await row(ride.id)).route_plan, plan);
+});
+
 test("migration preserves existing rides and refuses downgrade after editing or clearing a plan", async () => {
   const ride = await draft();
   await lifecycle.start("leader", community, ride.id);
   await lifecycle.end("leader", community, ride.id);
   const before = await row(ride.id);
-  let down; let up;
-  migration.down({ sql: (value) => { down = value; } });
-  migration.up({ sql: (value) => { up = value; } });
+  const down = sql(migration.down);
+  const up = sql(migration.up);
   await admin.query("BEGIN");
   try {
+    // Later migrations roll back first and reapply last, as node-pg-migrate orders them.
+    await admin.query(sql(namesMigration.down));
     await admin.query(down);
     assert.equal((await row(ride.id)).state, "completed");
     await admin.query(up);
+    await admin.query(sql(namesMigration.up));
     assert.deepEqual(await row(ride.id), before);
     await admin.query("COMMIT");
   } catch (error) { await admin.query("ROLLBACK"); throw error; }

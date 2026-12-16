@@ -97,6 +97,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(draft.destination?.latitude, 23.746512);
     expect(draft.destination?.longitude, 90.376046);
+    // The place's name becomes the stop's name.
+    expect(draft.destination?.name, 'Dhanmondi Lake');
+    expect(find.text('Destination · 23.7465, 90.3760'), findsOneWidget);
     expect(find.text('Road 32, Dhaka 1209, Bangladesh'), findsNothing);
     final camera = MapCamera.of(tester.element(find.byType(MarkerLayer)));
     expect(camera.center.latitude, closeTo(23.746512, 1e-6));
@@ -108,6 +111,7 @@ void main() {
     await tester.tap(find.text('Gulshan Lake Park'));
     await tester.pumpAndSettle();
     expect(draft.breakpoints.single.latitude, 23.7925);
+    expect(draft.breakpoints.single.name, 'Gulshan Lake Park');
     expect(MapCamera.of(tester.element(find.byType(MarkerLayer))).zoom, lessThan(14));
     await tester.pumpWidget(const SizedBox());
     await tester.pumpAndSettle();

@@ -99,7 +99,9 @@ test("current memberships support discovery, route editing, explicit participati
   assert.equal(planned.ride.title, "Sunday Hills Ride"); assert.equal(planned.ride.vehicleType, "motorcycle");
   const listed = await checked(await request(base(), "GET", undefined, member), 200, scope);
   assert.deepEqual(listed.rides.find((entry) => entry.id === ride.id), planned.ride);
-  const saved = await route(ride.id, { expectedRevision: 0, ...plan }, second);
+  const saved = await route(ride.id, { expectedRevision: 0, ...plan, destination: { ...plan.destination, name: " Lakeview Point " } }, second);
+  assert.deepEqual(saved.destination, { ...plan.destination, name: "Lakeview Point" });
+  assert.deepEqual(saved.breakpoints, [{ ...plan.breakpoints[0], name: null }]);
   assert.deepEqual(await route(ride.id, undefined, member), saved);
   await command(ride.id, "start");
   assert.equal((await detail(ride.id)).ride.joined, false);
@@ -115,7 +117,7 @@ test("current memberships support discovery, route editing, explicit participati
   const personalHistory = await checked(await request(`${base()}/history`, "GET", undefined, member), 200, `${scope}/history`);
   assert.equal(personalHistory.rides.length, 1);
   assert.deepEqual(personalHistory.rides[0].ride, history.ride);
-  assert.deepEqual(personalHistory.rides[0].destination, plan.destination);
+  assert.deepEqual(personalHistory.rides[0].destination, { ...plan.destination, name: "Lakeview Point" });
   assert.equal(personalHistory.rides[0].breakpointCount, 1);
   assert.equal(personalHistory.rides[0].durationSeconds,
     Math.floor((Date.parse(history.ride.endedAt) - Date.parse(history.ride.startedAt)) / 1000));
@@ -261,7 +263,8 @@ test("participation retries preserve join/leave instants and roles always reflec
 test("member route writes and cross-community reads fail while selectors and invalid payloads cannot mutate", async () => {
   const ride = await draft();
   await checked(await request(`${base(ride.id)}/route`, "PUT", { expectedRevision: 0, ...plan }, member), 403, `${scope}/{rideId}/route`, "put");
-  for (const body of [{ expectedRevision: 0, ...empty, actorId: accounts[1] }, { expectedRevision: 0, destination: { latitude: 91, longitude: 0 }, breakpoints: [] }]) {
+  for (const body of [{ expectedRevision: 0, ...empty, actorId: accounts[1] }, { expectedRevision: 0, destination: { latitude: 91, longitude: 0 }, breakpoints: [] },
+    { expectedRevision: 0, destination: null, breakpoints: [{ latitude: 23.7, longitude: 90.3, name: "Hill\nRoad" }] }]) {
     await checked(await request(`${base(ride.id)}/route`, "PUT", body), 400, `${scope}/{rideId}/route`, "put");
   }
   const other = await fixtureCommunity(member);
@@ -285,7 +288,9 @@ test("route HTTP saves enforce revisions and state while response schemas reject
   await checked(await request(`${base(ride.id)}/route`, "PUT", { expectedRevision: 1, ...empty }), 409, `${scope}/{rideId}/route`, "put");
   assert.deepEqual(await route(ride.id), saved);
   const headers = { "Content-Type": "application/json", "Cache-Control": "no-store", "X-Request-Id": randomUUID() };
-  for (const body of [{ ...saved, privateField: true }, { ...saved, destination: { latitude: 91, longitude: 0 } }, { ...saved, revision: -1 }]) {
+  for (const body of [{ ...saved, privateField: true }, { ...saved, destination: { latitude: 91, longitude: 0, name: null } }, { ...saved, revision: -1 },
+    { ...saved, destination: { ...saved.destination, name: "" } }, { ...saved, destination: { ...saved.destination, name: "x".repeat(81) } },
+    { ...saved, breakpoints: [{ latitude: 23.7, longitude: 90.3 }] }]) {
     await assert.rejects(assertDocumentedResponse(new Response(JSON.stringify(body), { headers }), `${scope}/{rideId}/route`));
   }
 });

@@ -29,6 +29,17 @@ See the newest dated entry for `task/p5-retention-policy-contract` and the
 historical commit snapshots; later recorded hosted results supersede their earlier
 pending CI statements. Implementations remain in review; acceptance belongs to the owner.
 
+## 2026-12-16 — Stop names saved with the route
+
+With the owner's approval of the database change, each destination and breakpoint can carry an optional place name
+([ADR-069](../01-architecture/architecture-decisions/ADR-069-route-stop-names.md)). Picking a place from search names the
+stop; a tap on a stop in the planner names, renames or clears it; coordinate entry takes an optional name. Names show in
+the planner, on Create Ride, in Ride Details ("1. Riverside Cafe", "To Lakeview Point") and on the live ride ("To
+Lakeview Point" under the title, and the next-stop line). The API and the database check apply the same rule as ride
+titles, and routes saved before this change are unchanged. Backend unit, database and HTTP checks, app tests and a
+browser check with stand-in tiles passed; the container smoke check could not pull its base image here (Docker Hub rate
+limit) and runs in CI. Road routes remain next.
+
 ## 2026-12-16 — Place search from Geoapify
 
 With the map key, the route planner searches places in Bangladesh as the leader types, with Geoapify's address

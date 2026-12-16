@@ -3,20 +3,40 @@ import type { Client } from "pg";
 
 import { CommunityAuthorizationService, type AuthorizedCommunity } from "../communities/community-authorization.service";
 
-export type RidePoint = Readonly<{ latitude: number; longitude: number }>;
+/** A route stop. `name` is its optional place name, such as "Riverside Cafe"; an unnamed stop has no `name` key at all. */
+export type RidePoint = Readonly<{ latitude: number; longitude: number; name?: string }>;
 type RoutePlan = Readonly<{ destination: RidePoint | null; breakpoints: readonly RidePoint[] }>;
 export type RideRoute = RoutePlan & Readonly<{ id: string; communityId: string; revision: number }>;
 type RouteRow = { id: string; community_id: string; state: "draft" | "active" | "completed"; route_revision: number; route_plan: RoutePlan };
 
+const stopNameMaxLength = 80;
+
+/** Optional stop name, the ride title rule: NFC, trimmed, 1-80 code points and no control or lone surrogate characters. */
+function stopName(value: unknown): string {
+  if (typeof value !== "string") throw new BadRequestException("Ride point is invalid");
+  const normalized = value.normalize("NFC").trim();
+  if (!normalized || Array.from(normalized).length > stopNameMaxLength || /[\p{Cc}\p{Cs}]/u.test(normalized)) {
+    throw new BadRequestException("Ride point is invalid");
+  }
+  return normalized;
+}
+
 function point(input: unknown): RidePoint {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new BadRequestException("Ride point is invalid");
   const value = input as Record<string, unknown>;
-  if (Object.keys(value).sort().join(",") !== "latitude,longitude" ||
+  if (Object.keys(value).filter((key) => key !== "name").sort().join(",") !== "latitude,longitude" ||
       typeof value.latitude !== "number" || !Number.isFinite(value.latitude) || value.latitude < -90 || value.latitude > 90 ||
       typeof value.longitude !== "number" || !Number.isFinite(value.longitude) || value.longitude < -180 || value.longitude > 180) {
     throw new BadRequestException("Ride point is invalid");
   }
-  return Object.freeze({ latitude: value.latitude, longitude: value.longitude });
+  // A null or omitted name means none, and none is stored as no key, so unnamed points keep their original shape.
+  if (value.name === undefined || value.name === null) return Object.freeze({ latitude: value.latitude, longitude: value.longitude });
+  return Object.freeze({ latitude: value.latitude, longitude: value.longitude, name: stopName(value.name) });
+}
+
+/** A stop as the API returns it: `name` is always present, and null when the stop has none. */
+export function stopResponse(point: RidePoint) {
+  return { latitude: point.latitude, longitude: point.longitude, name: point.name ?? null };
 }
 
 function replacement(input: unknown): RoutePlan & { expectedRevision: number } {

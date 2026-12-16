@@ -1,8 +1,8 @@
 # ADR-068 — Place search from Geoapify
 
 **Status:** In review. Part of the Geoapify plan the owner chose on 2026-12-16
-([ADR-067](ADR-067-geoapify-map-tiles.md)). No backend or database change. The owner also approved saving stop names on
-the server; that comes in a later change, and until then a picked place sets only the stop's coordinates.
+([ADR-067](ADR-067-geoapify-map-tiles.md)). No backend or database change. A picked place also names the stop, which the
+server saves since [ADR-069](ADR-069-route-stop-names.md).
 
 **Decision.** When the build has the map key, the route planner offers place search with Geoapify's
 [address autocomplete](https://apidocs.geoapify.com/docs/geocoding/address-autocomplete/): places in Bangladesh only

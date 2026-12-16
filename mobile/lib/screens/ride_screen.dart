@@ -221,7 +221,8 @@ class _RideScreenState extends State<RideScreen> {
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(widget.community.name, style: AppText.title.copyWith(fontSize: 18), maxLines: 1, overflow: TextOverflow.ellipsis),
           Row(children: [
-            Text('You are ${role == CommunityRole.member ? 'a Member' : 'the ${role.label}'}', style: AppText.muted),
+            Flexible(child: Text('You are ${role == CommunityRole.member ? 'a Member' : 'the ${role.label}'}', style: AppText.muted,
+              maxLines: 1, overflow: TextOverflow.ellipsis)),
             if (role == CommunityRole.leader) const Padding(padding: EdgeInsets.only(left: Space.xs),
               child: Icon(Icons.workspace_premium, size: 18, color: Color(0xFFF59E0B), semanticLabel: 'Leader')),
           ]),
@@ -238,7 +239,8 @@ class _RideScreenState extends State<RideScreen> {
         Expanded(child: Text(route.isEmpty ? 'No route saved yet'
             : [
                 if (stops.length > 1) '${km(total)} between stops',
-                route.destination == null ? 'No destination yet' : 'Destination set',
+                switch (route.destination) {
+                  null => 'No destination yet', RidePoint(name: final name?) => 'To $name', _ => 'Destination set' },
               ].join(' · '), style: AppText.body)),
       ]),
       if (route != null && route.isEmpty) Padding(padding: const EdgeInsets.only(top: Space.xs), child: Text(
@@ -251,9 +253,9 @@ class _RideScreenState extends State<RideScreen> {
         SubHeading('Breakpoints (${route.breakpoints.length})'),
         const SizedBox(height: Space.sm),
         for (var i = 0; i < stops.length; i++) Padding(padding: const EdgeInsets.symmetric(vertical: Space.xs), child: Text(
-          route.destination != null && i == stops.length - 1
-              ? 'Destination${i == 0 ? '' : ' (${km(legs[i])} from stop $i)'}'
-              : '${i + 1}. Stop ${i + 1}${i == 0 ? '' : ' (${km(legs[i])} from stop $i)'}',
+          '${route.destination != null && i == stops.length - 1
+              ? (stops[i].name == null ? 'Destination' : 'Destination: ${stops[i].name}')
+              : '${i + 1}. ${stops[i].name ?? 'Stop ${i + 1}'}'}${i == 0 ? '' : ' (${km(legs[i])} from stop $i)'}',
           style: AppText.body)),
         const SizedBox(height: Space.xs),
         const Text('Distances are straight lines between stops, not road distances.', style: AppText.caption),

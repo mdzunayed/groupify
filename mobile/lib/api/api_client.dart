@@ -251,7 +251,7 @@ class ApiClient {
   /// Replaces a planned ride's whole route. `expectedRevision` must match the saved route, or the server answers with a conflict.
   Future<RoutePlan> saveRoute(String communityId, String rideId,
       {required int expectedRevision, required RidePoint? destination, required List<RidePoint> breakpoints}) async {
-    Map<String, double> point(RidePoint p) => {'latitude': p.latitude, 'longitude': p.longitude};
+    Map<String, Object> point(RidePoint p) => {'latitude': p.latitude, 'longitude': p.longitude, 'name': ?p.name};
     final data = await _json('PUT', '/v1/communities/$communityId/rides/$rideId/route', body: {
       'expectedRevision': expectedRevision,
       'destination': destination == null ? null : point(destination),
