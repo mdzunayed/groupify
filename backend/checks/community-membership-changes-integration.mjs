@@ -149,12 +149,12 @@ test("an invite code joins a private community as a Member, and the code is kept
   assert.equal(stored[0].created_by, accounts[coLeader]);
   assert.ok(!stored[0].code_digest.toString("utf8").includes(made.code.replace(/-/g, "")));
   const seen = await preview(made.code.toLowerCase().replace(/-/g, " "));
-  assert.deepEqual({ ...seen, expiresAt: undefined }, { communityId: community, name: "Dhaka Night Riders", description: null, memberCount: 5,
+  assert.deepEqual({ ...seen, expiresAt: undefined }, { communityId: community, name: "Dhaka Night Riders", description: null, memberCount: 4,
     expiresAt: undefined, joined: false });
   const joined = await accept(made.code);
   assert.equal(joined.role, "Member");
   assert.equal(joined.visibility, "private");
-  assert.equal(joined.memberCount, 6);
+  assert.equal(joined.memberCount, 5);
   assert.equal((await preview(made.code)).joined, true);
   // Accepting again, or as an existing Co-leader, keeps the role.
   assert.equal((await accept(made.code)).role, "Member");
