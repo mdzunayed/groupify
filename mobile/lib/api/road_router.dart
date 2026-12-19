@@ -28,6 +28,57 @@ class RoadRouter {
     'apiKey': key,
   });
 
+  /// The request for directions from [from] to [to]: the same road, with each step's instruction (OD-05, ADR-086).
+  Uri directionsUri(RidePoint from, RidePoint to, RoadMode mode) => Uri.https('api.geoapify.com', '/v1/routing', {
+    'waypoints': '${from.latitude},${from.longitude}|${to.latitude},${to.longitude}',
+    'mode': mode.name,
+    'details': 'instruction_details',
+    'apiKey': key,
+  });
+
+  /// Directions from [from] to [to] for [mode]: the road's length and Geoapify's travel time, and its steps in order,
+  /// each with its length, time and instruction. Throws [RoadRouteException] when they cannot be found. One credit,
+  /// as a road leg is.
+  Future<LegDirections> directions(RidePoint from, RidePoint to, RoadMode mode) async {
+    if (from.latitude == to.latitude && from.longitude == to.longitude) {
+      return const LegDirections(distanceMeters: 0, seconds: 0, steps: []);
+    }
+    final http.Response response;
+    try {
+      response = await _http.get(directionsUri(from, to, mode)).timeout(const Duration(seconds: 15));
+    } on Exception {
+      throw const RoadRouteException();
+    }
+    if (response.statusCode != 200) throw const RoadRouteException();
+    try {
+      final body = jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+      final properties = ((body['features'] as List).first as Map<String, dynamic>)['properties'] as Map<String, dynamic>;
+      double number(Object? value, double max) {
+        final n = (value as num).toDouble();
+        if (!n.isFinite || n < 0 || n > max) throw const FormatException('Out of range');
+        return n;
+      }
+      const maxMeters = 20000000.0, maxSeconds = 30 * 24 * 3600.0;
+      final leg = (properties['legs'] as List).first as Map<String, dynamic>;
+      final steps = [
+        for (final step in (leg['steps'] as List? ?? const []).cast<Map<String, dynamic>>())
+          DirectionStep(
+            distanceMeters: number(step['distance'], maxMeters),
+            seconds: number(step['time'], maxSeconds),
+            text: switch ((step['instruction'] as Map?)?['text']) {
+              final String text when text.trim().isNotEmpty => text.trim(),
+              _ => throw const FormatException('Step without an instruction'),
+            },
+            type: (step['instruction'] as Map?)?['type'] as String?,
+          ),
+      ];
+      return LegDirections(distanceMeters: number(properties['distance'], maxMeters),
+        seconds: number(properties['time'], maxSeconds), steps: steps);
+    } on Object {
+      throw const RoadRouteException();
+    }
+  }
+
   /// The road from [from] to [to] for [mode]: its length and its line. Throws [RoadRouteException] when it cannot be
   /// found.
   Future<RoadLeg> leg(RidePoint from, RidePoint to, RoadMode mode) async {

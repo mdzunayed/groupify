@@ -13,6 +13,6 @@ export class CommunityQueryController {
     const page = await this.communities.listMine(request.headers.authorization, pageCursor(request));
     response.setHeader("Cache-Control", "no-store");
     return { communities: page.communities.map((community) => ({ id: community.id, name: community.name, role: community.role,
-      memberCount: community.memberCount, description: community.description })), nextCursor: page.nextCursor };
+      memberCount: community.memberCount, description: community.description, visibility: community.visibility })), nextCursor: page.nextCursor };
   }
 }

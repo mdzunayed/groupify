@@ -10,7 +10,9 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import '../api/api_client.dart';
 import '../api/models.dart';
 import '../api/ride_names.dart';
+import '../api/road_router.dart';
 import '../live/chat_queue.dart';
+import '../live/directions.dart';
 import '../live/location_queue.dart';
 import '../live/location_sharing.dart';
 import '../live/navigation.dart';
@@ -23,6 +25,7 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/live_map.dart';
 import '../widgets/member_avatar.dart';
+import '../widgets/road_planner.dart' show openRoadRouter, releaseRoadRouter;
 import 'ptt_screen.dart';
 import 'ride_chat_screen.dart';
 import 'sos_screen.dart';
@@ -84,6 +87,12 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
   CommunityRole? _role;
   RoutePlan? _route;
   bool _routeUnavailable = false;
+
+  /// Turn-by-turn directions and travel time along the planned road (OD-05, ADR-086), asked of Geoapify once for the
+  /// route this screen loaded; null until they arrive, or when the route has no road or the build no map key.
+  RouteDirections? _directions;
+  bool _directionsFailed = false;
+  RoutePlan? _directionsFor;
   ApiException? _error;
 
   /// Why the ride is no longer open to this rider (it ended, or they are no longer on it).
@@ -195,8 +204,30 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
       if (!mounted) return;
       setState(() { _route = route; _routeUnavailable = false; });
       _fitContent();
+      unawaited(_loadDirections(route));
     } on ApiException {
       if (mounted) setState(() => _routeUnavailable = true);
+    }
+  }
+
+  /// Asks Geoapify for directions along each leg of [route]'s road, one leg at a time: one credit a leg, once per
+  /// screen. Without a road or a map key there are none, and the screen says so.
+  Future<void> _loadDirections(RoutePlan route) async {
+    final road = route.road;
+    if (road == null || identical(_directionsFor, route)) return;
+    final router = openRoadRouter();
+    if (router == null) return;
+    _directionsFor = route;
+    try {
+      final stops = route.stops;
+      final legs = [for (var i = 0; i < road.legs.length; i++) await router.directions(stops[i], stops[i + 1], road.mode)];
+      if (!mounted || !identical(_route, route)) return;
+      final directions = RouteDirections.build(route, legs);
+      setState(() { _directions = directions; _directionsFailed = directions == null; });
+    } on RoadRouteException {
+      if (mounted && identical(_route, route)) setState(() => _directionsFailed = true);
+    } finally {
+      releaseRoadRouter(router);
     }
   }
 
@@ -399,7 +430,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
   // ---------- SOS ----------
 
   String _sosLeaveNote() => _sos.unsent ? ' Your SOS has not reached the server and is not sent after you leave.'
-      : _sos.myActive ? ' Your SOS stays active until a Leader or Co-leader resolves it.' : '';
+      : _sos.myActive ? ' Your SOS stays active until a Leader or Co-leader resolves it. If you no longer need help, mark yourself safe first.' : '';
 
   String _sosEndNote() {
     final count = _sos.emergencies.length;
@@ -461,7 +492,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
           ]),
           const SizedBox(height: Space.lg),
           const _Bullet(icon: Icons.groups_outlined, text: 'Riders on this ride see it when Groupify is open on their phone. '
-            'It stays active until a Leader or Co-leader resolves it.'),
+            'It stays active until you mark yourself safe or a Leader or Co-leader resolves it.'),
           _Bullet(icon: location.$1, text: location.$2),
           const _Bullet(icon: Icons.call_outlined, text: 'It is not a call to emergency services. For urgent help, call your local '
             'emergency number.'),
@@ -850,18 +881,29 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
         ? directKm(me.latitude, me.longitude, destination.latitude, destination.longitude) : null;
     final onRoad = _onRoad;
     final shared = _sharing.trails.any((t) => t.isNotEmpty);
+    final road = _route?.road;
+    // Directions and travel time only from a place on the planned road; off it there is no road to follow.
+    final position = onRoad == null || road == null ? null : math.max(0.0, road.km - onRoad.endKm);
+    final directions = position == null ? null : _directions;
+    final next = directions?.next(position!);
     return [
+      if (next != null) ...[_NextTurn(next: next), const SizedBox(height: Space.md)],
       _Stats(items: [
         (shared ? km(_sharing.coveredKm) : '—', 'Covered'),
         // As in the design, the road still ahead to the end of the route; otherwise the straight line to the destination.
         if (onRoad != null) (km(onRoad.endKm), 'Remaining')
         else (toDestination == null ? '—' : km(toDestination), 'To destination'),
-        ('—', 'ETA'),
+        (directions == null ? '—' : travelTime(directions.secondsLeft(position!)), 'ETA'),
       ]),
       const SizedBox(height: Space.sm),
       Row(children: [
         Expanded(child: Text(
-          me != null ? (onRoad != null ? 'Distances along the planned road · no ETA' : 'Straight-line distances · no ETA')
+          me != null ? (onRoad == null ? (road != null ? 'Off the planned road · straight-line distances, no ETA'
+                  : 'Straight-line distances · no ETA')
+              : directions != null ? 'Along the planned road · ETA is an estimate'
+              : _directionsFailed ? 'Along the planned road · directions could not be loaded'
+              : _directionsFor != null ? 'Along the planned road · loading directions…'
+              : 'Distances along the planned road · no ETA')
               : _route == null ? (_routeUnavailable ? 'The route could not be loaded.' : 'Loading the route…')
               : _route!.isEmpty ? 'No route was set for this ride.' : 'Share your location to see distances.',
           style: AppText.caption.copyWith(fontWeight: FontWeight.w400))),
@@ -893,8 +935,11 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
             : 'To destination and the next stop are straight-line ("direct") distances from your last point, not road '
               'distances.', style: AppText.muted),
         const SizedBox(height: Space.sm),
-        Text('ETA and turn-by-turn directions are not part of rides yet.'
-          '${road ? ' The road on the map is the route the leader planned.' : ''}', style: AppText.muted),
+        Text(road
+            ? 'Directions and ETA come from Geoapify for the road the leader planned, for ${_route!.road!.mode.label}. ETA '
+              'is Geoapify\'s usual travel time for the road still ahead; it does not know about traffic, stops or the '
+              'group\'s pace, so the ride can take longer. Off the planned road there are no directions or ETA.'
+            : 'This route has no planned road, so there are no turn-by-turn directions or ETA.', style: AppText.muted),
       ]),
     )));
   }
@@ -1278,6 +1323,45 @@ class _Notice extends StatelessWidget {
       IconButton(onPressed: onClose, tooltip: 'Dismiss', icon: const Icon(Icons.close, color: Colors.white, size: 20)),
     ]),
   ));
+}
+
+/// The next instruction along the planned road (ADR-086): what to do and how far ahead it is.
+class _NextTurn extends StatelessWidget {
+  const _NextTurn({required this.next});
+  final NextManeuver next;
+
+  static IconData icon(String? type) {
+    final t = (type ?? '').toLowerCase();
+    if (t == 'arrive' || t.contains('destination')) return Icons.flag;
+    if (t.contains('roundabout') || t.contains('rotary')) return Icons.roundabout_left;
+    if (t.contains('uturn') || t.contains('u_turn')) return Icons.u_turn_left;
+    if (t.contains('slightleft') || t.contains('keepleft')) return Icons.turn_slight_left;
+    if (t.contains('slightright') || t.contains('keepright')) return Icons.turn_slight_right;
+    if (t.contains('left')) return Icons.turn_left;
+    if (t.contains('right')) return Icons.turn_right;
+    return Icons.straight;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // To the nearest 10 m under a kilometre; a distance that rounds to 1000 m reads as 1.0 km.
+    final metres = (next.inKm * 100).round() * 10;
+    final when = metres < 30 ? 'Now' : 'In ${metres < 1000 ? '$metres\u00A0m' : km(next.inKm)}';
+    return Semantics(liveRegion: true, label: '$when: ${next.maneuver.text}', excludeSemantics: true, child: Container(
+      padding: const EdgeInsets.all(Space.md),
+      decoration: BoxDecoration(color: AppColors.accentSoft, borderRadius: BorderRadius.circular(Radii.lg)),
+      child: Row(children: [
+        Container(width: 44, height: 44, alignment: Alignment.center,
+          decoration: const BoxDecoration(color: AppColors.brand, shape: BoxShape.circle),
+          child: Icon(icon(next.maneuver.type), color: AppColors.onBrand, size: 26)),
+        const SizedBox(width: Space.md),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(when, style: AppText.label.copyWith(fontSize: 18, fontWeight: FontWeight.w800)),
+          Text(next.maneuver.text, style: AppText.muted, maxLines: 2, overflow: TextOverflow.ellipsis),
+        ])),
+      ]),
+    ));
+  }
 }
 
 class _Stats extends StatelessWidget {

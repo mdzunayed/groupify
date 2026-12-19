@@ -4,16 +4,24 @@ library;
 import 'polyline.dart';
 
 class Account {
-  Account({required this.accountId, required this.username, required this.displayName});
+  Account({required this.accountId, required this.username, required this.displayName, this.hasPassword = true, this.phone});
   final String accountId;
   final String username;
   final String displayName;
 
+  /// False for an account made with a phone number: it signs in, closes and recovers with codes to [phone].
+  final bool hasPassword;
+
+  /// The verified phone number in international form, when the account has one.
+  final String? phone;
+
   static Account? tryParse(Object? json) {
     if (json is! Map) return null;
     final id = json['accountId'], user = json['username'], name = json['displayName'];
-    if (id is! String || user is! String || name is! String) return null;
-    return Account(accountId: id, username: user, displayName: name);
+    final hasPassword = json['hasPassword'] ?? true, phone = json['phone'];
+    if (id is! String || user is! String || name is! String || hasPassword is! bool || (phone != null && phone is! String)) return null;
+    if (!hasPassword && phone == null) return null;
+    return Account(accountId: id, username: user, displayName: name, hasPassword: hasPassword, phone: phone as String?);
   }
 }
 
@@ -35,8 +43,17 @@ extension CommunityRoleLabel on CommunityRole {
   bool get canManage => this != CommunityRole.member;
 }
 
+/// Who can find and join a community (ADR-083). Public communities are listed on Discover and any rider may join them.
+enum CommunityVisibility { private, public }
+
+CommunityVisibility? parseVisibility(Object? value) => switch (value) {
+  'private' => CommunityVisibility.private,
+  'public' => CommunityVisibility.public,
+  _ => null,
+};
+
 class Community {
-  Community({required this.id, required this.name, required this.role, this.memberCount, this.description});
+  Community({required this.id, required this.name, required this.role, this.memberCount, this.description, this.visibility});
   final String id;
   final String name;
   final CommunityRole role;
@@ -48,8 +65,55 @@ class Community {
   /// What the community is about, written by a Leader or Co-leader (ADR-075); null when there is none.
   final String? description;
 
+  /// Null where the server sent none, such as a community named inside a ride or activity item.
+  final CommunityVisibility? visibility;
+
   factory Community.fromJson(Map<String, dynamic> json) => Community(id: json['id'] as String, name: json['name'] as String,
-    role: parseRole(json['role']), memberCount: (json['memberCount'] as num?)?.toInt(), description: json['description'] as String?);
+    role: parseRole(json['role']), memberCount: (json['memberCount'] as num?)?.toInt(), description: json['description'] as String?,
+    visibility: parseVisibility(json['visibility']));
+
+  Community copyWith({CommunityRole? role, int? memberCount, CommunityVisibility? visibility}) => Community(id: id, name: name,
+    role: role ?? this.role, memberCount: memberCount ?? this.memberCount, description: description, visibility: visibility ?? this.visibility);
+}
+
+/// A public community the rider is not in yet, as Discover lists it (ADR-083). Member names stay with its members.
+class DiscoveredCommunity {
+  DiscoveredCommunity({required this.id, required this.name, required this.memberCount, this.description});
+  final String id;
+  final String name;
+  final int memberCount;
+  final String? description;
+
+  factory DiscoveredCommunity.fromJson(Map<String, dynamic> json) => DiscoveredCommunity(id: json['id'] as String,
+    name: json['name'] as String, memberCount: (json['memberCount'] as num).toInt(), description: json['description'] as String?);
+}
+
+/// An invite code a Leader or Co-leader made (ADR-085): anyone who has it joins as a Member until [expiresAt].
+class Invitation {
+  Invitation({required this.code, required this.expiresAt});
+  final String code;
+  final DateTime expiresAt;
+
+  factory Invitation.fromJson(Map<String, dynamic> json) =>
+      Invitation(code: json['code'] as String, expiresAt: DateTime.parse(json['expiresAt'] as String).toLocal());
+}
+
+/// The community an invite code joins, shown before the rider joins it.
+class InvitedCommunity {
+  InvitedCommunity({required this.communityId, required this.name, required this.memberCount, required this.expiresAt,
+    required this.joined, this.description});
+  final String communityId;
+  final String name;
+  final String? description;
+  final int memberCount;
+  final DateTime expiresAt;
+
+  /// Whether the rider is already a member.
+  final bool joined;
+
+  factory InvitedCommunity.fromJson(Map<String, dynamic> json) => InvitedCommunity(communityId: json['communityId'] as String,
+    name: json['name'] as String, description: json['description'] as String?, memberCount: (json['memberCount'] as num).toInt(),
+    expiresAt: DateTime.parse(json['expiresAt'] as String).toLocal(), joined: json['joined'] as bool);
 }
 
 /// A community member as the other members see them (ADR-073): the name and picture from the rider's own profile.
@@ -69,6 +133,91 @@ class Member {
 
   factory Member.fromJson(Map<String, dynamic> json) => Member(accountId: json['accountId'] as String,
     displayName: json['displayName'] as String?, role: parseRole(json['role']), photoDigest: json['photoDigest'] as String?);
+}
+
+/// A community announcement (ADR-081): a Leader or Co-leader posts it and every member reads it.
+class Announcement {
+  Announcement({required this.id, required this.title, required this.body, required this.createdAt, required this.authorAccountId,
+    this.authorName, this.authorRole});
+  final String id;
+  final String title;
+  final String body;
+  final DateTime createdAt;
+  final String authorAccountId;
+
+  /// The author's own name; null when they have no profile or are no longer a member.
+  final String? authorName;
+
+  /// The author's current role; null when they are no longer a member.
+  final CommunityRole? authorRole;
+
+  /// "Rahim · Leader", "Co-leader" without a name, or "Former member".
+  String get byline => authorRole == null ? 'Former member' : [?authorName, authorRole!.label].join(' · ');
+
+  factory Announcement.fromJson(Map<String, dynamic> json) {
+    final author = json['author'] as Map<String, dynamic>;
+    return Announcement(id: json['id'] as String, title: json['title'] as String, body: json['body'] as String,
+      createdAt: DateTime.parse(json['createdAt'] as String).toLocal(), authorAccountId: author['accountId'] as String,
+      authorName: author['displayName'] as String?, authorRole: author['role'] == null ? null : parseRole(author['role']));
+  }
+}
+
+enum ActivityKind { rideCreated, rideStarted, rideEnded, announcement }
+
+/// One thing that happened in one of the rider's communities (ADR-082): a ride planned, started or ended, or an
+/// announcement posted.
+class ActivityItem {
+  ActivityItem({required this.id, required this.kind, required this.occurredAt, required this.community, this.rideId,
+    this.rideTitle, this.announcementId, this.announcementTitle, this.mine = false});
+  final String id;
+  final ActivityKind kind;
+  final DateTime occurredAt;
+  final Community community;
+
+  /// The ride, for a ride item; its title is null when the ride was planned without one.
+  final String? rideId;
+  final String? rideTitle;
+
+  /// The announcement, for an announcement item.
+  final String? announcementId;
+  final String? announcementTitle;
+
+  /// True when the rider did it themselves, so it is not news to them.
+  final bool mine;
+
+  /// The line under the community name, as in design 04 ("New ride planned: Hilltop Sunrise"). An untitled ride is
+  /// described without inventing a name.
+  String get text {
+    final name = rideTitle?.trim();
+    final named = name != null && name.isNotEmpty;
+    return switch (kind) {
+      ActivityKind.rideCreated => named ? 'New ride planned: $name' : 'New ride planned',
+      ActivityKind.rideStarted => named ? 'Ride started: $name' : 'A ride started',
+      ActivityKind.rideEnded => named ? 'Ride completed: $name' : 'A ride was completed',
+      ActivityKind.announcement => 'Announcement: $announcementTitle',
+    };
+  }
+
+  /// Null for a kind this version of the app does not know, which a newer server may send.
+  static ActivityItem? fromJson(Map<String, dynamic> json) {
+    final kind = switch (json['kind']) {
+      'ride_created' => ActivityKind.rideCreated,
+      'ride_started' => ActivityKind.rideStarted,
+      'ride_ended' => ActivityKind.rideEnded,
+      'announcement' => ActivityKind.announcement,
+      _ => null,
+    };
+    if (kind == null) return null;
+    final ride = json['ride'] as Map<String, dynamic>?, announcement = json['announcement'] as Map<String, dynamic>?;
+    if ((kind == ActivityKind.announcement) != (announcement != null) || (ride == null) == (announcement == null)) {
+      throw const FormatException('Activity item is inconsistent');
+    }
+    return ActivityItem(id: json['id'] as String, kind: kind, occurredAt: DateTime.parse(json['occurredAt'] as String).toLocal(),
+      community: Community.fromJson(json['community'] as Map<String, dynamic>),
+      rideId: ride?['id'] as String?, rideTitle: ride?['title'] as String?,
+      announcementId: announcement?['id'] as String?, announcementTitle: announcement?['title'] as String?,
+      mine: json['mine'] as bool? ?? false);
+  }
 }
 
 /// The riders of one ride: an active ride lists the riders on it now, a finished ride everyone who joined it and is
@@ -155,6 +304,20 @@ class RideHistoryEntry {
     breakpointCount: json['breakpointCount'] as int,
     distanceMeters: json['distanceMeters'] as int?,
   );
+}
+
+/// A ride with the community it belongs to, as the rider's own ride lists give it (ADR-080).
+class CommunityRide {
+  CommunityRide(this.ride, this.community);
+  final Ride ride;
+  final Community community;
+}
+
+/// A finished ride the rider joined, with its community (ADR-080).
+class CommunityHistory {
+  CommunityHistory(this.entry, this.community);
+  final RideHistoryEntry entry;
+  final Community community;
 }
 
 class RideStatistics {
@@ -293,6 +456,26 @@ class RoadLeg {
   final List<RidePoint> points;
 
   double get km => distanceMeters / 1000;
+}
+
+/// One step of Geoapify's directions: how long it runs, how long Geoapify expects it to take, and the instruction at its
+/// start, such as "Turn left onto Mirpur Road" (OD-05, ADR-086).
+class DirectionStep {
+  const DirectionStep({required this.distanceMeters, required this.seconds, required this.text, this.type});
+  final double distanceMeters;
+  final double seconds;
+  final String text;
+
+  /// Geoapify's kind of manoeuvre, such as "Left", "SlightRight" or "Roundabout", when it gave one.
+  final String? type;
+}
+
+/// Geoapify's directions between two consecutive stops: the road's length, its expected travel time and its steps.
+class LegDirections {
+  const LegDirections({required this.distanceMeters, required this.seconds, required this.steps});
+  final double distanceMeters;
+  final double seconds;
+  final List<DirectionStep> steps;
 }
 
 /// The road between a route's stops, which the leader's phone found with Geoapify and saved with the route (ADR-070):

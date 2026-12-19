@@ -13,9 +13,12 @@ enum SignedOutReason { deactivated, deletionRequested, sessionEnded }
 
 /// Why the rider was just signed out, for the sign-in screen. [recoveryUntil] comes from the server.
 class SignedOutNotice {
-  const SignedOutNotice(this.reason, [this.recoveryUntil]);
+  const SignedOutNotice(this.reason, [this.recoveryUntil, this.byPhone = false]);
   final SignedOutReason reason;
   final DateTime? recoveryUntil;
+
+  /// The account had no password, so it signs in and recovers with its phone number.
+  final bool byPhone;
 }
 
 /// Where the session token is kept: the Keychain or Keystore-backed storage on phones. A browser keeps it for its tab
@@ -84,8 +87,33 @@ class AuthController extends ChangeNotifier {
   Future<String> register(String username, String displayName, String password) => api.register(username, displayName, password);
   Future<String> login(String username, String password) => api.login(username, password);
 
-  Future<void> verify(String challengeId, String code) async {
-    final result = await api.verify(challengeId, code);
+  Future<void> verify(String challengeId, String code) async => _signIn(await api.verify(challengeId, code));
+
+  // ---- Phone sign-in ----
+
+  Future<String> startPhone(String phone) => api.startPhone(phone);
+
+  /// Checks a phone code. True when the rider is signed in now; false for a new number, which [registerPhone] turns
+  /// into an account with the same challenge.
+  Future<bool> verifyPhone(String challengeId, String code) async {
+    final result = await api.verifyPhone(challengeId, code);
+    if (result == null) return false;
+    await _signIn(result);
+    return true;
+  }
+
+  Future<void> registerPhone(String challengeId, String username, String displayName) async =>
+      _signIn(await api.registerPhone(challengeId, username, displayName));
+
+  Future<String> startPhoneLink(String phone) => api.startPhoneLink(phone);
+
+  /// Adds the phone number to the signed-in account.
+  Future<void> confirmPhoneLink(String challengeId, String code) async {
+    account = await api.confirmPhoneLink(challengeId, code);
+    notifyListeners();
+  }
+
+  Future<void> _signIn(({String token, Account account}) result) async {
     await _storage.write(key: _tokenKey, value: result.token);
     _token = result.token;
     account = result.account;
@@ -104,9 +132,11 @@ class AuthController extends ChangeNotifier {
 
   // ---- Deactivation, deletion request and recovery ----
 
-  Future<String> startDeactivation(String password) => api.startDeactivation(password);
-  Future<String> startDeletion(String password) => api.startDeletion(password);
+  /// [password] is null for an account without one; the code then goes to its phone.
+  Future<String> startDeactivation(String? password) => api.startDeactivation(password);
+  Future<String> startDeletion(String? password) => api.startDeletion(password);
   Future<String> startRecovery(String username, String password) => api.startRecovery(username, password);
+  Future<String> startPhoneRecovery(String phone) => api.startPhoneRecovery(phone);
   Future<void> confirmRecovery(String challengeId, String code) => api.confirmRecovery(challengeId, code);
 
   /// Deactivates the account. Every session ends, so this phone forgets its session and the rows it kept for the account.
@@ -119,6 +149,7 @@ class AuthController extends ChangeNotifier {
 
   Future<void> _close(Future<DateTime> Function() confirm, SignedOutReason reason) async {
     final accountId = account?.accountId;
+    final byPhone = account?.hasPassword == false;
     final DateTime until;
     try {
       until = await confirm();
@@ -126,14 +157,14 @@ class AuthController extends ChangeNotifier {
       // When an earlier answer was lost, the account is already closed and its session revoked, so a retry is refused.
       if (error.kind == ApiFailure.authentication && await _sessionEnded()) {
         await _forget(accountId);
-        notice = const SignedOutNotice(SignedOutReason.sessionEnded);
+        notice = SignedOutNotice(SignedOutReason.sessionEnded, null, byPhone);
         _setSignedOut();
         return;
       }
       rethrow;
     }
     await _forget(accountId);
-    notice = SignedOutNotice(reason, until);
+    notice = SignedOutNotice(reason, until, byPhone);
     _setSignedOut();
   }
 

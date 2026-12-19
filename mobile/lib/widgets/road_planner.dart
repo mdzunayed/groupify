@@ -12,6 +12,18 @@ import 'route_editor.dart';
 @visibleForTesting
 RoadRouter? debugRoadRouter;
 
+/// Routing with this build's map key (or a test's), or none when the build has no key. Pass it to [releaseRoadRouter]
+/// when done.
+RoadRouter? openRoadRouter() {
+  final imagery = mapImagery;
+  return debugRoadRouter ?? (imagery == null ? null : RoadRouter(imagery.key));
+}
+
+/// Closes a router from [openRoadRouter], unless it is a test's.
+void releaseRoadRouter(RoadRouter router) {
+  if (!identical(router, debugRoadRouter)) router.close();
+}
+
 enum RoadStatus {
   /// Fewer than two stops, or this build cannot ask for roads.
   none,

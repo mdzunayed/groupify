@@ -55,6 +55,8 @@ test('due erasure blocks on a scoped hold, then erases Mongo identity and redact
     await admin.query('INSERT INTO ride_going(ride_id, account_id) VALUES ($1, $2), ($1, $3)', [plannedRideId, accountId, peerId]);
     await admin.query(`INSERT INTO saved_routes(account_id, name, route_plan) VALUES ($1, 'Mine', $3::jsonb), ($2, 'Theirs', $3::jsonb)`,
       [accountId, peerId, JSON.stringify({ destination: { latitude: 23.8, longitude: 90.4 }, breakpoints: [] })]);
+    await admin.query(`INSERT INTO community_announcements(community_id, author_account_id, request_key, title, body)
+      VALUES ($1, $2, gen_random_uuid(), 'Mine', 'Body'), ($1, $3, gen_random_uuid(), 'Theirs', 'Body')`, [communityId, accountId, peerId]);
     await admin.query(`INSERT INTO rider_profiles(account_id, display_name, rider_type)
       VALUES ($1, 'Erase Me', 'motorcycle')`, [accountId]);
     const photo = await sharp({ create: { width: 16, height: 16, channels: 3,
@@ -150,7 +152,11 @@ test('due erasure blocks on a scoped hold, then erases Mongo identity and redact
     // An erased rider's saved routes go with them; other riders keep theirs.
     assert.deepEqual((await admin.query('SELECT account_id FROM saved_routes WHERE account_id = ANY($1::uuid[])', [[accountId, peerId, tombstoneId]])).rows,
       [{ account_id: peerId }]);
+    // An erased rider's announcements go with them; other members' announcements stay.
+    assert.deepEqual((await admin.query('SELECT author_account_id FROM community_announcements WHERE community_id = $1', [communityId])).rows,
+      [{ author_account_id: peerId }]);
   } finally {
+    if (communityId) await admin.query('DELETE FROM community_announcements WHERE community_id = $1', [communityId]);
     await admin.query('DELETE FROM saved_routes WHERE account_id = ANY($1::uuid[])', [[accountId, peerId].filter(Boolean)]);
     if (plannedRideId) {
       await admin.query('DELETE FROM ride_lifecycle_events WHERE ride_id = $1', [plannedRideId]);

@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../api/models.dart';
 import '../live/location_sharing.dart';
 import '../live/navigation.dart';
 import '../live/sos.dart';
@@ -24,8 +25,8 @@ class _Line {
 
 /// 12 · SOS Activated: what has really happened to this rider's SOS. Each line shows confirmed status only: whether
 /// the server recorded it, how many riders' apps showed it, and whether a shared location was attached. There is no
-/// "ride leader alerted" line, because nothing reports a Leader's acknowledgement. "Close" leaves the SOS active: only
-/// a ride Leader or Co-leader can resolve it (decision D7).
+/// "ride leader alerted" line, because nothing reports a Leader's acknowledgement. The rider who sent it can mark it
+/// resolved with "I'm safe" (ADR-079); a ride Leader or Co-leader can resolve it too. Closing the screen leaves it active.
 class SosScreen extends StatefulWidget {
   const SosScreen({super.key, required this.sos, this.sharing});
   final SosController sos;
@@ -82,6 +83,19 @@ class _SosScreenState extends State<SosScreen> with SingleTickerProviderStateMix
     if (confirmed == true) await _sos.stopSending();
   }
 
+  /// The sender's "I'm safe": resolves their own SOS for everyone on the ride, after a confirmation.
+  Future<void> _markSafe(String id) async {
+    final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      title: const Text("Mark yourself safe?"),
+      content: const Text('Your SOS is resolved for everyone on this ride, and riders no longer see it as active. '
+          'You can send a new SOS from the ride screen at any time.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Keep SOS active')),
+        TextButton(onPressed: () => Navigator.pop(context, true), child: const Text("I'm safe")),
+      ]));
+    if (confirmed == true) await _sos.resolve(id);
+  }
+
   @override
   Widget build(BuildContext context) {
     final sos = _sos;
@@ -136,7 +150,10 @@ class _SosScreenState extends State<SosScreen> with SingleTickerProviderStateMix
       lines = const [];
     } else if (resolved) {
       title = 'SOS resolved';
-      subtitle = 'A ride Leader or Co-leader marked your SOS as resolved.';
+      final self = record != null && (sos.markedSafe.contains(record.id) ||
+          (record.resolvedBy != null && record.resolvedBy == record.triggeredBy));
+      subtitle = self ? 'You marked yourself safe. Riders on this ride no longer see your SOS as active.'
+          : 'Your SOS was marked as resolved.';
       lines = [
         if (record != null) _Line(_Mark.done, 'Recorded by the server', 'at ${clockTime(record.triggeredAt)}'),
         _Line(_Mark.done, 'Resolved', record?.resolvedAt == null ? null : 'at ${clockTime(record!.resolvedAt!)}'),
@@ -179,6 +196,10 @@ class _SosScreenState extends State<SosScreen> with SingleTickerProviderStateMix
       }
     }
 
+    // Only the sender's own, recorded, still-active SOS can be cancelled from here.
+    final safeId = !unsent && !resolved && record != null && record.relation != EmergencyRelation.recipient &&
+        record.relation != EmergencyRelation.other ? record.id : null;
+
     final pulsing = !resolved && !MediaQuery.disableAnimationsOf(context) && (unsent || record != null);
     if (pulsing && !_pulse.isAnimating) {
       _pulse.repeat();
@@ -213,6 +234,7 @@ class _SosScreenState extends State<SosScreen> with SingleTickerProviderStateMix
               const SizedBox(height: Space.xl + 4),
               for (final line in lines) _CheckRow(line: line),
               if (sos.stopProblem != null) _Note(text: sos.stopProblem!, warning: true),
+              if (sos.resolveProblem != null && !resolved) _Note(text: sos.resolveProblem!, warning: true),
               if (footnote != null) _Note(text: footnote, warning: true),
               if (sos.cleanupFailed && !unsent) const _Note(text: 'This phone could not clear the sent SOS from its storage. '
                   'It is cleared the next time the ride screen opens, without sending a second SOS.'),
@@ -220,6 +242,21 @@ class _SosScreenState extends State<SosScreen> with SingleTickerProviderStateMix
           )),
           Padding(padding: const EdgeInsets.fromLTRB(Space.xl, Space.sm, Space.xl, Space.lg), child: Center(child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 460), child: Column(mainAxisSize: MainAxisSize.min, children: [
+              // Design 12's "Cancel SOS": the sender marks themselves safe, which resolves the SOS for everyone.
+              if (safeId != null) ...[
+                SizedBox(width: double.infinity, child: FilledButton.icon(
+                  onPressed: sos.canResolve(safeId) ? () => _markSafe(safeId) : null,
+                  icon: sos.resolving == safeId
+                      ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
+                      : const Icon(Icons.verified_user_outlined),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Colors.white, foregroundColor: const Color(0xFF7A1414), minimumSize: const Size.fromHeight(60),
+                    disabledBackgroundColor: const Color(0x66FFFFFF), disabledForegroundColor: const Color(0xFF3A0B0D),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                    textStyle: const TextStyle(fontFamily: 'Montserrat', fontSize: 19, fontWeight: FontWeight.w700)),
+                  label: Text(sos.resolving == safeId ? 'Cancelling SOS…' : "I'm safe · Cancel SOS"))),
+                const SizedBox(height: Space.md),
+              ],
               SizedBox(width: double.infinity, child: FilledButton(
                 onPressed: () => Navigator.of(context).pop(),
                 style: FilledButton.styleFrom(
@@ -235,7 +272,7 @@ class _SosScreenState extends State<SosScreen> with SingleTickerProviderStateMix
                 Expanded(child: Text(
                   '${unsent ? 'Closing this screen does not stop the SOS.'
                       : resolved || record == null ? 'You can send a new SOS from the ride screen.'
-                      : 'Your SOS stays active until a ride Leader or Co-leader resolves it.'} '
+                      : 'Your SOS stays active until you mark yourself safe or a ride Leader or Co-leader resolves it.'} '
                   'It is not an emergency call: for urgent help, call your local emergency number.',
                   style: const TextStyle(fontFamily: 'Montserrat', fontSize: 13, height: 1.4, color: Color(0xD9FFFFFF)))),
               ]),

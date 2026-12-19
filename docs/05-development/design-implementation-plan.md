@@ -41,13 +41,13 @@ These designs conflict with recorded owner decisions. A design PNG does not by i
 approve a change (OD-19).
 
 **Status 2026-12-15: the owner approved every recommendation below** (recorded in
-[open decisions](../00-product/open-decisions.md#resolved-decisions)). D10 still needs
-copy for the extra slides.
+[open decisions](../00-product/open-decisions.md#resolved-decisions)). On 2026-12-19 the
+owner approved the copy for D10's two extra slides, and they are built.
 
 | # | Conflict | Recommendation | Blocks |
 |---|---|---|---|
 | D1 | **Typography.** The design uses Montserrat; the owner approved Inter. The working tree has already switched to Montserrat. | Approve Montserrat and record it as resolved under OD-19. Otherwise revert `fonts` in `tokens.ts`. | All pages (Phase A) |
-| D2 | **Phone login (03).** The design has a country code, a phone number and Send OTP. The approved development login is username + password + test OTP `222222`. Production SMS is OD-04. | Keep username/password for now and restyle it to the design's layout. Add phone + OTP only when an SMS provider is approved (OD-04/OD-20). | 03 |
+| D2 | **Phone login (03).** The design has a country code, a phone number and Send OTP. The approved development login is username + password + test OTP `222222`. Production SMS is OD-04. | Keep username/password for now and restyle it to the design's layout. Add phone + OTP only when an SMS provider is approved (OD-04/OD-20). **2026-12-19:** the owner approved phone sign-in now, beside username login, through a provider-neutral sender (B13, [ADR-084](../01-architecture/architecture-decisions/ADR-084-phone-sign-in.md)); the provider is still open. | 03 |
 | D3 | **PTT interaction (11).** The design says "Release to stop" (hold to talk). The approved behavior is tap to start, tap to stop (T081). | Keep tap-to-talk and change the label to "Tap to stop". | 10, 11 |
 | D4 | **"Nearby Riders" map on Home (04).** This would share location outside an active ride, which breaks the active-ride location boundary. | Show the map card only while the rider is in an active ride ("Your ride, live"). Otherwise show a static, non-location illustration with a "Start or join a ride" call to action. | 04 |
 | D5 | **Dark mode (14).** The design system shows light and dark themes. No dark mode is approved. | Defer it. Build tokens as a theme object now so dark mode can be added later without touching screens. | 13 Settings |
@@ -55,7 +55,7 @@ copy for the extra slides.
 | D7 | **"Cancel SOS" (12)** versus resolution by a Leader/Co-leader. What cancel means is open (OD-18). | The triggering rider may mark it "I'm safe". This needs a backend rule and an ADR. Until then, the button reads "Close" and the SOS stays active until a Leader/Co-leader resolves it. | 12 |
 | D8 | **Out-of-roadmap features**: Discover public communities, Share, community-level announcements, Saved Routes, calling the ride leader, Help & Support. | Build Discover, announcements and Saved Routes in later phases (§3). For "Call", use only in-app chat until phone sharing gets a privacy decision. | 05, 06, 09, 13 |
 | D9 | **Turn-by-turn navigation and ETA (10)** need a routing provider (OD-05). | Phase 1: show straight-line distance to the next breakpoint and the destination, labelled "direct distance". Phase 2: add turn-by-turn after OD-05. | 10 |
-| D10 | **Onboarding pager dots (02)** imply 3 slides; only one exists. | Approve copy for 2 more slides (Safety, Communication). Otherwise remove the dots. | 02 |
+| D10 | **Onboarding pager dots (02)** imply 3 slides; only one exists. | Approve copy for 2 more slides (Safety, Communication). Otherwise remove the dots. **2026-12-19:** copy approved ("Stay together. Stay safe." and "Talk to your crew."); the three-slide pager with dots is built. | 02 |
 
 ---
 
@@ -131,20 +131,20 @@ Each item is a separate branch with an OpenAPI update and integration cases, fol
 
 | ID | Addition | Needed by | Depends on |
 |---|---|---|---|
-| B1 | **Community profile**: `description`, `visibility` (private/public), `memberCount`, plus `GET /communities/:id`. `memberCount` is done in the community list ([ADR-072](../01-architecture/architecture-decisions/ADR-072-rider-and-member-counts.md)), and so is `description` ([ADR-075](../01-architecture/architecture-decisions/ADR-075-community-description.md)); `visibility` waits on OD-14 | 05, 06 | — |
+| B1 | **Community profile**: `description`, `visibility` (private/public), `memberCount`, plus `GET /communities/:id`. `memberCount` is done in the community list ([ADR-072](../01-architecture/architecture-decisions/ADR-072-rider-and-member-counts.md)), and so is `description` ([ADR-075](../01-architecture/architecture-decisions/ADR-075-community-description.md)); `visibility` is done with B10 ([ADR-083](../01-architecture/architecture-decisions/ADR-083-public-communities.md)) | 05, 06 | — |
 | B2 | **Members list**: `GET /communities/:id/members`, paged, with display name, role and photo, plus ride participant lists. Done in review ([ADR-073](../01-architecture/architecture-decisions/ADR-073-member-names.md)); the owner chose to show names within the community | 06, 09, 10 | OD-14 for privacy |
 | B3 | **Ride metadata**: `title`, `vehicleType` (motorcycle/bicycle), `participantCount`, `leader` summary. `title` and `vehicleType` are done ([ADR-061](../01-architecture/architecture-decisions/ADR-061-ride-title-and-type.md)), and so are the participant count ([ADR-072](../01-architecture/architecture-decisions/ADR-072-rider-and-member-counts.md)) and the leader summary, which is the rider who planned the ride ([ADR-074](../01-architecture/architecture-decisions/ADR-074-ride-leader-label.md)) | 04, 07, 08, 09, 10 | — |
 | B4 | **Named breakpoints and destination**: a `label` on each point, the `routeName` and the straight-line `directDistanceKm` | 08, 09, 10 | — (geocoding needs OD-05) |
-| B5 | **Cross-community "my rides" feed**: upcoming, joined and past rides across every community, so the Rides tab does not need a community picker first | 04, 07, 13 | — |
+| B5 | **Cross-community "my rides" feed**: upcoming, joined and past rides across every community, so the Rides tab does not need a community picker first. Done in review ([ADR-080](../01-architecture/architecture-decisions/ADR-080-my-rides.md)) | 04, 07, 13 | — |
 | B6 | **Profile summary**: aggregate rides, groups, distance and `memberSince`. Rides and groups come from the ride and community lists, `memberSince` (the account's creation month) is returned with the rider's own profile, and "km" adds up each rider's recorded ride distance ([ADR-077](../01-architecture/architecture-decisions/ADR-077-ride-distance.md)) | 13 | — |
-| B7 | **Community announcements** (Leader/Co-leader post, members read). Ride-scoped announcements exist already | 06, 04 activity | OD-15 |
-| B8 | **Community activity feed**: extend the ride events feed with community events (ride planned, announcement) across the rider's communities | 04 | B7 |
+| B7 | **Community announcements** (Leader/Co-leader post, members read). Ride-scoped announcements exist already. Done in review ([ADR-081](../01-architecture/architecture-decisions/ADR-081-community-announcements.md)); the owner approved it on 2026-12-19 | 06, 04 activity | OD-15 |
+| B8 | **Community activity feed**: extend the ride events feed with community events (ride planned, announcement) across the rider's communities. Done in review ([ADR-082](../01-architecture/architecture-decisions/ADR-082-community-activity.md)), with the Home bell's Activity list | 04 | B7 |
 | B9 | **PTT HTTP/WebSocket exposure** of the existing `ptt/speaker-slot.service`: who is speaking, request and release the slot, connected count | 10, 11 | OD-06 audio transport for real audio |
-| B10 | **Discover and join** public communities | 05 Discover | OD-14 invitations and join policy |
-| B11 | **SOS self-cancel ("I'm safe")** | 12 | D7 / OD-18 |
+| B10 | **Discover and join** public communities. Done in review ([ADR-083](../01-architecture/architecture-decisions/ADR-083-public-communities.md)); the owner approved it on 2026-12-19. A Leader makes a community public, and any active rider joins it as a Member | 05 Discover | OD-14 |
+| B11 | **SOS self-cancel ("I'm safe")**. Done in review ([ADR-079](../01-architecture/architecture-decisions/ADR-079-sos-self-resolve.md)) | 12 | D7 / OD-18 |
 | B12 | **Saved routes**: a rider keeps a route's stops and road under a name and plans a later ride on it. Done in review ([ADR-078](../01-architecture/architecture-decisions/ADR-078-saved-routes.md)) | 08, 09, 13 | — |
 | B13 | **"Going" on planned rides**: members say they are coming, so planned rides show "18 going" and list who. Done in review ([ADR-076](../01-architecture/architecture-decisions/ADR-076-ride-going.md)) | 04, 07, 09 | — |
-| B13 | **Phone/SMS OTP** | 03 | D2 / OD-04 |
+| B13 | **Phone/SMS OTP**: sign in or sign up with a mobile number and a code, beside username and password. Done in review through a provider-neutral sender ([ADR-084](../01-architecture/architecture-decisions/ADR-084-phone-sign-in.md)); the owner approved it on 2026-12-19. No SMS provider is chosen, so development servers send nothing and accept 222222 | 03, 13 | D2 / OD-04 |
 
 ---
 
@@ -162,13 +162,13 @@ The order follows the user journey. Each page lists what the design shows, what 
 - **Design**: full-bleed illustration, "Ride. Explore. Belong.", body copy, pager dots, Get Started → button, "Already have an account? Log in".
 - **Exists**: the welcome branch in `index.tsx`.
 - **Work**: move it into its own route (A3). Settle the pager (D10): either build a horizontal pager with three slides and an animated pill indicator, or remove the dots. Get Started opens sign-up and Log in opens sign-in.
-- **Blocked**: D10 for the extra slide copy only.
+- **Blocked**: nothing. The three slides and their dots are built (D10, approved 2026-12-19).
 
 ### 03 · Login / OTP — *partly done*
 - **Design**: back arrow, logo lockup, "Log in with your phone", country code and phone fields, Send OTP, then a bottom sheet with "Enter OTP", "Sent to …", 6 boxes, a resend countdown and Verify & Continue.
 - **Exists**: username/password and register/recover modes, plus `OtpField`.
 - **Work (under D2's recommendation)**: use the same layout with username/password fields. After submit, open the OTP **bottom sheet** (A2) over the form instead of replacing the page. Use 6 single-digit boxes with the focus ring as in the design, with paste and autofill support (`textContentType="oneTimeCode"`, `autoComplete="sms-otp"`). Add the resend countdown (UI only for the test OTP). Keep the recover and register links.
-- **Later (B13)**: replace the credential fields with a country picker and phone number.
+- **B13 (done in review, [ADR-084](../01-architecture/architecture-decisions/ADR-084-phone-sign-in.md))**: the form leads with a country picker and phone number; username and password stay one tap away.
 
 ### 04 · Home Dashboard — *partly done*
 - **Design**: greeting with the first name, notification bell, 4 quick actions (Create Ride, Join Ride, PTT, SOS in red), a "Nearby Riders" map card, the Upcoming Ride card, Community Activity.
@@ -177,19 +177,19 @@ The order follows the user journey. Each page lists what the design shows, what 
   - Quick actions → Create Ride (`/ride/new`), Join Ride (Rides tab, Upcoming), **PTT** and **SOS**. PTT and SOS are enabled only when the rider is in an active ride and go to its PTT/SOS screen. Otherwise they are disabled, with a hint such as "Available during an active ride". SOS must never look available when it cannot send.
   - Map card follows D4: the live `LiveRideMap` mini-view only during an active ride, otherwise an illustration with a call to action.
   - The Upcoming Ride card uses the image, title, date, joined count and the blue arrow button (needs B3/B5; until then use the existing `rideTitle`/`rideWhen`).
-  - Community Activity uses the ride events feed now and B8 later. Show "No recent activity" when it is empty.
-  - The bell opens a notifications list (ride events) or is hidden until B8 exists. Do not show an inert button.
+  - Community Activity reads the B8 activity feed ([ADR-082](../01-architecture/architecture-decisions/ADR-082-community-activity.md)): rides planned, started and ended, and announcements. Show "No recent activity" when it is empty.
+  - The bell opens the Activity list (B8), with a dot for activity newer than the rider last looked on this phone. Do not show an inert button.
 
 ### 05 · My Communities (Groups) — *partly done*
 - **Design**: "Groups" title, search and + icons, My Communities / Discover segment, rows with art, name, member count, an unread dot and a chevron.
 - **Exists**: `groups.tsx` with the list, search and create.
-- **Work**: header icon buttons, using a + sheet for create instead of the inline panel. SegmentedControl: My Communities | Discover. Discover shows an honest "Coming soon" empty state until B10. Use the `ListRow` component. Show the member count (B1); until then show the role. The unread dot is driven by announcements or events newer than the last visit, stored locally. Rows open `/groups/[communityId]`.
+- **Work**: header icon buttons, using a + sheet for create instead of the inline panel. SegmentedControl: My Communities | Discover. Discover lists public communities to join (B10, [ADR-083](../01-architecture/architecture-decisions/ADR-083-public-communities.md)). Use the `ListRow` component. Show the member count (B1); until then show the role. The unread dot is driven by announcements or events newer than the last visit, stored locally. Rows open `/groups/[communityId]`.
 
 ### 06 · Community Details — *new*
 - **Design**: hero art, back and more buttons, avatar tile, name, "Private Community · 248 members", description, Joined and Share buttons, chips Overview / Members (n) / Announcements, an announcement card, View All.
 - **Exists**: nothing. Today community selection happens inside `rides.tsx`.
 - **Work**: a new route using `HeroHeader`. Overview shows the description, upcoming rides in this community (moved from `rides.tsx`), the latest announcement and a "Plan a ride" button for a Leader or Co-leader. The Members tab uses B2. The Announcements tab uses B7. "Joined" is the membership state; leaving a community needs OD-14, so it shows the state only for now. Share uses the native share sheet with an invite link only once invitations exist (OD-14). Until then, hide it. The more menu holds role-gated actions.
-- **Blocked**: B1, B2, B7 for real content. The page itself and the ride list can ship first.
+- **Blocked**: nothing for the header: it shows "Public community" or "Private community" (B10), and the Leader switches it in the more menu. Members (B2) and announcements (B7) are in review. Leaving, removing members and "Invite riders" with Share are in review ([ADR-085](../01-architecture/architecture-decisions/ADR-085-leave-remove-invite.md)); Share sends an invite code until there is a web domain for links.
 
 ### 07 · Rides (Upcoming / My Rides / Past) — *rewrite*
 - **Design**: "Rides" title, search, a three-way segment, cards with image, title, date and time, participant count and a chevron.
@@ -225,8 +225,8 @@ The order follows the user journey. Each page lists what the design shows, what 
   - Dark map style variant. Markers come from real opted-in live locations.
   - Map controls (recenter, zoom).
   - The location-consent prompt appears before sharing starts. It reuses `ForegroundRideSharing`.
-  - Bottom sheet tabs: **Navigation** shows the remaining distance and the next stop along the saved road ([ADR-071](../01-architecture/architecture-decisions/ADR-071-live-road-distances.md)), or straight-line distances labelled as such without a road or off it (D9), with covered distance from the rider's own samples. ETA stays unavailable until OD-05. **Participants** shows live or last-seen states (the T075 local/uploaded/remote location states). **Ride Info** shows details, chat, and End Ride for a Leader/Co-leader.
-  - The instruction card is hidden until turn-by-turn exists (D9). Do not fake "Turn right onto Hill Road".
+  - Bottom sheet tabs: **Navigation** shows the remaining distance and the next stop along the saved road ([ADR-071](../01-architecture/architecture-decisions/ADR-071-live-road-distances.md)), or straight-line distances labelled as such without a road or off it (D9), with covered distance from the rider's own samples. On the planned road, the next turn and an estimated ETA come from Geoapify's directions ([ADR-086](../01-architecture/architecture-decisions/ADR-086-directions-and-eta.md)); off it there are none. **Participants** shows live or last-seen states (the T075 local/uploaded/remote location states). **Ride Info** shows details, chat, and End Ride for a Leader/Co-leader.
+  - The instruction card shows Geoapify's next instruction along the planned road (ADR-086), and is hidden off the road or without directions. Never fake "Turn right onto Hill Road".
   - The PTT button opens 11. The SOS button opens the existing confirmation, then 12.
   - Active SOS alerts from other riders appear as a banner above the sheet (`ActiveRideEmergencyStatus`).
 - **Device work**: keep the screen awake while it is open. Validate the foreground service.

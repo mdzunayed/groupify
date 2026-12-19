@@ -304,7 +304,10 @@ void main() {
       expect((await queue.read(scope)).single.sampleId, id);
 
       // Tried again at every check, and at once on request.
-      await Future<void>.delayed(const Duration(milliseconds: 40));
+      // Waits for the checks themselves rather than a fixed time, so a busy machine does not fail the test.
+      for (var i = 0; i < 200 && server.calls.where(isSample).length < 2; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
       final attempts = server.calls.where(isSample).length;
       expect(attempts, greaterThan(1));
       await sharing.retryNow();

@@ -5,11 +5,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/api_client.dart';
 import '../api/models.dart';
+import '../auth/phone.dart';
 import '../config.dart';
 import '../main.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import 'account_closure_screen.dart';
+import 'phone_number_screen.dart';
 
 /// Picks a picture from the phone's gallery, or returns null when the rider cancels.
 typedef PhotoPicker = Future<Uint8List?> Function();
@@ -239,6 +241,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ],
       const SizedBox(height: Space.lg),
       const Text('Account', style: AppText.section),
+      Builder(builder: (context) {
+        final phone = AuthScope.of(context).account?.phone;
+        return MenuRow(icon: Icons.phone_iphone, label: phone == null ? 'Add phone number' : 'Phone number',
+          detail: phone == null ? null : displayPhone(phone), onTap: _signingOut ? null : () => Navigator.of(context)
+            .push(MaterialPageRoute<void>(builder: (_) => const PhoneNumberScreen())));
+      }),
       OutlinedButton.icon(onPressed: _signingOut ? null : _signOut, icon: const Icon(Icons.logout),
         label: Text(_signingOut ? 'Signing out…' : 'Sign out')),
       if (widget.lifecycle) Column(children: [

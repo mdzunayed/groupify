@@ -11,7 +11,9 @@ Each bullet below is explicitly labeled as an **Approved decision** or **Open qu
 - **Approved decision — 2026-11-14:** The community's Leaders and Co-leaders manage ride start and end. The owner explicitly selected community authority for these operations.
 - **Approved decision — 2026-11-23:** Current community members can view its rides and explicitly join or leave an active ride. Ride roles inherit current community Leader, Co-leader and Member roles. Participation requires an explicit join. Tracking requires a separate opt-in.
 - **Approved decision — 2026-11-23:** Any active, signed-in rider may create a community and becomes its initial Leader.
-- **Open question:** Role-assignment details, succession and invitation methods remain open. Current ride roles inherit community roles under the 2026-11-23 participation decision.
+- **Approved decision — 2026-12-19:** A community is private unless its Leader makes it public. Any active rider may find a public community and join it as a Member. Making it private again stops new joins and keeps current members.
+- **Approved decision — 2026-12-19:** Any member except a Leader may leave a community; a Leader hands over leadership first, which is not built yet. A Leader removes a Co-leader or Member, and a Co-leader removes a Member. Leaders and Co-leaders make invite codes that let anyone join as a Member, public or private, for 7 days ([ADR-085](../01-architecture/architecture-decisions/ADR-085-leave-remove-invite.md)). A rider with an open SOS leaves or is removed only once it is resolved.
+- **Open question:** Role-assignment details, succession, leaving and removal, and invitation methods for private communities remain open. Current ride roles inherit community roles under the 2026-11-23 participation decision.
 
 ## Active-ride location and data lifecycle
 
@@ -43,7 +45,8 @@ Each bullet below is explicitly labeled as an **Approved decision** or **Open qu
 | --- | --- | --- | --- | --- |
 | Speak using ride PTT | ✓ | ✓ | ✓ | Approved for all active ride members; one active speaker at a time. |
 | Receive PTT speaking priority | ✓ | ✓ | — | Leader and Co-leader may interrupt a speaking Member; peer priority remains open. |
-| Make a Leader announcement | ✓ | ? | ? | Leader capability approved; other roles are unspecified. |
+| Make a Leader announcement | ✓ | ? | ? | Leader capability approved for active-ride chat; other roles are unspecified. |
+| Post a community announcement | ✓ | ✓ | ✗ | Approved 2026-12-19: Leaders and Co-leaders post, every current member reads; ✗ means the decision denies it. Editing and removal remain open. |
 | Resolve an emergency | ✓ | ✓ | ? | Leader and Co-leader capability approved; Member capability is unspecified. |
 | Share own location | ✓ | ✓ | ✓ | Approved only during an active ride after explicit join and tracking enablement; ride-entry eligibility is open. |
 | Trigger an active-ride SOS | ✓ | ✓ | ✓ | Approved for active ride participants. |
@@ -51,6 +54,11 @@ Each bullet below is explicitly labeled as an **Approved decision** or **Open qu
 | Manage rides and invitations | ✓ | ✓ | ? | Leader and Co-leader capability approved; invitation methods and other roles remain open. |
 | Start and end a community ride | ✓ | ✓ | ? | Community Leader/Co-leader authority explicitly confirmed2026-11-14; no participation or tracking consent is implied. |
 | Manage community roles and membership | ✓ | ? | ? | Leader capability approved; detailed assignment and other roles remain open. |
+| Make a community public or private | ✓ | ✗ | ✗ | Approved 2026-12-19 as part of managing membership: only the Leader opens a community to Discover; ✗ means the decision denies it. |
+| Join a public community | ✓ | ✓ | ✓ | Approved 2026-12-19 for any active rider, who joins as a Member; private communities cannot be joined this way. |
+| Make an invite code | ✓ | ✓ | ✗ | Approved 2026-12-19: the code joins anyone as a Member for 7 days, public or private. |
+| Leave a community | ✗ | ✓ | ✓ | Approved 2026-12-19; a Leader must hand over first, which is not built, so ✗ for now. |
+| Remove a member | ✓ | ✓ | ✗ | Approved 2026-12-19: a Leader removes Co-leaders and Members, a Co-leader removes Members. |
 | View another rider's live location | ✓ | ✓ | ✓ | Approved for active ride participants when the other rider has opted in. |
 | View location history | ? | ? | ? | Historical access rules have not been specified. |
 

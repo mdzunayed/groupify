@@ -1,72 +1,75 @@
 import 'api_client.dart';
 import 'models.dart';
 
-class CommunityRide {
-  CommunityRide(this.ride, this.community);
-  final Ride ride;
-  final Community community;
-}
+export 'models.dart' show CommunityHistory, CommunityRide;
 
-class CommunityHistory {
-  CommunityHistory(this.entry, this.community);
-  final RideHistoryEntry entry;
-  final Community community;
-}
-
-/// Everything the tab screens show, read in one pass from the rider's communities.
+/// Everything the tab screens show, read from the rider's own ride lists across all their communities (ADR-080).
 class RiderOverview {
   RiderOverview({required this.communities, required this.moreCommunities, required this.rides, required this.history,
-    required this.completedRides, required this.partial, this.measuredRides, this.distanceMeters});
+    this.ridesCursor, this.historyCursor, this.completedRides, this.measuredRides, this.distanceMeters});
   final List<Community> communities;
+
+  /// True when the rider belongs to more communities than the first page lists.
   final bool moreCommunities;
+
+  /// Live rides first, then planned rides soonest first, as the server orders them.
   final List<CommunityRide> rides;
   final List<CommunityHistory> history;
-  /// Null when a community's statistics could not be read, so the total would be wrong.
+
+  /// Where the next page of [rides] or [history] starts; null when there is no more.
+  final String? ridesCursor;
+  final String? historyCursor;
+
+  /// Finished rides the rider joined; null when statistics were not asked for.
   final int? completedRides;
+
   /// Completed rides with a recorded distance, and that distance in metres (ADR-077); null like [completedRides].
   final int? measuredRides;
   final int? distanceMeters;
-  /// True when some communities could not be read: their rides are missing, not empty.
-  final bool partial;
 
-  /// Live rides first, then planned rides soonest first.
-  List<CommunityRide> get upcoming {
-    final live = rides.where((r) => r.ride.state == RideState.active).toList()..sort((a, b) => b.ride.instant.compareTo(a.ride.instant));
-    final planned = rides.where((r) => r.ride.state == RideState.draft).toList()..sort((a, b) => a.ride.instant.compareTo(b.ride.instant));
-    return [...live, ...planned];
+  /// Live and planned rides, in the server's order.
+  List<CommunityRide> get upcoming => rides;
+
+  /// This overview with the next page of rides added. A ride already shown is not repeated: one that started or ended
+  /// between pages can come again.
+  RiderOverview withMoreRides(Page<CommunityRide> page) {
+    final shown = {for (final r in rides) r.ride.id};
+    return _copy(rides: [...rides, ...page.items.where((r) => shown.add(r.ride.id))], ridesCursor: page.nextCursor);
   }
+
+  /// This overview with the next page of finished rides added.
+  RiderOverview withMoreHistory(Page<CommunityHistory> page) {
+    final shown = {for (final h in history) h.entry.ride.id};
+    return _copy(history: [...history, ...page.items.where((h) => shown.add(h.entry.ride.id))], historyCursor: page.nextCursor);
+  }
+
+  RiderOverview _copy({List<CommunityRide>? rides, String? ridesCursor, List<CommunityHistory>? history, String? historyCursor}) =>
+    RiderOverview(communities: communities, moreCommunities: moreCommunities, rides: rides ?? this.rides,
+      history: history ?? this.history, ridesCursor: rides == null ? this.ridesCursor : ridesCursor,
+      historyCursor: history == null ? this.historyCursor : historyCursor, completedRides: completedRides,
+      measuredRides: measuredRides, distanceMeters: distanceMeters);
 }
 
-/// How many communities the tab screens read from; the rest are in Groups.
-const communityLimit = 10;
-
+/// Reads the rider's communities and their rides across all of them, in a few requests whatever the number of
+/// communities. Any failure fails the whole read, so a screen never shows part of the rides as if it were all of them.
 Future<RiderOverview> loadOverview(ApiClient api, {bool history = false, bool statistics = false}) async {
   await api.bootstrap();
-  final page = await api.communities();
-  final selected = page.items.take(communityLimit).toList();
-  final results = await Future.wait(selected.map((community) async {
-    try {
-      final rides = await api.rides(community.id);
-      final past = history ? await api.history(community.id) : null;
-      final stats = statistics ? await api.statistics(community.id) : null;
-      return (community: community, rides: rides.rides.items, past: past?.items ?? const <RideHistoryEntry>[], stats: stats);
-    } on ApiException catch (error) {
-      if (error.kind == ApiFailure.authentication) rethrow;
-      return null;
-    }
-  }));
-  final settled = results.whereType<({Community community, List<Ride> rides, List<RideHistoryEntry> past, RideStatistics? stats})>().toList();
-  final partial = settled.length != results.length;
-  final past = [for (final r in settled) for (final e in r.past) CommunityHistory(e, r.community)]
-    ..sort((a, b) => (b.entry.ride.endedAt ?? b.entry.ride.instant).compareTo(a.entry.ride.endedAt ?? a.entry.ride.instant));
+  final communities = api.communities();
+  final rides = api.myRides();
+  final past = history ? api.myHistory() : null;
+  final stats = statistics ? api.myStatistics() : null;
+  // Wait for all of them, so a failure does not leave the others unobserved.
+  await Future.wait<Object?>([communities, rides, ?past, ?stats]);
+  final page = await communities, ridePage = await rides, pastPage = await past, totals = await stats;
   return RiderOverview(
     communities: page.items,
-    moreCommunities: page.nextCursor != null || page.items.length > communityLimit,
-    rides: [for (final r in settled) for (final ride in r.rides) CommunityRide(ride, r.community)],
-    history: past,
-    completedRides: statistics && !partial ? settled.fold<int>(0, (sum, r) => sum + (r.stats?.completedRides ?? 0)) : null,
-    measuredRides: statistics && !partial ? settled.fold<int>(0, (sum, r) => sum + (r.stats?.measuredRides ?? 0)) : null,
-    distanceMeters: statistics && !partial ? settled.fold<int>(0, (sum, r) => sum + (r.stats?.totalDistanceMeters ?? 0)) : null,
-    partial: partial,
+    moreCommunities: page.nextCursor != null,
+    rides: ridePage.items,
+    ridesCursor: ridePage.nextCursor,
+    history: pastPage?.items ?? const [],
+    historyCursor: pastPage?.nextCursor,
+    completedRides: totals?.completedRides,
+    measuredRides: totals?.measuredRides,
+    distanceMeters: totals?.totalDistanceMeters,
   );
 }

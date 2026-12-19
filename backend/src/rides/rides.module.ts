@@ -17,11 +17,15 @@ import { RideEmergencyLedgerService } from "./ride-emergency-ledger.service";
 import { RideEmergencyStatusController } from "./ride-emergency-status.controller";
 import { SavedRoutesController } from "./saved-routes.controller";
 import { SavedRoutesService } from "./saved-routes.service";
+import { MyRidesController } from "./my-rides.controller";
+import { MyRidesService } from "./my-rides.service";
+import { MyActivityController } from "./my-activity.controller";
+import { MyActivityService } from "./my-activity.service";
 
 @Module({
   imports: [AccountsModule, CommunitiesModule],
-  controllers: [RidesController, RideRoutesController, RideWorkflowsController, RideEventsController, RideEmergencyStatusController, SavedRoutesController],
-  providers: [RideCreationService, RideLifecycleService, RideRouteService, RideQueryService, RideParticipationService, RideEventsService, ActiveRideAuthorizationService, RideEmergencyLedgerService, SavedRoutesService],
+  controllers: [RidesController, RideRoutesController, RideWorkflowsController, RideEventsController, RideEmergencyStatusController, SavedRoutesController, MyRidesController, MyActivityController],
+  providers: [RideCreationService, RideLifecycleService, RideRouteService, RideQueryService, RideParticipationService, RideEventsService, ActiveRideAuthorizationService, RideEmergencyLedgerService, SavedRoutesService, MyRidesService, MyActivityService],
   exports: [RideCreationService, RideLifecycleService, RideRouteService, RideQueryService, RideParticipationService, RideEventsService, ActiveRideAuthorizationService, RideEmergencyLedgerService],
 })
 export class RidesModule {}

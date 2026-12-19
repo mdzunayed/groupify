@@ -47,6 +47,9 @@ class GoingServer {
       ('POST', '/v1/accounts/bootstrap') => json({'accountId': me}),
       ('GET', '/v1/me/communities') => json({'communities': [
         {'id': c, 'name': 'Mountain Riders', 'role': role, 'memberCount': 12}], 'nextCursor': null}),
+      ('GET', '/v1/me/rides') => json({'rides': [{'ride': ride('draft', count: riders.length, going: going),
+        'community': {'id': c, 'name': 'Mountain Riders', 'role': role}}], 'nextCursor': null}),
+      ('GET', '/v1/me/rides/history') => json({'rides': [], 'nextCursor': null}),
       ('GET', '/v1/communities/$c/rides') => json({'role': role, 'rides': [ride('draft', count: riders.length, going: going)], 'nextCursor': null}),
       ('GET', '/v1/communities/$c/rides/history') => json({'role': role, 'rides': [], 'nextCursor': null}),
       ('GET', '/v1/communities/$c/rides/$planned') => json({'role': role, 'ride': ride('draft', count: riders.length, going: going)}),

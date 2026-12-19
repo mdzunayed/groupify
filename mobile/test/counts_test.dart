@@ -34,6 +34,11 @@ Map<String, Object?> ride(String id, String community, String state,
   'endedAt': state == 'completed' ? '2026-12-15T10:20:00.000Z' : null, 'joined': joined, 'participantCount': ?count,
 };
 
+Map<String, Object?> activity(String id, String kind, String at, String community, String name, String? ride, String? title) => {
+  'id': id, 'kind': kind, 'occurredAt': at, 'community': {'id': community, 'name': name, 'role': 'Member'},
+  'ride': ride == null ? null : {'id': ride, 'title': title}, 'announcement': null, 'mine': false,
+};
+
 /// Two communities: Mountain Riders (248 members) with a live ride 18 riders joined, a planned ride and a completed ride
 /// 12 riders took part in; City Cyclists (1 member) with a live ride the rider joined with two others.
 ApiClient api() => ApiClient(baseUrl: 'https://api.test', tokenProvider: () => 'token', client: MockClient((request) async {
@@ -42,6 +47,27 @@ ApiClient api() => ApiClient(baseUrl: 'https://api.test', tokenProvider: () => '
     ('GET', '/v1/me/communities') => json({'communities': [
       {'id': mountain, 'name': 'Mountain Riders', 'role': 'Member', 'memberCount': 248},
       {'id': city, 'name': 'City Cyclists', 'role': 'Leader', 'memberCount': 1},
+    ], 'nextCursor': null}),
+    // The rider's own lists across both communities (ADR-080): live rides, the latest started first, then planned ones.
+    ('GET', '/v1/me/rides') => json({'rides': [
+      {'ride': ride(sunrise, city, 'active', title: 'Riverside Cycle', joined: true, count: 3, started: '2026-12-15T09:30:00.000Z'),
+        'community': {'id': city, 'name': 'City Cyclists', 'role': 'Leader'}},
+      {'ride': ride(hills, mountain, 'active', title: 'Sunday Hills Ride', count: 18),
+        'community': {'id': mountain, 'name': 'Mountain Riders', 'role': 'Member'}},
+      {'ride': ride(planned, mountain, 'draft', title: 'Hilltop Sunrise Ride', count: 0),
+        'community': {'id': mountain, 'name': 'Mountain Riders', 'role': 'Member'}},
+    ], 'nextCursor': null}),
+    ('GET', '/v1/me/rides/history') => json({'rides': [
+      {'ride': ride(lakeside, mountain, 'completed', title: 'Lakeside Loop Ride', count: 12), 'durationSeconds': 4800,
+        'destination': null, 'breakpointCount': 0, 'community': {'id': mountain, 'name': 'Mountain Riders', 'role': 'Member'}},
+    ], 'nextCursor': null}),
+    // What happened across both communities, newest first (ADR-082).
+    ('GET', '/v1/me/activity') => json({'activity': [
+      activity('ride-ended-$lakeside', 'ride_ended', '2026-12-15T10:20:00.000Z', mountain, 'Mountain Riders', lakeside, 'Lakeside Loop Ride'),
+      activity('ride-started-$sunrise', 'ride_started', '2026-12-15T09:30:00.000Z', city, 'City Cyclists', sunrise, 'Riverside Cycle'),
+      activity('ride-started-$hills', 'ride_started', '2026-12-15T09:00:00.000Z', mountain, 'Mountain Riders', hills, 'Sunday Hills Ride'),
+      activity('ride-created-$hills', 'ride_created', '2026-12-15T08:00:00.000Z', mountain, 'Mountain Riders', hills, 'Sunday Hills Ride'),
+      activity('ride-created-$planned', 'ride_created', '2026-12-15T07:00:00.000Z', mountain, 'Mountain Riders', planned, 'Hilltop Sunrise Ride'),
     ], 'nextCursor': null}),
     ('GET', '/v1/communities/$mountain/rides') => json({'role': 'Member', 'rides': [
       ride(hills, mountain, 'active', title: 'Sunday Hills Ride', count: 18),
@@ -104,7 +130,7 @@ void main() {
 
   testWidgets('a community shows its member count under its name', (tester) async {
     await open(tester, CommunityScreen(community: Community(id: mountain, name: 'Mountain Riders', role: CommunityRole.member,
-      memberCount: 248)));
+      memberCount: 248, visibility: CommunityVisibility.private)));
     expect(find.text('Private community · 248 members'), findsOneWidget);
   });
 
@@ -134,22 +160,26 @@ void main() {
     // One line per ride, at its latest step: the started ride is not also listed as planned.
     expect(find.text('Ride started: Sunday Hills Ride'), findsOneWidget);
     expect(find.text('New ride planned: Sunday Hills Ride'), findsNothing);
-    expect(find.text('New ride planned: Hilltop Sunrise Ride'), findsOneWidget);
+    // Only the three latest rides show, so the older plan drops off.
+    expect(find.text('Ride completed: Lakeside Loop Ride'), findsOneWidget);
+    expect(find.text('New ride planned: Hilltop Sunrise Ride'), findsNothing);
     expect(find.text('Live · Riverside Cycle'), findsOneWidget);
     expect(find.text('Tap to see riders on the live map'), findsOneWidget);
     expect(find.textContaining('Scheduled ride'), findsNothing);
   });
 
   test('Community Activity never invents a name for an untitled ride', () {
-    final untitled = Ride.fromJson(ride(planned, mountain, 'draft'));
-    expect(activityText(untitled, RideActivity.planned), 'New ride planned');
-    expect(activityText(Ride.fromJson(ride(planned, mountain, 'draft', title: 'Hilltop Sunrise')), RideActivity.planned),
-      'New ride planned: Hilltop Sunrise');
-    expect(activityText(Ride.fromJson(ride(lakeside, mountain, 'completed', title: 'Lakeside Loop')), RideActivity.completed),
-      'Ride completed: Lakeside Loop');
+    String text(String kind, String? title) => ActivityItem.fromJson(activity('ride-x', kind, '2026-12-15T07:00:00.000Z', mountain,
+      'Mountain Riders', planned, title))!.text;
+    expect(text('ride_created', null), 'New ride planned');
+    expect(text('ride_created', '  '), 'New ride planned');
+    expect(text('ride_started', null), 'A ride started');
+    expect(text('ride_ended', null), 'A ride was completed');
+    expect(text('ride_created', 'Hilltop Sunrise'), 'New ride planned: Hilltop Sunrise');
+    expect(text('ride_ended', 'Lakeside Loop'), 'Ride completed: Lakeside Loop');
   });
 
-  testWidgets('Home says when some communities could not load', (tester) async {
+  testWidgets('Home says when rides could not load, rather than showing none', (tester) async {
     final partial = ApiClient(baseUrl: 'https://api.test', tokenProvider: () => 'token', client: MockClient((request) async =>
       switch ((request.method, request.url.path)) {
         ('POST', '/v1/accounts/bootstrap') => json({'accountId': '33333333-3333-4333-8333-333333333333'}),
@@ -162,8 +192,8 @@ void main() {
     await tester.pumpWidget(AuthScope(auth: AuthController(api: partial), child: MaterialApp(theme: buildTheme(),
       home: ShellScope(select: (_, {rides}) {}, child: const Scaffold(body: HomeScreen())))));
     await tester.pumpAndSettle();
-    expect(find.textContaining("couldn't load"), findsOneWidget);
-    expect(find.text('No rides planned yet'), findsOneWidget);
+    expect(find.text('Rides unavailable'), findsOneWidget);
+    expect(find.text('No rides planned yet'), findsNothing);
   });
 
   testWidgets('Ride Details counts the participants of a live ride', (tester) async {

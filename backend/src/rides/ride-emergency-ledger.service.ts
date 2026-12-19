@@ -193,15 +193,18 @@ export class RideEmergencyLedgerService {
   async resolve(authorization: unknown, communityId: unknown, rideId: unknown, emergencyId: unknown): Promise<RideEmergencyRecord> {
     const selectedRide = identifier(rideId), selectedEmergency = identifier(emergencyId);
     return this.communities.withMembership(authorization, communityId, async (client, context) => {
-      if (context.role !== "Leader" && context.role !== "Co-leader") {
-        throw new ForbiddenException("Emergency resolution requires current management role");
-      }
+      const manager = context.role === "Leader" || context.role === "Co-leader";
       const prior = (await client.query<EmergencyRow>(`
         SELECT emergency.* FROM ride_emergencies AS emergency
         JOIN rides AS ride ON ride.id = emergency.ride_id
         WHERE emergency.id = $1 AND emergency.ride_id = $2 AND ride.community_id = $3
         FOR UPDATE OF emergency
       `, [selectedEmergency, selectedRide, context.communityId])).rows[0];
+      // ADR-079: the rider who sent an SOS may mark it resolved ("I'm safe"); otherwise only current managers may. A member
+      // asking about anyone else's SOS, or one that does not exist, is refused alike, so nothing about it is revealed.
+      if (!manager && prior?.triggered_by !== context.accountId) {
+        throw new ForbiddenException("Emergency resolution requires current management role or being its sender");
+      }
       if (!prior) throw new NotFoundException("Emergency is unavailable");
       if (prior.resolved_at) return output(prior);
       const resolved = (await client.query<EmergencyRow>(`

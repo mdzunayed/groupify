@@ -26,6 +26,8 @@ class _RidesScreenState extends State<RidesScreen> {
   ApiException? _error;
   bool _loading = true;
   bool _searching = false;
+  bool _loadingMore = false;
+  ApiException? _moreError;
   String _query = '';
 
   @override
@@ -35,12 +37,30 @@ class _RidesScreenState extends State<RidesScreen> {
   }
 
   Future<void> _load() async {
-    setState(() { _loading = true; _error = null; });
+    setState(() { _loading = true; _error = null; _moreError = null; });
     try {
       final overview = await loadOverview(AuthScope.read(context).api, history: true);
       if (mounted) setState(() { _overview = overview; _loading = false; });
     } on ApiException catch (error) {
       if (mounted) setState(() { _error = error; _loading = false; });
+    }
+  }
+
+  /// Adds the next page of the open list: past rides for Past, live and planned rides for the others.
+  Future<void> _loadMore() async {
+    final overview = _overview;
+    final past = _filter == RidesFilter.past;
+    final cursor = past ? overview?.historyCursor : overview?.ridesCursor;
+    if (overview == null || cursor == null || _loadingMore) return;
+    setState(() { _loadingMore = true; _moreError = null; });
+    try {
+      final api = AuthScope.read(context).api;
+      final next = past ? overview.withMoreHistory(await api.myHistory(after: cursor))
+          : overview.withMoreRides(await api.myRides(after: cursor));
+      // A refresh while the page loaded has already replaced the list; this page belongs to the old one.
+      if (mounted) setState(() { if (identical(_overview, overview)) _overview = next; _loadingMore = false; });
+    } on ApiException catch (error) {
+      if (mounted) setState(() { _moreError = error; _loadingMore = false; });
     }
   }
 
@@ -82,9 +102,6 @@ class _RidesScreenState extends State<RidesScreen> {
       if (_loading && overview == null) const InlineState(kind: StateKind.loading, title: 'Loading your rides…'),
       if (_error != null && overview == null)
         InlineState(kind: StateKind.error, title: 'Rides could not be loaded', message: _error!.message, actionLabel: 'Retry', onAction: _load),
-      if (overview?.partial ?? false)
-        InlineState(kind: StateKind.error, title: 'Some communities did not load', message: 'Rides from those communities are missing.',
-          actionLabel: 'Retry', onAction: _load),
       for (final card in visible) _RideCard(ride: card.ride, when: card.when,
         // "18 joined" ("18 going" for a planned ride) as in the design; the green tick says when the rider is one of them.
         detail: [?(joinedCount(card.ride) ?? (card.ride.joined ? 'Joined' : card.ride.going ? 'Going' : null)), card.detail].join(' · '),
@@ -96,8 +113,10 @@ class _RidesScreenState extends State<RidesScreen> {
         InlineState(icon: _filter == RidesFilter.past ? Icons.history : Icons.calendar_today_outlined, title: empty.$1, message: empty.$2,
           actionLabel: _filter == RidesFilter.past ? null : 'Groups', onAction: () => ShellScope.of(context).select(AppTab.groups)),
       if (cards.isNotEmpty && filter.isNotEmpty && visible.isEmpty) Text('No rides match “${_query.trim()}”.', style: AppText.muted),
-      if (overview?.moreCommunities ?? false)
-        const Text('Showing rides from your first 10 communities. Open a community in Groups to see the rest.', style: AppText.muted),
+      if (_moreError != null) InlineState(kind: StateKind.error, title: 'More rides could not be loaded', message: _moreError!.message),
+      if ((_filter == RidesFilter.past ? overview?.historyCursor : overview?.ridesCursor) != null) OutlinedButton(
+        onPressed: _loadingMore ? null : _loadMore,
+        child: Text(_loadingMore ? 'Loading…' : _filter == RidesFilter.past ? 'Show more past rides' : 'Show more rides')),
     ]);
   }
 }

@@ -115,8 +115,12 @@ export async function eraseDueAccount(candidate: Candidate, identity: Developmen
     await client.query("DELETE FROM ride_participants WHERE account_id = $1", [accountId]);
     await client.query("DELETE FROM ride_going WHERE account_id = $1", [accountId]);
     await client.query("DELETE FROM saved_routes WHERE account_id = $1", [accountId]);
+    // An erased rider's announcements are their own words; they go rather than staying under another name (ADR-081).
+    await client.query("DELETE FROM community_announcements WHERE author_account_id = $1", [accountId]);
     await client.query("DELETE FROM ride_creation_requests WHERE account_id = $1", [accountId]);
     await client.query("DELETE FROM community_creation_requests WHERE account_id = $1", [accountId]);
+    // Invite codes the rider made stop working with their leadership anyway (ADR-085).
+    await client.query("DELETE FROM community_invitations WHERE created_by = $1", [accountId]);
     await client.query(`UPDATE rides SET created_by = CASE WHEN created_by = $1 THEN $2 ELSE created_by END,
       started_by = CASE WHEN started_by = $1 THEN $2 ELSE started_by END,
       ended_by = CASE WHEN ended_by = $1 THEN $2 ELSE ended_by END

@@ -117,14 +117,48 @@ class ApiClient {
     return _parse(() => data['challengeId'] as String);
   }
 
-  Future<({String token, Account account})> verify(String challengeId, String code) async {
-    final data = await _json('POST', '/v1/auth/verify', auth: false, body: {'challengeId': challengeId, 'code': code});
+  Future<({String token, Account account})> verify(String challengeId, String code) async =>
+      _session(await _json('POST', '/v1/auth/verify', auth: false, body: {'challengeId': challengeId, 'code': code}));
+
+  ({String token, Account account}) _session(Object? data) => _parse(() {
+    final map = data as Map;
+    final token = map['accessToken'] as String;
+    final account = Account.tryParse(map['account']);
+    if (account == null || !RegExp(r'^[A-Za-z0-9_-]{43}$').hasMatch(token)) throw const FormatException();
+    return (token: token, account: account);
+  });
+
+  // ---- Phone sign-in (development servers: no SMS is sent and the code is 222222 until a provider is approved) ----
+
+  /// Sends a sign-in code to [phone] (international form). The answer is the same whether or not it has an account.
+  Future<String> startPhone(String phone) async =>
+      _challenge(await _json('POST', '/v1/auth/phone/challenge', auth: false, body: {'phone': phone}));
+
+  /// Checks the code. A number with an account signs in; null means a new number, which [registerPhone] turns into an
+  /// account with the same challenge.
+  Future<({String token, Account account})?> verifyPhone(String challengeId, String code) async {
+    final data = await _json('POST', '/v1/auth/phone/verify', auth: false, body: {'challengeId': challengeId, 'code': code});
     return _parse(() {
-      final token = data['accessToken'] as String;
-      final account = Account.tryParse(data['account']);
-      if (account == null || !RegExp(r'^[A-Za-z0-9_-]{43}$').hasMatch(token)) throw const FormatException();
-      return (token: token, account: account);
+      final map = data as Map;
+      if (map['status'] == 'newAccount' && map.length == 1) return null;
+      if (map['status'] != 'signedIn') throw const FormatException('status');
+      return _session(map);
     });
+  }
+
+  /// Creates an account without a password for the number that [verifyPhone] found new, and signs it in.
+  Future<({String token, Account account})> registerPhone(String challengeId, String username, String displayName) async =>
+      _session(await _json('POST', '/v1/auth/phone/register', auth: false,
+        body: {'challengeId': challengeId, 'username': username, 'displayName': displayName}));
+
+  /// Sends a code to a phone number to add to the signed-in account, or to change its number to.
+  Future<String> startPhoneLink(String phone) async =>
+      _challenge(await _json('POST', '/v1/auth/phone/link/challenge', body: {'phone': phone}));
+
+  /// Adds the number to the account and returns the account as it is now.
+  Future<Account> confirmPhoneLink(String challengeId, String code) async {
+    final data = await _json('POST', '/v1/auth/phone/link/confirm', body: {'challengeId': challengeId, 'code': code});
+    return _parse(() => Account.tryParse(data) ?? (throw const FormatException()));
   }
 
   Future<Account> session(String token) async {
@@ -136,9 +170,10 @@ class ApiClient {
 
   // ---- Account deactivation, deletion request and recovery (development and test servers only) ----
 
-  /// Checks the password of the signed-in account and returns a code challenge for deactivation.
-  Future<String> startDeactivation(String password) async =>
-      _challenge(await _json('POST', '/v1/auth/deactivation/challenge', body: {'password': password}));
+  /// Checks the password of the signed-in account and returns a code challenge for deactivation. An account without a
+  /// password passes null, and the code goes to its phone.
+  Future<String> startDeactivation(String? password) async => _challenge(await _json('POST',
+    '/v1/auth/deactivation/challenge', body: {'password': ?password}));
 
   /// Deactivates the signed-in account, which revokes every session. Returns the end of the 30-day recovery period.
   Future<DateTime> confirmDeactivation(String challengeId, String code) async {
@@ -147,8 +182,8 @@ class ApiClient {
   }
 
   /// Checks the password again and returns a separate code challenge that only a deletion request accepts.
-  Future<String> startDeletion(String password) async =>
-      _challenge(await _json('POST', '/v1/auth/deletion/challenge', body: {'password': password}));
+  Future<String> startDeletion(String? password) async => _challenge(await _json('POST',
+    '/v1/auth/deletion/challenge', body: {'password': ?password}));
 
   /// Deactivates the account and queues its erasure for the end of the recovery period, which it returns. Nothing is
   /// erased yet when this answers.
@@ -161,6 +196,11 @@ class ApiClient {
   /// password, an active account and a closed period.
   Future<String> startRecovery(String username, String password) async => _challenge(await _json('POST',
     '/v1/auth/recovery/challenge', auth: false, body: {'username': username, 'password': password}));
+
+  /// Starts recovery of a deactivated account made with a phone number; the code goes to that phone. The answer is the
+  /// same when no recoverable account has the number, and then no code comes.
+  Future<String> startPhoneRecovery(String phone) async => _challenge(await _json('POST',
+    '/v1/auth/recovery/challenge', auth: false, body: {'phone': phone}));
 
   /// Restores the account. It issues no session: the rider signs in again.
   Future<void> confirmRecovery(String challengeId, String code) async {
@@ -219,6 +259,67 @@ class ApiClient {
     return _parse(() => data['description'] as String?);
   }
 
+  /// One page (up to 50) of public communities the rider is not in (ADR-083), optionally only those whose name contains
+  /// [search].
+  Future<Page<DiscoveredCommunity>> discoverCommunities({String? search, String? after}) async {
+    final query = {if (search != null && search.trim().isNotEmpty) 'q': search.trim(), 'after': ?after};
+    final data = await _json('GET', Uri(path: '/v1/discover/communities', queryParameters: query.isEmpty ? null : query).toString());
+    return _parse(() => Page((data['communities'] as List).map((e) => DiscoveredCommunity.fromJson(e as Map<String, dynamic>)).toList(),
+      data['nextCursor'] as String?));
+  }
+
+  /// Joins a public community as a Member, or returns the rider's membership if they are in it already.
+  Future<Community> joinCommunity(String communityId) async {
+    final data = await _json('POST', '/v1/communities/$communityId/join', body: const {});
+    return _parse(() => Community.fromJson(data as Map<String, dynamic>));
+  }
+
+  /// Leaves a community (ADR-085): off its active rides and out of going to its planned ones. A Leader cannot leave
+  /// (conflict), and nor can a rider whose SOS there is still open.
+  Future<void> leaveCommunity(String communityId) => _json('POST', '/v1/communities/$communityId/leave', body: const {});
+
+  /// Removes a member (ADR-085): a Leader removes a Co-leader or Member, a Co-leader removes a Member.
+  Future<void> removeMember(String communityId, String accountId) =>
+      _json('DELETE', '/v1/communities/$communityId/members/$accountId', body: const {});
+
+  /// Makes a 7-day invite code for a community (Leader or Co-leader).
+  Future<Invitation> createInvitation(String communityId) async {
+    final data = await _json('POST', '/v1/communities/$communityId/invitations', body: const {});
+    return _parse(() => Invitation.fromJson(data as Map<String, dynamic>));
+  }
+
+  /// The community an invite code is for, or notFound when the code does not work (any more).
+  Future<InvitedCommunity> previewInvitation(String code) async {
+    final data = await _json('GET', '/v1/invitations/${Uri.encodeComponent(code.trim())}');
+    return _parse(() => InvitedCommunity.fromJson(data as Map<String, dynamic>));
+  }
+
+  /// Joins the community an invite code is for as a Member, or returns the rider's membership if they are in it already.
+  Future<Community> acceptInvitation(String code) async {
+    final data = await _json('POST', '/v1/invitations/${Uri.encodeComponent(code.trim())}/accept', body: const {});
+    return _parse(() => Community.fromJson(data as Map<String, dynamic>));
+  }
+
+  /// Makes a community public or private (Leader only).
+  Future<CommunityVisibility> setCommunityVisibility(String communityId, CommunityVisibility visibility) async {
+    final data = await _json('PUT', '/v1/communities/$communityId/visibility', body: {'visibility': visibility.name});
+    return _parse(() => parseVisibility(data['visibility']) ?? (throw const FormatException('visibility')));
+  }
+
+  /// One page (up to 20) of a community's announcements, newest first.
+  Future<Page<Announcement>> announcements(String communityId, {String? after}) async {
+    final data = await _json('GET', '/v1/communities/$communityId/announcements${_cursor(after)}');
+    return _parse(() => Page((data['announcements'] as List).map((e) => Announcement.fromJson(e as Map<String, dynamic>)).toList(),
+      data['nextCursor'] as String?));
+  }
+
+  /// Posts an announcement (Leader or Co-leader). Retrying with the same key and text returns the first one, not a copy.
+  Future<Announcement> postAnnouncement(String communityId, {required String requestKey, required String title, required String body}) async {
+    final data = await _json('POST', '/v1/communities/$communityId/announcements',
+      body: {'requestKey': requestKey, 'title': title, 'body': body});
+    return _parse(() => Announcement.fromJson(data as Map<String, dynamic>));
+  }
+
   /// One page (up to 50) of a community's members, Leader first, then Co-leaders, then Members.
   Future<Page<Member>> members(String communityId, {String? after}) async {
     final data = await _json('GET', '/v1/communities/$communityId/members${_cursor(after)}');
@@ -262,10 +363,43 @@ class ApiClient {
   }
 
   Future<RideStatistics> statistics(String communityId) async {
-    final data = await _json('GET', '/v1/communities/$communityId/rides/history/stats');
-    return _parse(() => RideStatistics(completedRides: data['completedRides'] as int, totalDurationSeconds: data['totalDurationSeconds'] as int,
-      measuredRides: data['measuredRides'] as int? ?? 0, totalDistanceMeters: data['totalDistanceMeters'] as int? ?? 0));
+    return _statistics(await _json('GET', '/v1/communities/$communityId/rides/history/stats'));
   }
+
+  /// One page (up to 50) of live and planned rides across every community the rider belongs to (ADR-080): live rides
+  /// first, then planned rides soonest first. Each names its community and the rider's role there.
+  Future<Page<CommunityRide>> myRides({String? after}) async {
+    final data = await _json('GET', '/v1/me/rides${_cursor(after)}');
+    return _parse(() => Page((data['rides'] as List).map((e) {
+      final entry = e as Map<String, dynamic>;
+      return CommunityRide(Ride.fromJson(entry['ride'] as Map<String, dynamic>), Community.fromJson(entry['community'] as Map<String, dynamic>));
+    }).toList(), data['nextCursor'] as String?));
+  }
+
+  /// One page (up to 50) of finished rides the rider joined, across their communities, the latest first (ADR-080).
+  Future<Page<CommunityHistory>> myHistory({String? after}) async {
+    final data = await _json('GET', '/v1/me/rides/history${_cursor(after)}');
+    return _parse(() => Page((data['rides'] as List).map((e) {
+      final entry = e as Map<String, dynamic>;
+      return CommunityHistory(RideHistoryEntry.fromJson(entry), Community.fromJson(entry['community'] as Map<String, dynamic>));
+    }).toList(), data['nextCursor'] as String?));
+  }
+
+  /// One page (up to 20) of what happened across the rider's communities, newest first (ADR-082): rides planned, started
+  /// and ended, and announcements. Kinds this app does not know are left out.
+  Future<Page<ActivityItem>> myActivity({String? after}) async {
+    final data = await _json('GET', '/v1/me/activity${_cursor(after)}');
+    return _parse(() => Page([
+      for (final e in data['activity'] as List) ?ActivityItem.fromJson(e as Map<String, dynamic>),
+    ], data['nextCursor'] as String?));
+  }
+
+  /// The totals of [myHistory]: every finished ride the rider joined in the communities they belong to now.
+  Future<RideStatistics> myStatistics() async => _statistics(await _json('GET', '/v1/me/rides/history/stats'));
+
+  RideStatistics _statistics(dynamic data) => _parse(() => RideStatistics(completedRides: data['completedRides'] as int,
+    totalDurationSeconds: data['totalDurationSeconds'] as int, measuredRides: data['measuredRides'] as int? ?? 0,
+    totalDistanceMeters: data['totalDistanceMeters'] as int? ?? 0));
 
   Future<({CommunityRole role, Ride ride})> ride(String communityId, String rideId) async {
     final data = await _json('GET', '/v1/communities/$communityId/rides/$rideId');

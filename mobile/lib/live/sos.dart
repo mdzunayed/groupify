@@ -176,6 +176,9 @@ class SosController extends ChangeNotifier {
   String? resolveProblem;
   final Set<String> _needsCheckBeforeResolve = {};
 
+  /// This rider's own SOS records that they marked resolved themselves ("I'm safe", ADR-079) in this session.
+  final Set<String> markedSafe = {};
+
   /// Set when the ride is no longer open here.
   String? closed;
 
@@ -459,20 +462,22 @@ class SosController extends ChangeNotifier {
     _notify();
   }
 
-  /// Marks an SOS resolved (Leaders and Co-leaders only). An unconfirmed result needs a fresh check before another try.
+  /// Marks an SOS resolved: a Leader or Co-leader may resolve any, and the rider who sent one may mark it resolved
+  /// ("I'm safe", ADR-079). An unconfirmed result needs a fresh check before another try.
   Future<void> resolve(String id) async {
     if (!canResolve(id)) return;
     resolving = id;
     resolveProblem = null;
     _notify();
     try {
-      await api.resolveEmergency(communityId, rideId, id);
+      final record = await api.resolveEmergency(communityId, rideId, id);
+      if (record.resolvedBy != null && record.resolvedBy == record.triggeredBy) markedSafe.add(id);
     } on ApiException catch (failure) {
       if (_disposed) return;
       resolving = null;
       _needsCheckBeforeResolve.add(id);
       resolveProblem = failure.kind == ApiFailure.forbidden
-          ? 'Only a Leader or Co-leader can resolve an SOS.'
+          ? 'Only a Leader or Co-leader, or the rider who sent it, can resolve an SOS.'
           : 'The server did not confirm it. The SOS is checked again before you can retry. ${failure.message}';
       _notify();
       return;

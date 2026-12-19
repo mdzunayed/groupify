@@ -250,7 +250,10 @@ test('only the current SOS triggerer can see aggregate foreground app acknowledg
 test('current managers resolve once and preserve history after ride completion', async () => {
   const ledger = app.get(RideEmergencyLedgerService), active = await ride();
   const emergency = await ledger.activate(member, community, active, randomUUID());
-  await assert.rejects(ledger.resolve(member, community, active, emergency.id), (error) => error.status === 403);
+  const leaders = await ledger.activate(leader, community, active, randomUUID());
+  // A Member may not resolve another rider's SOS, and cannot tell whether an id exists.
+  await assert.rejects(ledger.resolve(member, community, active, leaders.id), (error) => error.status === 403);
+  await assert.rejects(ledger.resolve(member, community, active, randomUUID()), (error) => error.status === 403);
   await assert.rejects(ledger.resolve(coleader, community, active, randomUUID()), (error) => error.status === 404);
   await app.get(RideParticipationService).leave(coleader, community, active);
   const resolved = await ledger.resolve(coleader, community, active, emergency.id);
@@ -265,7 +268,8 @@ test('current managers resolve once and preserve history after ride completion',
 
 test('HTTP resolution requires current managers and preserves the first committed receipt', async () => {
   const ledger = app.get(RideEmergencyLedgerService), active = await ride();
-  const emergency = await ledger.activate(member, community, active, randomUUID());
+  // Sent by the Leader, so the Member is neither its sender nor a manager.
+  const emergency = await ledger.activate(leader, community, active, randomUUID());
   const scope = '/v1/communities/{communityId}/rides/{rideId}/emergencies/{emergencyId}/resolve';
   const path = `/v1/communities/${community}/rides/${active}/emergencies/${emergency.id}/resolve`;
   async function resolve(actor, requestPath = path, body = {}) {
@@ -286,6 +290,30 @@ test('HTTP resolution requires current managers and preserves the first committe
     '/v1/communities/{communityId}/rides/{rideId}/emergencies/active')).emergencies, []);
   await app.get(RideLifecycleService).end(leader, community, active);
   assert.deepEqual((await resolve(coleader)).value, first.value);
+});
+
+test('the rider who sent an SOS may mark it resolved, and everyone then sees that receipt', async () => {
+  const ledger = app.get(RideEmergencyLedgerService), active = await ride();
+  const emergency = await ledger.activate(member, community, active, randomUUID());
+  const scope = '/v1/communities/{communityId}/rides/{rideId}/emergencies/{emergencyId}/resolve';
+  const path = `/v1/communities/${community}/rides/${active}/emergencies/${emergency.id}/resolve`;
+  async function resolve(actor) {
+    const response = await fetch((await app.getUrl()) + path, { method: 'POST', headers: { Authorization: actor,
+      'Content-Type': 'application/json' }, body: '{}' });
+    return { status: response.status, value: await assertDocumentedResponse(response, scope, 'post') };
+  }
+  const first = await resolve(member);
+  assert.equal(first.status, 200); assert.equal(first.value.state, 'resolved');
+  assert.equal(first.value.resolvedBy, accounts[1]); assert.equal(first.value.triggeredBy, accounts[1]);
+  assert.deepEqual((await resolve(member)).value, first.value);
+  assert.deepEqual((await resolve(coleader)).value, first.value);
+  const statusResponse = await fetch((await app.getUrl()) + `/v1/communities/${community}/rides/${active}/emergencies/active`,
+    { headers: { Authorization: leader } });
+  assert.deepEqual((await assertDocumentedResponse(statusResponse,
+    '/v1/communities/{communityId}/rides/{rideId}/emergencies/active')).emergencies, []);
+  // Still the sender's own after the ride ends, as for managers.
+  await app.get(RideLifecycleService).end(leader, community, active);
+  assert.deepEqual((await resolve(member)).value, first.value);
 });
 
 test('ledger constraints and guarded rollback protect recorded history', async () => {

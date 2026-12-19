@@ -87,9 +87,10 @@ test("approved active-account creation no longer needs the historical preview fl
   assert.equal(calls.length, 1);
 });
 
-test("community creation adds no listing, membership or role route", async () => {
+// Invitations, leaving and removal have their own routes (ADR-085); role changes still have none.
+test("community creation adds no listing or role route", async () => {
   const { url, calls } = await start();
-  for (const [method, suffix] of [["GET", ""], ["GET", `/${fixture.id}`], ["PATCH", `/${fixture.id}`], ["POST", `/${fixture.id}/invitations`], ["PATCH", `/${fixture.id}/members/fixture/role`]]) {
+  for (const [method, suffix] of [["GET", ""], ["GET", `/${fixture.id}`], ["PATCH", `/${fixture.id}`], ["PATCH", `/${fixture.id}/members/fixture/role`]]) {
     const result = await fetch(`${url}${path}${suffix}`, { method });
     assert.equal(result.status, 404); await assertSharedErrorResponse(result);
   }

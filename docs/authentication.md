@@ -4,6 +4,12 @@ Groupify now has its own username/password sign-up and login backed by a separat
 
 This is a **development/test flow**. Set `GROUPIFY_DEV_AUTH_ENABLED=true` and `NODE_ENV=development` (or `test`) on the backend. Authentication fails closed in production. The fixed OTP is not sent by SMS or email. Replace it with a delivered, per-challenge code and add operational abuse controls before production use.
 
+## Phone sign-in
+
+Riders can also sign in or sign up with a mobile number ([ADR-084](01-architecture/architecture-decisions/ADR-084-phone-sign-in.md)). The app sends the number in international form (`+8801712345678`) to `/v1/auth/phone/challenge`, then the code to `/v1/auth/phone/verify`. A number with an account signs in. A new number answers `newAccount`, and `/v1/auth/phone/register` then creates an account with a name and username but **no password**. That account deactivates, requests deletion and recovers with codes to its phone. A username account can add a number through `/v1/auth/phone/link/challenge` and `/v1/auth/phone/link/confirm`.
+
+No SMS provider is approved (OD-04). Codes go through the `PhoneCodeSender` interface in `backend/src/identity/phone-code-sender.ts`, and the only sender is the development one: it **sends nothing and accepts `222222`**, the same test OTP as username login. A number gets one code per 30 seconds and five an hour. A challenge expires after five minutes and allows five wrong codes, and a verified new number has 15 minutes to finish sign-up. Accounts store the phone in E.164 under a unique index; phone challenges live in their own `phone_challenges` collection, which keeps the sender's reference but never the code. Plugging in a provider means writing its sender and binding it in `IdentityModule`; production still fails closed like the rest of this flow.
+
 ## Local setup
 
 1. Start PostgreSQL/PostGIS, Redis, and MongoDB with `cd backend && POSTGRES_PASSWORD=<local-password> docker compose up -d --wait`.

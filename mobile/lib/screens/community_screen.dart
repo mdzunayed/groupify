@@ -7,23 +7,26 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/member_avatar.dart';
 import 'create_ride_screen.dart';
+import 'invitations.dart';
 import 'ride_screen.dart';
 
-enum _CommunityTab { overview, members, rides, past }
+enum _CommunityTab { overview, members, announcements, rides, past }
 
-/// 06 · Community Details. Opening it with a `rideId` goes straight on to that ride.
+/// 06 · Community Details. Opening it with a `rideId` goes straight on to that ride; with [showAnnouncements] it opens on
+/// the Announcements tab, as from an announcement in the rider's activity.
 class CommunityScreen extends StatefulWidget {
-  const CommunityScreen({super.key, required this.community, this.rideId, this.startCreating = false});
+  const CommunityScreen({super.key, required this.community, this.rideId, this.startCreating = false, this.showAnnouncements = false});
   final Community community;
   final String? rideId;
   final bool startCreating;
+  final bool showAnnouncements;
 
   @override
   State<CommunityScreen> createState() => _CommunityScreenState();
 }
 
 class _CommunityScreenState extends State<CommunityScreen> {
-  _CommunityTab _tab = _CommunityTab.overview;
+  late _CommunityTab _tab = widget.showAnnouncements ? _CommunityTab.announcements : _CommunityTab.overview;
   CommunityRole? _role;
   List<Ride>? _rides;
   String? _ridesCursor;
@@ -36,7 +39,12 @@ class _CommunityScreenState extends State<CommunityScreen> {
   String? _membersCursor;
   ApiException? _membersError;
   bool _loadingMembers = false;
+  List<Announcement>? _announcements;
+  String? _announcementsCursor;
+  ApiException? _announcementsError;
+  bool _loadingAnnouncements = false;
   late String? _description = widget.community.description;
+  late CommunityVisibility? _visibility = widget.community.visibility;
   bool _started = false;
 
   @override
@@ -74,7 +82,39 @@ class _CommunityScreenState extends State<CommunityScreen> {
         }
       }(),
       _loadMembers(),
+      _loadAnnouncements(),
     ]);
+  }
+
+  /// The newest announcements, or the next (older) page with [more].
+  Future<void> _loadAnnouncements({bool more = false}) async {
+    if (_loadingAnnouncements || (more && _announcementsCursor == null)) return;
+    final api = AuthScope.read(context).api;
+    setState(() { _loadingAnnouncements = true; _announcementsError = null; });
+    try {
+      final page = await api.announcements(widget.community.id, after: more ? _announcementsCursor : null);
+      if (!mounted) return;
+      final seen = more ? {for (final a in _announcements!) a.id} : const <String>{};
+      setState(() {
+        _announcements = [if (more) ..._announcements!, ...page.items.where((a) => !seen.contains(a.id))];
+        _announcementsCursor = page.nextCursor;
+      });
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _announcementsError = error);
+    } finally {
+      if (mounted) setState(() => _loadingAnnouncements = false);
+    }
+  }
+
+  Future<void> _postAnnouncement() async {
+    final posted = await showModalBottomSheet<Announcement>(context: context, isScrollControlled: true, useSafeArea: true,
+      builder: (_) => _AnnouncementSheet(communityId: widget.community.id));
+    if (posted == null || !mounted) return;
+    setState(() {
+      _announcements = [posted, ...?_announcements?.where((a) => a.id != posted.id)];
+      _tab = _CommunityTab.announcements;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Announcement posted.')));
   }
 
   /// The first page of members, or the next one with [more].
@@ -106,6 +146,105 @@ class _CommunityScreenState extends State<CommunityScreen> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(saved.isEmpty ? 'Description removed.' : 'Description saved.')));
   }
 
+  /// A Leader opens the community to Discover or closes it again (ADR-083). Closing keeps every member.
+  Future<void> _changeVisibility() async {
+    final next = _visibility == CommunityVisibility.public ? CommunityVisibility.private : CommunityVisibility.public;
+    final opening = next == CommunityVisibility.public;
+    final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      title: Text(opening ? 'Make this community public?' : 'Make this community private?'),
+      content: Text(opening
+          ? 'Any rider on Groupify can find it on Discover and join as a Member. New members see its rides, announcements '
+              'and members, and can join a live ride.'
+          : 'It leaves Discover and nobody new can join it. Everyone who is a member now stays.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+        TextButton(onPressed: () => Navigator.pop(context, true), child: Text(opening ? 'Make public' : 'Make private')),
+      ]));
+    if (confirmed != true || !mounted) return;
+    final api = AuthScope.read(context).api;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final saved = await api.setCommunityVisibility(widget.community.id, next);
+      if (!mounted) return;
+      setState(() => _visibility = saved);
+      messenger.showSnackBar(SnackBar(content: Text(saved == CommunityVisibility.public
+          ? 'Riders can now find and join ${widget.community.name}.' : '${widget.community.name} is private.')));
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      messenger.showSnackBar(SnackBar(content: Text(error.kind == ApiFailure.forbidden
+          ? 'Only the Leader can change who can join.' : error.message)));
+    }
+  }
+
+  /// A member who is not the Leader leaves (ADR-085): off the community's live rides and out of going to planned ones.
+  Future<void> _leave() async {
+    final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      title: Text('Leave ${widget.community.name}?'),
+      content: const Text('You leave any live ride of this community, stop sharing your location with it, and are no longer '
+          'going to its planned rides. To come back you need an invite code, or the community must be public.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+        TextButton(onPressed: () => Navigator.pop(context, true), style: TextButton.styleFrom(foregroundColor: AppColors.dangerText),
+          child: const Text('Leave')),
+      ]));
+    if (confirmed != true || !mounted) return;
+    final api = AuthScope.read(context).api;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await api.leaveCommunity(widget.community.id);
+      if (!mounted) return;
+      messenger.showSnackBar(SnackBar(content: Text('You left ${widget.community.name}.')));
+      Navigator.of(context).pop(true);
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      messenger.showSnackBar(SnackBar(content: Text(switch (error.kind) {
+        ApiFailure.conflict => (_role ?? widget.community.role) == CommunityRole.leader
+            ? 'A Leader cannot leave the community yet.'
+            : 'Your SOS must be resolved before you leave.',
+        ApiFailure.forbidden => 'You are no longer a member of this community.',
+        _ => error.message,
+      })));
+    }
+  }
+
+  /// Whether this rider may remove [member]: a Leader removes Co-leaders and Members, a Co-leader removes Members.
+  bool _canRemove(Member member, String? me) {
+    final role = _role ?? widget.community.role;
+    if (member.accountId == me) return false;
+    return role == CommunityRole.leader ? member.role != CommunityRole.leader
+        : role == CommunityRole.coLeader && member.role == CommunityRole.member;
+  }
+
+  Future<void> _remove(Member member) async {
+    final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      title: Text('Remove ${member.name}?'),
+      content: Text('${member.name} leaves any live ride of ${widget.community.name} and no longer sees its rides, announcements '
+          'or members. They can come back with an invite code, or by Discover while the community is public.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+        TextButton(onPressed: () => Navigator.pop(context, true), style: TextButton.styleFrom(foregroundColor: AppColors.dangerText),
+          child: const Text('Remove')),
+      ]));
+    if (confirmed != true || !mounted) return;
+    final api = AuthScope.read(context).api;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await api.removeMember(widget.community.id, member.accountId);
+      if (!mounted) return;
+      setState(() => _members = _members?.where((m) => m.accountId != member.accountId).toList());
+      messenger.showSnackBar(SnackBar(content: Text('${member.name} was removed.')));
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      if (error.kind == ApiFailure.notFound) setState(() => _members = _members?.where((m) => m.accountId != member.accountId).toList());
+      messenger.showSnackBar(SnackBar(content: Text(switch (error.kind) {
+        ApiFailure.conflict => '${member.name} has an open SOS. Resolve it first.',
+        ApiFailure.forbidden => 'You cannot remove ${member.name}.',
+        ApiFailure.notFound => '${member.name} is no longer a member.',
+        _ => error.message,
+      })));
+    }
+  }
+
   Future<void> _loadMore() async {
     if (_ridesCursor == null || _loadingMore) return;
     setState(() => _loadingMore = true);
@@ -121,7 +260,8 @@ class _CommunityScreenState extends State<CommunityScreen> {
     }
   }
 
-  Community get _community => Community(id: widget.community.id, name: widget.community.name, role: _role ?? widget.community.role);
+  Community get _community => Community(id: widget.community.id, name: widget.community.name, role: _role ?? widget.community.role,
+    visibility: _visibility);
 
   Future<void> _openRide(String rideId) async {
     // Ride details are full screen (design 09 has no tab bar).
@@ -150,11 +290,20 @@ class _CommunityScreenState extends State<CommunityScreen> {
         tooltip: 'More',
         icon: const Icon(Icons.more_vert, color: AppColors.text),
         style: IconButton.styleFrom(backgroundColor: Colors.white.withValues(alpha: 0.85), minimumSize: const Size(48, 48)),
-        onSelected: (value) => switch (value) { 'plan' => _createRide(), 'describe' => _editDescription(), _ => _load() },
+        onSelected: (value) => switch (value) {
+          'plan' => _createRide(), 'announce' => _postAnnouncement(), 'describe' => _editDescription(),
+          'visibility' => _changeVisibility(), 'invite' => showInviteSheet(context, _community), 'leave' => _leave(), _ => _load() },
         itemBuilder: (_) => [
           if (role.canManage) const PopupMenuItem(value: 'plan', child: Text('Plan a ride')),
+          if (role.canManage) const PopupMenuItem(value: 'announce', child: Text('Post an announcement')),
           if (role.canManage) PopupMenuItem(value: 'describe', child: Text(_description == null ? 'Add a description' : 'Edit description')),
+          // Only the Leader chooses who may join; the switch waits until the server has said which it is.
+          if (role == CommunityRole.leader && _visibility != null) PopupMenuItem(value: 'visibility',
+            child: Text(_visibility == CommunityVisibility.public ? 'Make private' : 'Make public')),
+          if (role.canManage) const PopupMenuItem(value: 'invite', child: Text('Invite riders')),
           const PopupMenuItem(value: 'refresh', child: Text('Refresh')),
+          // A Leader cannot leave until leadership can be handed over (ADR-085).
+          if (role != CommunityRole.leader) const PopupMenuItem(value: 'leave', child: Text('Leave community')),
         ],
       )),
       Padding(padding: const EdgeInsets.symmetric(horizontal: Space.xl), child: Center(child: ConstrainedBox(
@@ -172,8 +321,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
                 Semantics(header: true, child: Text(widget.community.name, style: AppText.section.copyWith(fontSize: 24, fontWeight: FontWeight.w800),
                   maxLines: 1, overflow: TextOverflow.ellipsis)),
                 const SizedBox(height: 2),
-                Text('Private community · ${widget.community.memberCount == null ? role.label : members(widget.community.memberCount!)}',
-                  style: AppText.muted),
+                Text(communitySubtitle(_visibility, widget.community.memberCount, role), style: AppText.muted),
               ]))),
           ])),
           Text(_description ?? (role.canManage
@@ -194,6 +342,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
           ChipTabs<_CommunityTab>(value: _tab, onChanged: (tab) => setState(() => _tab = tab), options: [
             (_CommunityTab.overview, 'Overview'),
             (_CommunityTab.members, widget.community.memberCount == null ? 'Members' : 'Members (${widget.community.memberCount})'),
+            (_CommunityTab.announcements, 'Announcements'),
             (_CommunityTab.rides, rides == null ? 'Rides' : 'Rides (${rides.length}${_ridesCursor != null ? '+' : ''})'),
             (_CommunityTab.past, 'Past'),
           ]),
@@ -201,6 +350,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
           ...switch (_tab) {
             _CommunityTab.overview => _overview(upcoming, role),
             _CommunityTab.members => _memberList(),
+            _CommunityTab.announcements => _announcementList(role),
             _CommunityTab.rides => _rideList(role),
             _CommunityTab.past => _past(),
           },
@@ -227,7 +377,16 @@ class _CommunityScreenState extends State<CommunityScreen> {
       ],
     ]..sort((a, b) => b.at.compareTo(a.at));
 
+    final announcements = _announcements;
     return [
+      SubHeading('Announcements', trailing: announcements?.isNotEmpty == true
+          ? _ViewAll(onTap: () => setState(() => _tab = _CommunityTab.announcements)) : null),
+      const SizedBox(height: Space.md),
+      ..._announcementStates(),
+      if (announcements != null && announcements.isNotEmpty) AnnouncementCard(announcement: announcements.first, preview: true,
+        onTap: () => setState(() => _tab = _CommunityTab.announcements)),
+      if (announcements != null && announcements.isEmpty) _noAnnouncements(role),
+      const SizedBox(height: Space.xl),
       SubHeading('Up Next', trailing: upcoming.length > 1 ? _ViewAll(onTap: () => setState(() => _tab = _CommunityTab.rides)) : null),
       const SizedBox(height: Space.md),
       ..._rideStates(),
@@ -259,6 +418,35 @@ class _CommunityScreenState extends State<CommunityScreen> {
     ];
   }
 
+  List<Widget> _announcementStates() => [
+    if (_announcements == null && _announcementsError == null) const InlineState(kind: StateKind.loading, title: 'Loading announcements…'),
+    if (_announcementsError != null && _announcements == null) InlineState(kind: StateKind.error, title: 'Announcements could not be loaded',
+      message: _announcementsError!.message, actionLabel: 'Retry', onAction: _loadAnnouncements),
+  ];
+
+  Widget _noAnnouncements(CommunityRole role) => InlineState(icon: Icons.campaign_outlined, title: 'No announcements yet',
+    message: role.canManage ? 'Post news for everyone in this community.' : 'News from your leaders shows up here.',
+    actionLabel: role.canManage ? 'Post' : null, onAction: role.canManage ? _postAnnouncement : null);
+
+  List<Widget> _announcementList(CommunityRole role) {
+    final announcements = _announcements;
+    return [
+      if (role.canManage) Padding(padding: const EdgeInsets.only(bottom: Space.lg), child: FilledButton.icon(
+        onPressed: _postAnnouncement, icon: const Icon(Icons.campaign_outlined), label: const Text('Post Announcement'))),
+      ..._announcementStates(),
+      if (announcements != null && announcements.isEmpty && !role.canManage) _noAnnouncements(role),
+      for (final announcement in announcements ?? const <Announcement>[])
+        Padding(padding: const EdgeInsets.only(bottom: Space.md), child: AnnouncementCard(announcement: announcement)),
+      if (_announcementsError != null && announcements != null) Padding(padding: const EdgeInsets.only(top: Space.sm),
+        child: Text(_announcementsError!.message, style: AppText.muted.copyWith(color: AppColors.dangerText))),
+      if (_announcementsCursor != null) OutlinedButton(
+        onPressed: _loadingAnnouncements ? null : () => _loadAnnouncements(more: true),
+        child: Text(_loadingAnnouncements ? 'Loading…' : 'Older announcements')),
+      if (announcements != null && announcements.isNotEmpty) const Padding(padding: EdgeInsets.only(top: Space.md), child: Text(
+        'Leaders and Co-leaders post announcements. Every member of this community can read them.', style: AppText.caption)),
+    ];
+  }
+
   List<Widget> _rideList(CommunityRole role) {
     final rides = _rides;
     return [
@@ -279,7 +467,11 @@ class _CommunityScreenState extends State<CommunityScreen> {
       if (_membersError != null && members == null) InlineState(kind: StateKind.error, title: 'Members could not be loaded',
         message: _membersError!.message, actionLabel: 'Retry', onAction: _loadMembers),
       for (final member in members ?? const <Member>[])
-        MemberRow(communityId: widget.community.id, member: member, you: member.accountId == me),
+        Row(children: [
+          Expanded(child: MemberRow(communityId: widget.community.id, member: member, you: member.accountId == me)),
+          if (_canRemove(member, me)) IconButton(tooltip: 'Remove ${member.name}', onPressed: () => _remove(member),
+            icon: const Icon(Icons.person_remove_outlined, color: AppColors.iconMuted)),
+        ]),
       if (_membersError != null && members != null) Padding(padding: const EdgeInsets.only(top: Space.sm),
         child: Text(_membersError!.message, style: AppText.muted.copyWith(color: AppColors.dangerText))),
       if (_membersCursor != null) Padding(padding: const EdgeInsets.only(top: Space.md), child: OutlinedButton(
@@ -384,6 +576,106 @@ class RideStatusPill extends StatelessWidget {
   }
 }
 
+/// One announcement: the design 06 card with the megaphone tile, title, date and author, and the text. A [preview] shows
+/// the first three lines.
+class AnnouncementCard extends StatelessWidget {
+  const AnnouncementCard({super.key, required this.announcement, this.preview = false, this.onTap});
+  final Announcement announcement;
+  final bool preview;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => OutlineCard(
+    onTap: onTap,
+    semanticLabel: 'Announcement: ${announcement.title}, ${shortDate(announcement.createdAt)}, ${announcement.byline}. ${announcement.body}',
+    padding: const EdgeInsets.all(Space.lg),
+    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Container(width: 48, height: 48, decoration: BoxDecoration(color: AppColors.accentSoft, borderRadius: BorderRadius.circular(Radii.md)),
+        child: const Icon(Icons.campaign_outlined, color: AppColors.brand)),
+      const SizedBox(width: Space.lg),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(announcement.title, style: AppText.title),
+        Text('${shortDate(announcement.createdAt)} · ${announcement.byline}', style: AppText.caption.copyWith(fontWeight: FontWeight.w400)),
+        const SizedBox(height: Space.xs),
+        Text(announcement.body, style: AppText.muted.copyWith(color: AppColors.text),
+          maxLines: preview ? 3 : null, overflow: preview ? TextOverflow.ellipsis : null),
+      ])),
+    ]),
+  );
+}
+
+/// Writes an announcement. Pops with the posted announcement, or null when nothing was posted.
+class _AnnouncementSheet extends StatefulWidget {
+  const _AnnouncementSheet({required this.communityId});
+  final String communityId;
+
+  @override
+  State<_AnnouncementSheet> createState() => _AnnouncementSheetState();
+}
+
+class _AnnouncementSheetState extends State<_AnnouncementSheet> {
+  final _title = TextEditingController();
+  final _body = TextEditingController();
+  bool _posting = false;
+  String? _error;
+
+  /// Kept while the text stays the same, so trying again after a lost reply cannot post it twice.
+  String? _key;
+
+  static const titleMax = 80, bodyMax = 1000;
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _body.dispose();
+    super.dispose();
+  }
+
+  void _changed(String _) => setState(() { _key = null; _error = null; });
+
+  Future<void> _post() async {
+    setState(() { _posting = true; _error = null; });
+    _key ??= newRequestKey();
+    try {
+      final posted = await AuthScope.read(context).api.postAnnouncement(widget.communityId, requestKey: _key!,
+        title: _title.text.trim(), body: _body.text.trim());
+      if (mounted) Navigator.of(context).pop(posted);
+    } on ApiException catch (error) {
+      if (mounted) {
+        setState(() {
+          _posting = false;
+          _error = error.kind == ApiFailure.forbidden ? 'Only Leaders and Co-leaders can post announcements.' : error.message;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final title = _title.text.trim().characters.length, body = _body.text.trim().characters.length;
+    final ready = title > 0 && title <= titleMax && body > 0 && body <= bodyMax && !_title.text.contains('\n');
+    return Padding(
+      padding: EdgeInsets.fromLTRB(Space.xl, Space.xl, Space.xl, Space.xl + MediaQuery.viewInsetsOf(context).bottom),
+      child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Semantics(header: true, child: const Text('New announcement', style: AppText.section)),
+        const SizedBox(height: Space.xs),
+        const Text('Every member of this community can read it.', style: AppText.muted),
+        const SizedBox(height: Space.lg),
+        TextField(controller: _title, autofocus: true, enabled: !_posting, maxLines: 1, textCapitalization: TextCapitalization.sentences,
+          textInputAction: TextInputAction.next, onChanged: _changed,
+          decoration: InputDecoration(labelText: 'Title', hintText: 'Hilltop Sunrise Ride', counterText: '$title / $titleMax')),
+        const SizedBox(height: Space.md),
+        TextField(controller: _body, enabled: !_posting, minLines: 4, maxLines: 8, textCapitalization: TextCapitalization.sentences,
+          onChanged: _changed,
+          decoration: InputDecoration(labelText: 'Announcement', hintText: 'Route, timing and meetup point', alignLabelWithHint: true,
+            errorText: _error, counterText: '$body / $bodyMax')),
+        const SizedBox(height: Space.lg),
+        FilledButton(onPressed: _posting || !ready ? null : _post, child: Text(_posting ? 'Posting…' : 'Post')),
+      ])),
+    );
+  }
+}
+
 /// Writes the community description. Pops with the saved text, '' when it was cleared, or null when nothing was saved.
 class _DescriptionSheet extends StatefulWidget {
   const _DescriptionSheet({required this.communityId, required this.initial});
@@ -438,4 +730,15 @@ class _DescriptionSheetState extends State<_DescriptionSheet> {
       ]),
     );
   }
+}
+
+/// "Private community · 248 members" as in design 06. Where the visibility is not known, such as a community opened
+/// from a ride or an activity item, only the count (or the rider's role) is shown rather than guessing.
+String communitySubtitle(CommunityVisibility? visibility, int? memberCount, CommunityRole role) {
+  final detail = memberCount == null ? role.label : members(memberCount);
+  return switch (visibility) {
+    CommunityVisibility.public => 'Public community · $detail',
+    CommunityVisibility.private => 'Private community · $detail',
+    null => detail,
+  };
 }

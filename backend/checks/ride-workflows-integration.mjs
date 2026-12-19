@@ -106,7 +106,8 @@ async function route(id, input, actor = first) {
 
 test("current memberships support discovery, route editing, explicit participation and completed history", async () => {
   const mine = await checked(await request("/v1/me/communities", "GET", undefined, member), 200, "/v1/me/communities");
-  assert.deepEqual(mine, { communities: [{ id: community, name: "Workflow fixture", role: "Member", memberCount: 3, description: null }], nextCursor: null });
+  assert.deepEqual(mine, { communities: [{ id: community, name: "Workflow fixture", role: "Member", memberCount: 3, description: null,
+    visibility: "private" }], nextCursor: null });
   const ride = await draft(randomUUID(), { mode: "immediate", title: "Sunday Hills Ride", vehicleType: "motorcycle" });
   assert.equal(ride.title, "Sunday Hills Ride"); assert.equal(ride.vehicleType, "motorcycle");
   const planned = await detail(ride.id, member);
@@ -625,4 +626,91 @@ test("community creation commit rejection rolls back the request receipt, commun
     assert.equal((await admin.query("SELECT count(*)::int AS count FROM communities WHERE created_by = $1", [accounts[0]])).rows[0].count, before);
     assert.equal((await admin.query("SELECT count(*)::int AS count FROM community_creation_requests WHERE account_id = $1", [accounts[0]])).rows[0].count, 0);
   } finally { await admin.query("DROP TRIGGER fixture_community_request_commit ON community_creation_requests; DROP FUNCTION fixture_community_request_rejection()"); }
+});
+
+// Rides across the rider's communities (ADR-080).
+async function insertRide(communityId, { state = "draft", createdAt = "2026-01-01T00:00:00Z", scheduledFor = null, startedAt = null,
+  endedAt = null } = {}) {
+  return (await admin.query(`INSERT INTO rides (community_id, created_by, mode, scheduled_for, state, created_at, started_at, ended_at, started_by, ended_by)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CASE WHEN $7::timestamptz IS NULL THEN NULL ELSE $2::uuid END,
+      CASE WHEN $8::timestamptz IS NULL THEN NULL ELSE $2::uuid END) RETURNING id`,
+  [communityId, accounts[0], scheduledFor ? "scheduled" : "immediate", scheduledFor, state, createdAt, startedAt, endedAt])).rows[0].id;
+}
+async function joinedBy(rideId, accountId, at, { leftAt = null, distance = null } = {}) {
+  await admin.query("INSERT INTO ride_participants (ride_id, account_id, first_joined_at, joined_at, left_at, distance_m) VALUES ($1, $2, $3, $3, $4, $5)",
+    [rideId, accountId, at, leftAt, distance]);
+}
+
+test("my rides list live then planned rides from every current community, and history and totals follow membership", async () => {
+  const other = await fixtureCommunity(second), outside = await fixtureCommunity(first), archived = await fixtureCommunity(second);
+  await admin.query("INSERT INTO community_memberships (community_id, account_id, role) VALUES ($1, $3, 'Member'), ($2, $3, 'Co-leader')",
+    [other, archived, accounts[2]]);
+  await admin.query("UPDATE communities SET name = 'Other fixture' WHERE id = $1", [other]);
+  const earlierLive = await insertRide(community, { state: "active", startedAt: "2026-01-01T10:00:00Z" });
+  const laterLive = await insertRide(community, { state: "active", startedAt: "2026-01-01T11:00:00Z" });
+  await joinedBy(earlierLive, accounts[2], "2026-01-01T10:05:00Z");
+  const planned = await insertRide(community, { scheduledFor: "2030-02-01T07:00:00Z" });
+  const now = await insertRide(community, { createdAt: "2026-01-01T00:00:00Z" });
+  const otherPlanned = await insertRide(other, { scheduledFor: "2030-01-15T07:00:00Z" });
+  await insertRide(outside, { scheduledFor: "2030-01-10T07:00:00Z" });
+  await insertRide(archived, { scheduledFor: "2030-01-10T07:00:00Z" });
+  await admin.query("UPDATE communities SET archived_at = now() WHERE id = $1", [archived]);
+  const done = await insertRide(community, { state: "completed", startedAt: "2026-01-02T08:00:00Z", endedAt: "2026-01-02T10:00:00Z" });
+  const otherDone = await insertRide(other, { state: "completed", startedAt: "2026-01-03T08:00:00Z", endedAt: "2026-01-03T09:00:00Z" });
+  const outsideDone = await insertRide(outside, { state: "completed", startedAt: "2026-01-04T08:00:00Z", endedAt: "2026-01-04T09:00:00Z" });
+  await joinedBy(done, accounts[2], "2026-01-02T08:00:00Z", { leftAt: "2026-01-02T10:00:00Z" });
+  await joinedBy(otherDone, accounts[2], "2026-01-03T08:00:00Z", { leftAt: "2026-01-03T09:00:00Z", distance: 5000 });
+  await joinedBy(outsideDone, accounts[2], "2026-01-04T08:00:00Z", { leftAt: "2026-01-04T09:00:00Z", distance: 9000 });
+
+  const upcoming = await checked(await request("/v1/me/rides", "GET", undefined, member), 200, "/v1/me/rides");
+  assert.deepEqual(upcoming.rides.map((entry) => entry.ride.id), [laterLive, earlierLive, now, otherPlanned, planned]);
+  assert.equal(upcoming.nextCursor, null);
+  assert.deepEqual(upcoming.rides[0].community, { id: community, name: "Workflow fixture", role: "Member" });
+  assert.deepEqual(upcoming.rides[3].community, { id: other, name: "Other fixture", role: "Member" });
+  assert.equal(upcoming.rides[1].ride.joined, true); assert.equal(upcoming.rides[0].ride.joined, false);
+  // Each ride reads as the community's own list shows it.
+  const listed = (await checked(await request(base(), "GET", undefined, member), 200, scope)).rides;
+  assert.deepEqual(upcoming.rides[1].ride, listed.find((ride) => ride.id === earlierLive));
+
+  const history = await checked(await request("/v1/me/rides/history", "GET", undefined, member), 200, "/v1/me/rides/history");
+  assert.deepEqual(history.rides.map((entry) => [entry.ride.id, entry.community.id, entry.durationSeconds, entry.distanceMeters]),
+    [[otherDone, other, 3600, 5000], [done, community, 7200, null]]);
+  const statsPath = "/v1/me/rides/history/stats";
+  assert.deepEqual(await checked(await request(statsPath, "GET", undefined, member), 200, statsPath),
+    { completedRides: 2, totalDurationSeconds: 10800, latestRideAt: "2026-01-03T09:00:00.000Z", measuredRides: 1, totalDistanceMeters: 5000 });
+  // A ride outside the rider's communities is no cursor.
+  assert.deepEqual((await checked(await request(`/v1/me/rides/history?after=${outsideDone}`, "GET", undefined, member), 200,
+    "/v1/me/rides/history")).rides, []);
+
+  // Leaving a community takes its rides, its history and its totals away.
+  await admin.query("DELETE FROM community_memberships WHERE community_id = $1 AND account_id = $2", [other, accounts[2]]);
+  assert.deepEqual((await checked(await request("/v1/me/rides", "GET", undefined, member), 200, "/v1/me/rides")).rides.map((entry) => entry.ride.id),
+    [laterLive, earlierLive, now, planned]);
+  assert.deepEqual((await checked(await request("/v1/me/rides/history", "GET", undefined, member), 200, "/v1/me/rides/history"))
+    .rides.map((entry) => entry.ride.id), [done]);
+  assert.equal((await checked(await request(statsPath, "GET", undefined, member), 200, statsPath)).completedRides, 1);
+
+  await admin.query("UPDATE accounts SET state = 'deactivated' WHERE id = $1", [accounts[2]]);
+  for (const path of ["/v1/me/rides", "/v1/me/rides/history", statsPath]) await checked(await request(path, "GET", undefined, member), 403, path);
+});
+
+test("my upcoming rides page across communities without repeating or skipping tied rides", async () => {
+  const other = await fixtureCommunity(second);
+  await admin.query("INSERT INTO community_memberships (community_id, account_id, role) VALUES ($1, $2, 'Member')", [other, accounts[2]]);
+  for (const communityId of [community, other]) {
+    await admin.query(`INSERT INTO rides (community_id, created_by, mode, scheduled_for, created_at)
+      SELECT $1, $2, 'scheduled', '2030-01-01T07:00:00Z'::timestamptz, '2026-01-01T00:00:00Z'::timestamptz FROM generate_series(1, 30)`,
+    [communityId, accounts[0]]);
+  }
+  const live = await insertRide(other, { state: "active", startedAt: "2026-01-01T10:00:00Z" });
+  const firstPage = await checked(await request("/v1/me/rides", "GET", undefined, member), 200, "/v1/me/rides");
+  assert.equal(firstPage.rides.length, 50); assert.ok(firstPage.nextCursor);
+  assert.equal(firstPage.rides[0].ride.id, live);
+  const secondPage = await checked(await request(`/v1/me/rides?after=${firstPage.nextCursor}`, "GET", undefined, member), 200, "/v1/me/rides");
+  assert.equal(secondPage.rides.length, 11); assert.equal(secondPage.nextCursor, null);
+  assert.equal(new Set([...firstPage.rides, ...secondPage.rides].map((entry) => entry.ride.id)).size, 61);
+  const outside = await fixtureCommunity(first);
+  const stranger = await insertRide(outside);
+  assert.deepEqual((await checked(await request(`/v1/me/rides?after=${stranger}`, "GET", undefined, member), 200, "/v1/me/rides")).rides, []);
+  await checked(await request("/v1/me/rides?after=invalid", "GET", undefined, member), 400, "/v1/me/rides");
 });

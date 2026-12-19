@@ -25,7 +25,7 @@
     },
     {
       "name": "Communities",
-      "description": "Development creation by an active mapped rider with initial Leader, own-community discovery and the member list for current members. Invitations and membership mutation remain unfinished."
+      "description": "Development creation by an active mapped rider with initial Leader, own-community discovery, the member list for current members, and public communities a Leader opens that any active rider lists and joins as a Member (ADR-083). Leaving, removal by a Leader or Co-leader, and 7-day invite codes (ADR-085). Handing over leadership and other role changes remain unfinished."
     },
     {
       "name": "Rides",
@@ -819,6 +819,182 @@
         }
       }
     },
+    "/v1/me/rides": {
+      "get": {
+        "operationId": "listOwnUpcomingRides",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "List live and planned rides across the caller's communities",
+        "description": "Current verified development session and active account required (ADR-080). Lists the draft and active rides of every community the caller belongs to now, as each community's own ride list shows them to a member; archived communities and communities the caller has left add nothing. Active rides come first, the latest started first; then draft rides, the soonest planned first, where a ride is planned for its scheduled time or, when it starts right away, for when it was created. Each ride names its community and the caller's role there. Pages hold up to 50 rides.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Last ride ID from the previous page. The next page follows that ride in the order above, placed by its current state; a ride that started or ended between pages can repeat or be passed over. Unknown cursors and rides outside the caller's communities return an empty page."
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/MyRidePage"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/me/rides/history": {
+      "get": {
+        "operationId": "listOwnRideHistory",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "List my completed rides across my communities",
+        "description": "Current verified development session and active account required (ADR-080). Includes only completed rides the caller explicitly joined, in communities the caller belongs to now, as each community's own history does. Ordered by completion time and ride ID descending. Each entry names its community and the caller's role there. The route summary is the saved plan, not actual travel or detailed location history. Duration is elapsed wall clock seconds between stored start and end timestamps.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Last ride ID from the previous page. Unknown cursors and rides the caller did not join return an empty page."
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/MyRideHistoryPage"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/me/rides/history/stats": {
+      "get": {
+        "operationId": "getOwnRideStatistics",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "Get my completed ride statistics across my communities",
+        "description": "Current verified development session and active account required (ADR-080). Aggregates every completed ride the caller explicitly joined in the communities they belong to now, independent of history page size. Duration sums stored wall-clock start/end intervals, not moving time. No query selection is accepted.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/MyRideStatistics"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/me/activity": {
+      "get": {
+        "operationId": "listOwnActivity",
+        "tags": [
+          "Rides"
+        ],
+        "summary": "List community activity across the caller's communities",
+        "description": "Current verified development session and active account required (ADR-082). Lists what happened in every community the caller belongs to now, newest first: rides created, started and ended, as each community's ride events feed records them, and announcements posted (ADR-081). It shows nothing a member cannot already read in each community; archived communities and communities the caller has left add nothing. Items with the same time are ordered by id. Pages hold up to 20 items.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^(ride-(created|started|ended)|announcement)-[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+            },
+            "description": "Last item id from the previous page. Unknown ids and items outside the caller's communities return an empty page."
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ActivityPage"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
     "/v1/me/routes": {
       "get": {
         "operationId": "listOwnSavedRoutes",
@@ -997,6 +1173,134 @@
         "responses": {
           "200": {
             "$ref": "#/components/responses/MyCommunities"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/announcements": {
+      "get": {
+        "operationId": "listCommunityAnnouncements",
+        "tags": [
+          "Communities"
+        ],
+        "summary": "List a community's announcements",
+        "description": "Requires current verified development session, active mapped account and current community membership. Every member reads the community's announcements, newest first, twenty to a page (ADR-081). The author's displayName and role are those of a current member with an active account; when the author has left the community or their account is inactive, both are null. Unknown or differently scoped cursors return an empty page.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Last announcement ID from the previous page. Unknown or differently scoped cursors return an empty page."
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/CommunityAnnouncementPage"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      },
+      "post": {
+        "operationId": "postCommunityAnnouncement",
+        "tags": [
+          "Communities"
+        ],
+        "summary": "Post a community announcement",
+        "description": "Requires current verified development session, active mapped account and current Leader or Co-leader membership (manage_announcements); Members are denied (ADR-081). The title is normalized to NFC and trimmed, and must then be 1 to 80 code points on one line without control characters. The body is normalized to NFC, Windows line ends become line feeds, and it is trimmed; it must then be 1 to 1000 code points without control characters other than line feeds. Retrying with the same UUID requestKey, title and body returns the original announcement; the same key with different text is a 409 conflict. The receipt means the announcement is stored and listed for members; it is not a delivery or read assertion, and no push is sent. No query parameters.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommunityAnnouncementInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "$ref": "#/components/responses/CommunityAnnouncement"
           },
           "400": {
             "$ref": "#/components/responses/HttpError"
@@ -1851,7 +2155,7 @@
           "Rides"
         ],
         "summary": "Resolve an active or retained ride emergency",
-        "description": "Requires an active account and current Leader/Co-leader membership in the ride community. The ride may already have completed. A repeated resolution returns its first committed resolution receipt. Only an empty JSON object or no body is accepted. Resolution closes active status but preserves emergency history; this route does not prove alert delivery.",
+        "description": "Requires an active account and current membership in the ride community, as a Leader/Co-leader or as the rider who sent this emergency (the sender's \"I'm safe\", ADR-079; resolvedBy then equals triggeredBy). Any other Member is refused with 403 whether or not the emergency exists. The ride may already have completed. A repeated resolution returns its first committed resolution receipt. Only an empty JSON object or no body is accepted. Resolution closes active status but preserves emergency history; this route does not prove alert delivery.",
         "security": [
           {
             "DevelopmentBearer": []
@@ -3302,6 +3606,279 @@
         }
       }
     },
+    "/v1/auth/phone/challenge": {
+      "post": {
+        "operationId": "startPhoneSignIn",
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Send a sign-in code to a phone",
+        "description": "Explicitly enabled in development/test only. No SMS provider is approved (OD-04): the development sender sends nothing and the code is always 222222. The answer is the same whether or not the number has an account. Shared MongoDB fixed-window limits return 429 after repeated attempts from an observed socket address, and a phone number gets one code per 30 seconds and five per hour.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "phone"
+                ],
+                "properties": {
+                  "phone": {
+                    "type": "string",
+                    "pattern": "^\\+[1-9][0-9]{7,14}$",
+                    "description": "E.164. Bangladesh (+880) numbers must be mobile numbers: +8801 then an operator digit 3–9 and eight digits."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Code sent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthChallenge"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/auth/phone/verify": {
+      "post": {
+        "operationId": "verifyPhoneSignIn",
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Check a phone sign-in code",
+        "description": "Explicitly enabled in development/test only. No SMS provider is approved (OD-04): the development sender sends nothing and the code is always 222222. A number with an account signs in (status signedIn). A new number answers status newAccount, and the same challenge then registers it with /v1/auth/phone/register within 15 minutes. A challenge allows five wrong codes. 409 when the number belongs to a deactivated account.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "challengeId",
+                  "code"
+                ],
+                "properties": {
+                  "challengeId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "code": {
+                    "type": "string",
+                    "pattern": "^[0-9]{6}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in, or a new number",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhoneSignIn"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/auth/phone/register": {
+      "post": {
+        "operationId": "registerPhoneAccount",
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Create an account for a verified phone number",
+        "description": "Explicitly enabled in development/test only. No SMS provider is approved (OD-04): the development sender sends nothing and the code is always 222222. Needs a challenge that /v1/auth/phone/verify answered with newAccount. The account has no password and signs in by phone. 409 when the username is taken (the challenge stays usable) or the number already has an account.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "challengeId",
+                  "username",
+                  "displayName"
+                ],
+                "properties": {
+                  "challengeId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "username": {
+                    "type": "string"
+                  },
+                  "displayName": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Account created and signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthSession"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/auth/phone/link/challenge": {
+      "post": {
+        "operationId": "startPhoneLink",
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Send a code to a phone number to add to the account",
+        "description": "Explicitly enabled in development/test only. No SMS provider is approved (OD-04): the development sender sends nothing and the code is always 222222. Adds a phone number to the signed-in account, or changes it. Shared MongoDB fixed-window limits return 429 after repeated attempts from an observed socket address, and a phone number gets one code per 30 seconds and five per hour.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "phone"
+                ],
+                "properties": {
+                  "phone": {
+                    "type": "string",
+                    "pattern": "^\\+[1-9][0-9]{7,14}$",
+                    "description": "E.164. Bangladesh (+880) numbers must be mobile numbers: +8801 then an operator digit 3–9 and eight digits."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Code sent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthChallenge"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/auth/phone/link/confirm": {
+      "post": {
+        "operationId": "confirmPhoneLink",
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Add the phone number to the account",
+        "description": "Explicitly enabled in development/test only. No SMS provider is approved (OD-04): the development sender sends nothing and the code is always 222222. Needs the challenge from the same session. 409 when another account has the number.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "challengeId",
+                  "code"
+                ],
+                "properties": {
+                  "challengeId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "code": {
+                    "type": "string",
+                    "pattern": "^[0-9]{6}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Phone number added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthAccount"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
     "/v1/auth/session": {
       "get": {
         "operationId": "sessionLocalAccount",
@@ -3362,7 +3939,7 @@
           "Auth"
         ],
         "summary": "Start development account deactivation",
-        "description": "Explicit development/test opt-in only. Uses password and fixed test OTP 222222. Deactivation blocks access and retains account/shared data; this is not permanent deletion.",
+        "description": "Explicit development/test opt-in only. Uses password and fixed test OTP 222222. Deactivation blocks access and retains account/shared data; this is not permanent deletion. An account made with a phone number has no password: it sends {} and the code goes to its phone (development sender: 222222).",
         "security": [
           {
             "DevelopmentBearer": []
@@ -3375,9 +3952,6 @@
               "schema": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": [
-                  "password"
-                ],
                 "properties": {
                   "password": {
                     "type": "string"
@@ -3487,14 +4061,19 @@
         "operationId": "startDevelopmentAccountDeletion",
         "tags": ["Auth"],
         "summary": "Start an opt-in development account deletion request",
-        "description": "Development/test only. Requires the current bearer and password. A separate fresh test OTP challenge is issued; deactivation challenges cannot confirm deletion. No data is erased by this step.",
+        "description": "Development/test only. Requires the current bearer and password. A separate fresh test OTP challenge is issued; deactivation challenges cannot confirm deletion. No data is erased by this step. An account made with a phone number has no password: it sends {} and the code goes to its phone (development sender: 222222).",
         "security": [{ "DevelopmentBearer": [] }],
         "requestBody": {
           "required": true,
-          "content": { "application/json": { "schema": {
-            "type": "object", "additionalProperties": false, "required": ["password"],
-            "properties": { "password": { "type": "string" } }
-          } } }
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": { "password": { "type": "string" } }
+              }
+            }
+          }
         },
         "responses": {
           "200": { "description": "Purpose-bound challenge created", "content": {
@@ -3542,27 +4121,45 @@
           "Auth"
         ],
         "summary": "Start development account recovery",
-        "description": "Explicit development/test opt-in only. Requires the account password and fixed test OTP 222222 within the original 30-day recovery window. No account data is erased.",
+        "description": "Explicit development/test opt-in only. Requires the account password and fixed test OTP 222222 within the original 30-day recovery window. No account data is erased. An account made with a phone number recovers with its phone number instead; the code goes to that phone, and the answer is the same challenge shape when no recoverable account has the number.",
         "security": [],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "username",
-                  "password"
-                ],
-                "properties": {
-                  "username": {
-                    "type": "string"
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "username",
+                      "password"
+                    ],
+                    "properties": {
+                      "username": {
+                        "type": "string"
+                      },
+                      "password": {
+                        "type": "string"
+                      }
+                    }
                   },
-                  "password": {
-                    "type": "string"
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "phone"
+                    ],
+                    "properties": {
+                      "phone": {
+                        "type": "string",
+                        "pattern": "^\\+[1-9][0-9]{7,14}$",
+                        "description": "E.164. Bangladesh (+880) numbers must be mobile numbers: +8801 then an operator digit 3–9 and eight digits."
+                      }
+                    }
                   }
-                }
+                ]
               }
             }
           }
@@ -3645,6 +4242,578 @@
             }
           },
           "429": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/discover/communities": {
+      "get": {
+        "operationId": "discoverPublicCommunities",
+        "tags": [
+          "Communities"
+        ],
+        "summary": "List public communities to join",
+        "description": "Requires current verified development session and active mapped account. Lists public, unarchived communities the caller is not a member of, newest ID first, 50 to a page (ADR-083). Private communities are never listed. Each item gives only the name, description and active member count; member names stay with members. Only q and after are accepted, each at most once.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 400
+            },
+            "description": "Matches anywhere in the community name, ignoring case. NFC and trimmed; at most 100 code points and one line. Empty is no search."
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Last community ID from the previous page."
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/DiscoverCommunityPage"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/leave": {
+      "post": {
+        "operationId": "leaveCommunity",
+        "tags": [
+          "Communities"
+        ],
+        "summary": "Leave a community",
+        "description": "Requires current verified development session and active mapped account. Removes the caller from the community (ADR-085): off any of its active rides, out of going to its planned rides, and out of location sharing and the talk turn. A Leader cannot leave (409), because handing over leadership is not built; a caller whose SOS in the community is still open cannot leave until it is resolved (409). A non-member is 403. No query parameters; the body is absent or an empty JSON object.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmptyCommunityJoin"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Left the community",
+            "headers": {
+              "X-Request-Id": {
+                "required": true,
+                "schema": {
+                  "$ref": "#/components/schemas/RequestId"
+                }
+              },
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/members/{accountId}": {
+      "delete": {
+        "operationId": "removeCommunityMember",
+        "tags": [
+          "Communities"
+        ],
+        "summary": "Remove a member",
+        "description": "Requires current verified development session and active mapped account. A Leader removes a Co-leader or a Member; a Co-leader removes a Member (ADR-085). The removed rider is taken off the community's rides as leaving does. Removing yourself is 400 (leave instead); any other role is 403; a rider not in the community is 404; a rider whose SOS in the community is still open is 409. No query parameters; the body is absent or an empty JSON object. A removed rider may join again by Discover or an invite code.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Member removed",
+            "headers": {
+              "X-Request-Id": {
+                "required": true,
+                "schema": {
+                  "$ref": "#/components/schemas/RequestId"
+                }
+              },
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/invitations": {
+      "post": {
+        "operationId": "createCommunityInvitation",
+        "tags": [
+          "Communities"
+        ],
+        "summary": "Make an invite code",
+        "description": "Requires current verified development session and active mapped account. A Leader or Co-leader makes an invite code (ADR-085). Any active rider who has it joins the community as a Member, public or private, until it expires 7 days later, the community is archived, or its maker is no longer a Leader or Co-leader there. The code is shown only in this response; the server keeps only its digest. No query parameters; the body is absent or an empty JSON object.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmptyCommunityJoin"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "A new invite code.",
+            "headers": {
+              "X-Request-Id": {
+                "required": true,
+                "schema": {
+                  "$ref": "#/components/schemas/RequestId"
+                }
+              },
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommunityInvitation"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/invitations/{code}": {
+      "get": {
+        "operationId": "previewCommunityInvitation",
+        "tags": [
+          "Communities"
+        ],
+        "summary": "See what an invite code is for",
+        "description": "Requires current verified development session and active mapped account. The community a working invite code joins, so the rider sees it before joining (ADR-085). A malformed code is 400; an unknown, expired or no longer working one is 404. No query parameters.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "description": "The invite code as the rider typed or pasted it: 16 Crockford base32 characters, any case, with or without spaces and dashes.",
+            "schema": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The invited community.",
+            "headers": {
+              "X-Request-Id": {
+                "required": true,
+                "schema": {
+                  "$ref": "#/components/schemas/RequestId"
+                }
+              },
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitedCommunity"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/invitations/{code}/accept": {
+      "post": {
+        "operationId": "acceptCommunityInvitation",
+        "tags": [
+          "Communities"
+        ],
+        "summary": "Join with an invite code",
+        "description": "Requires current verified development session and active mapped account. Joins the invite code's community as a Member (ADR-085) and returns the membership as /v1/me/communities lists it. A caller who is already a member keeps their role and nothing changes. A malformed code is 400; an unknown, expired or no longer working one is 404. No query parameters; the body is absent or an empty JSON object.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "description": "The invite code as the rider typed or pasted it: 16 Crockford base32 characters, any case, with or without spaces and dashes.",
+            "schema": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmptyCommunityJoin"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/CommunityJoined"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/join": {
+      "post": {
+        "operationId": "joinPublicCommunity",
+        "tags": [
+          "Communities"
+        ],
+        "summary": "Join a public community",
+        "description": "Requires current verified development session and active mapped account. Adds the caller to a public, unarchived community as a Member (ADR-083) and returns the membership as /v1/me/communities lists it. A caller who is already a member keeps their role and nothing changes. A private, archived or unknown community is the same 404. No query parameters; the body is absent or an empty JSON object.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmptyCommunityJoin"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/CommunityJoined"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/visibility": {
+      "put": {
+        "operationId": "replaceCommunityVisibility",
+        "tags": [
+          "Communities"
+        ],
+        "summary": "Make a community public or private",
+        "description": "Requires current verified development session, active mapped account and current Leader membership (manage_membership). public lists the community on Discover and lets any active rider join it as a Member; private stops both and keeps every current member (ADR-083). No query parameters.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommunityVisibilityInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/CommunityVisibility"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
             "$ref": "#/components/responses/HttpError"
           },
           "default": {
@@ -4607,7 +5776,8 @@
           "name",
           "role",
           "memberCount",
-          "description"
+          "description",
+          "visibility"
         ],
         "properties": {
           "id": {
@@ -4636,6 +5806,14 @@
             "minLength": 1,
             "maxLength": 300,
             "description": "Written by a Leader or Co-leader (ADR-075); null when there is none."
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "private",
+              "public"
+            ],
+            "description": "public: listed on Discover and open to any active rider to join as a Member; private: neither (ADR-083)."
           }
         }
       },
@@ -4746,6 +5924,118 @@
             "maxItems": 50,
             "items": {
               "$ref": "#/components/schemas/CommunityMember"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          }
+        }
+      },
+      "CommunityAnnouncementInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "requestKey",
+          "title",
+          "body"
+        ],
+        "properties": {
+          "requestKey": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Chosen by the app for this post; a retry with the same key and text returns the original."
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 5000
+          }
+        }
+      },
+      "CommunityAnnouncement": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "title",
+          "body",
+          "createdAt",
+          "author"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "author": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "accountId",
+              "displayName",
+              "role"
+            ],
+            "properties": {
+              "accountId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "displayName": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "nullable": true,
+                "description": "The author's own profile name; null when they have no profile, have left the community or their account is inactive."
+              },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "Leader",
+                  "Co-leader",
+                  "Member",
+                  null
+                ],
+                "nullable": true,
+                "description": "The author's current role; null when they have left the community or their account is inactive."
+              }
+            }
+          }
+        }
+      },
+      "CommunityAnnouncementPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "announcements",
+          "nextCursor"
+        ],
+        "properties": {
+          "announcements": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/CommunityAnnouncement"
             }
           },
           "nextCursor": {
@@ -5418,7 +6708,8 @@
         "required": [
           "accountId",
           "username",
-          "displayName"
+          "displayName",
+          "hasPassword"
         ],
         "properties": {
           "accountId": {
@@ -5430,6 +6721,15 @@
           },
           "displayName": {
             "type": "string"
+          },
+          "hasPassword": {
+            "type": "boolean",
+            "description": "False for an account made with a phone number: it signs in, closes and recovers with codes to its phone."
+          },
+          "phone": {
+            "type": "string",
+            "pattern": "^\\+[1-9][0-9]{7,14}$",
+            "description": "The account's verified phone number, when it has one."
           }
         }
       },
@@ -5462,6 +6762,49 @@
             "$ref": "#/components/schemas/AuthAccount"
           }
         }
+      },
+      "PhoneSignIn": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "status",
+              "accessToken",
+              "account"
+            ],
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "signedIn"
+                ]
+              },
+              "accessToken": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{43}$"
+              },
+              "account": {
+                "$ref": "#/components/schemas/AuthAccount"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "status"
+            ],
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "newAccount"
+                ]
+              }
+            }
+          }
+        ]
       },
       "RideHistoryEntry": {
         "type": "object",
@@ -5544,6 +6887,257 @@
             "maxItems": 50,
             "items": {
               "$ref": "#/components/schemas/RideHistoryEntry"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          }
+        }
+      },
+      "RideCommunity": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "role"
+        ],
+        "description": "The community the ride belongs to, with the caller's current role there.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "Leader",
+              "Co-leader",
+              "Member"
+            ]
+          }
+        }
+      },
+      "MyRide": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ride",
+          "community"
+        ],
+        "properties": {
+          "ride": {
+            "$ref": "#/components/schemas/RideSummary"
+          },
+          "community": {
+            "$ref": "#/components/schemas/RideCommunity"
+          }
+        }
+      },
+      "MyRidePage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rides",
+          "nextCursor"
+        ],
+        "properties": {
+          "rides": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "$ref": "#/components/schemas/MyRide"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          }
+        }
+      },
+      "ActivityItem": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "kind",
+          "occurredAt",
+          "community",
+          "ride",
+          "announcement",
+          "mine"
+        ],
+        "description": "One thing that happened in one of the caller's communities. A ride item carries the ride and no announcement; an announcement item carries the announcement and no ride.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Stable item id, used as the page cursor."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "ride_created",
+              "ride_started",
+              "ride_ended",
+              "announcement"
+            ]
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "community": {
+            "$ref": "#/components/schemas/RideCommunity"
+          },
+          "ride": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "title"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "title": {
+                "type": "string",
+                "nullable": true,
+                "maxLength": 80
+              }
+            }
+          },
+          "announcement": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "title"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              }
+            }
+          },
+          "mine": {
+            "type": "boolean",
+            "description": "True when the caller did it: planned, started or ended the ride, or posted the announcement."
+          }
+        }
+      },
+      "ActivityPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "activity",
+          "nextCursor"
+        ],
+        "properties": {
+          "activity": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/ActivityItem"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "MyRideHistoryEntry": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ride",
+          "community",
+          "durationSeconds",
+          "destination",
+          "breakpointCount",
+          "distanceMeters"
+        ],
+        "properties": {
+          "ride": {
+            "$ref": "#/components/schemas/RideSummary"
+          },
+          "community": {
+            "$ref": "#/components/schemas/RideCommunity"
+          },
+          "durationSeconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "destination": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "latitude",
+              "longitude",
+              "name"
+            ],
+            "properties": {
+              "latitude": {
+                "type": "number",
+                "minimum": -90,
+                "maximum": 90
+              },
+              "longitude": {
+                "type": "number",
+                "minimum": -180,
+                "maximum": 180
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "nullable": true,
+                "description": "Place name of the stop, such as \"Riverside Cafe\", or null when it has none."
+              }
+            },
+            "nullable": true
+          },
+          "breakpointCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "distanceMeters": {
+            "type": "integer",
+            "minimum": 0,
+            "nullable": true,
+            "description": "How far the caller went on this ride, in metres, measured once as it ended from the location points they shared (ADR-077). Null when they shared none."
+          }
+        }
+      },
+      "MyRideHistoryPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rides",
+          "nextCursor"
+        ],
+        "properties": {
+          "rides": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "$ref": "#/components/schemas/MyRideHistoryEntry"
             }
           },
           "nextCursor": {
@@ -6047,6 +7641,158 @@
             "type": "boolean"
           }
         }
+      },
+      "DiscoveredCommunity": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "description",
+          "memberCount"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true,
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "memberCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The community's members whose accounts are active; 0 when none is."
+          }
+        }
+      },
+      "DiscoverCommunityPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "communities",
+          "nextCursor"
+        ],
+        "properties": {
+          "communities": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "$ref": "#/components/schemas/DiscoveredCommunity"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          }
+        }
+      },
+      "CommunityInvitation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "expiresAt"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){3}$",
+            "description": "16 Crockford base32 characters in groups of four."
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "InvitedCommunity": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "communityId",
+          "name",
+          "description",
+          "memberCount",
+          "expiresAt",
+          "joined"
+        ],
+        "properties": {
+          "communityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true,
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "memberCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "joined": {
+            "type": "boolean",
+            "description": "Whether the caller is already a member."
+          }
+        }
+      },
+      "EmptyCommunityJoin": {
+        "type": "object",
+        "additionalProperties": false,
+        "maxProperties": 0
+      },
+      "CommunityVisibilityInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "visibility"
+        ],
+        "properties": {
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "private",
+              "public"
+            ]
+          }
+        }
+      },
+      "CommunityVisibility": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "visibility"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "private",
+              "public"
+            ]
+          }
+        }
       }
     },
     "headers": {
@@ -6478,6 +8224,60 @@
           }
         }
       },
+      "CommunityAnnouncement": {
+        "description": "The stored announcement, or the original one for a retried request key.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/CommunityAnnouncement"
+            }
+          }
+        }
+      },
+      "CommunityAnnouncementPage": {
+        "description": "One page of the community's announcements, newest first.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/CommunityAnnouncementPage"
+            }
+          }
+        }
+      },
       "RidePage": {
         "description": "Committed current-member ride workflow result.",
         "headers": {
@@ -6856,6 +8656,114 @@
           }
         }
       },
+      "MyRidePage": {
+        "description": "Live and planned rides across the caller's current communities.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/MyRidePage"
+            }
+          }
+        }
+      },
+      "ActivityPage": {
+        "description": "Community activity across the caller's current communities, newest first.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ActivityPage"
+            }
+          }
+        }
+      },
+      "MyRideHistoryPage": {
+        "description": "Completed rides the caller explicitly joined, across their current communities.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/MyRideHistoryPage"
+            }
+          }
+        }
+      },
+      "MyRideStatistics": {
+        "description": "Aggregate counts, stored wall-clock duration and recorded distance for completed rides the caller joined, across their current communities.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/RideStatistics"
+            }
+          }
+        }
+      },
       "RideStatistics": {
         "description": "Aggregate counts and stored wall-clock duration for completed rides joined by the current community member.",
         "headers": {
@@ -7095,6 +9003,87 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/RideSpeakerRelease"
+            }
+          }
+        }
+      },
+      "DiscoverCommunityPage": {
+        "description": "Public communities the caller is not a member of.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/DiscoverCommunityPage"
+            }
+          }
+        }
+      },
+      "CommunityJoined": {
+        "description": "The caller's committed membership of the community.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/CommunityMembership"
+            }
+          }
+        }
+      },
+      "CommunityVisibility": {
+        "description": "Committed community visibility.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/CommunityVisibility"
             }
           }
         }

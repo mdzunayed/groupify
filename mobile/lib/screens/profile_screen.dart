@@ -9,6 +9,7 @@ import '../main.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import 'rides_screen.dart';
+import 'help_screen.dart';
 import 'saved_routes_screen.dart';
 import 'settings_screen.dart';
 import 'shell.dart';
@@ -113,7 +114,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         const VerticalDivider(width: 1, color: AppColors.border),
         _Stat(value: groups, label: 'Groups'),
       ]))),
-      Text(_statsFailed || (overview?.partial ?? false) ? 'Some numbers could not be loaded. They show “—” until they can.'
+      Text(_statsFailed ? 'Some numbers could not be loaded. They show “—” until they can.'
           : measured == 0 ? 'Distance counts the location you share on rides.'
           : measured < completed ? 'Distance counts the $measured of $completed rides where you shared your location.'
           : 'Distance counts the location you shared on your rides.',
@@ -124,7 +125,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
         MenuRow(icon: Icons.bookmark_border, label: 'Saved Routes',
           onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SavedRoutesScreen()))),
         MenuRow(icon: Icons.settings_outlined, label: 'Settings', onTap: _openSettings),
-        const MenuRow(icon: Icons.help_outline, label: 'Help & Support', detail: 'Coming soon'),
+        MenuRow(icon: Icons.help_outline, label: 'Help & Support',
+          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const HelpScreen()))),
       ]),
     ]);
   }

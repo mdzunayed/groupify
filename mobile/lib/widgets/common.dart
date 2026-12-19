@@ -121,14 +121,17 @@ class ScreenTitle extends StatelessWidget {
 }
 
 class HeaderIcon extends StatelessWidget {
-  const HeaderIcon({super.key, required this.icon, required this.label, required this.onPressed});
+  const HeaderIcon({super.key, required this.icon, required this.label, required this.onPressed, this.dot = false});
   final IconData icon;
   final String label;
   final VoidCallback? onPressed;
 
+  /// A small brand dot on the icon, such as new activity on the bell. [label] should say so too.
+  final bool dot;
+
   @override
-  Widget build(BuildContext context) =>
-      IconButton(onPressed: onPressed, tooltip: label, iconSize: 28, color: AppColors.text, icon: Icon(icon, semanticLabel: label));
+  Widget build(BuildContext context) => IconButton(onPressed: onPressed, tooltip: label, iconSize: 28, color: AppColors.text,
+    icon: Badge(isLabelVisible: dot, smallSize: 10, backgroundColor: AppColors.brand, child: Icon(icon, semanticLabel: label)));
 }
 
 /// Pill-in-track switcher ("My Communities · Discover", "Upcoming · My Rides · Past").

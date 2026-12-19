@@ -21,6 +21,9 @@ ApiClient api(Map<String, Object?> profile) => ApiClient(baseUrl: 'https://api.t
   ('POST', '/v1/accounts/bootstrap') => json({'accountId': '33333333-3333-4333-8333-333333333333'}),
   ('GET', '/v1/me/profile') => json(profile, 200, {'etag': '"profile-1"'}),
   ('GET', '/v1/me/communities') => json({'communities': [], 'nextCursor': null}),
+  ('GET', '/v1/me/rides') => json({'rides': [], 'nextCursor': null}),
+  ('GET', '/v1/me/rides/history/stats') => json({'completedRides': 0, 'totalDurationSeconds': 0, 'latestRideAt': null,
+    'measuredRides': 0, 'totalDistanceMeters': 0}),
   _ => json({'statusCode': 404}, 404),
 }));
 
@@ -54,5 +57,24 @@ void main() {
     await open(tester, {'displayName': 'Zunayed Ahmed', 'riderType': 'bicycle', 'vehicleDescription': null});
     expect(find.text('Bicycle rider'), findsOneWidget);
     expect(find.textContaining(' · Joined'), findsNothing);
+  });
+
+  testWidgets('Help & Support opens from Profile and explains SOS honestly', (tester) async {
+    await open(tester, {'displayName': 'Zunayed Ahmed', 'riderType': 'motorcycle', 'vehicleDescription': null});
+    await tester.tap(find.text('Help & Support'));
+    await tester.pumpAndSettle();
+    expect(find.text('How Groupify works, and what it does with your location and SOS.'), findsOneWidget);
+    await tester.tap(find.text('SOS'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('SOS is not a call to emergency services.'), findsOneWidget);
+    expect(find.textContaining("I'm safe · Cancel SOS"), findsOneWidget);
+    // Help says how to invite riders and how to leave a community (ADR-085).
+    await tester.tap(find.text('Start a community'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('choose Make public'), findsOneWidget);
+    expect(find.textContaining('choose Invite riders'), findsOneWidget);
+    await tester.tap(find.text('Find a community'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('choose Leave community'), findsOneWidget);
   });
 }

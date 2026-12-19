@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:groupify/api/api_client.dart';
 import 'package:groupify/api/models.dart';
 import 'package:groupify/api/polyline.dart';
+import 'package:groupify/api/road_router.dart';
 import 'package:groupify/auth/auth_controller.dart';
 import 'package:groupify/live/chat_queue.dart';
 import 'package:groupify/live/location_sharing.dart';
@@ -15,6 +16,7 @@ import 'package:groupify/screens/live_ride_screen.dart';
 import 'package:groupify/screens/ride_chat_screen.dart';
 import 'package:groupify/theme.dart';
 import 'package:groupify/widgets/map_imagery.dart';
+import 'package:groupify/widgets/road_planner.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
@@ -505,8 +507,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Next stop: Riverside Cafe, 3.0 km away along the road'), findsOneWidget);
     expect(find.textContaining('More than 250 m from that road'), findsOneWidget);
-    expect(find.text('ETA and turn-by-turn directions are not part of rides yet. The road on the map is the route the '
-      'leader planned.'), findsOneWidget);
+    expect(find.textContaining('Directions and ETA come from Geoapify for the road the leader planned'), findsOneWidget);
     await tester.tapAt(const Offset(20, 20));
     await tester.pumpAndSettle();
 
@@ -518,7 +519,74 @@ void main() {
     expect(find.textContaining('Straight line · your point reached the server'), findsOneWidget);
     expect(find.text('To destination'), findsOneWidget);
     expect(find.text('Remaining'), findsNothing);
-    expect(find.text('Straight-line distances · no ETA'), findsOneWidget);
+    expect(find.text('Off the planned road · straight-line distances, no ETA'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('on the road, Geoapify directions give the next turn and the ETA (OD-05)', (tester) async {
+    const start = RidePoint(23.80, 90.40), bend = RidePoint(23.825, 90.41), cafe = RidePoint(23.85, 90.40);
+    const middle = RidePoint(23.925, 90.40), lake = RidePoint(24.0, 90.4);
+    final asked = <String>[];
+    Map<String, Object?> step(num metres, num seconds, String text, String type) =>
+        {'distance': metres, 'time': seconds, 'instruction': {'text': text, 'type': type}};
+    debugRoadRouter = RoadRouter('key', client: MockClient((request) async {
+      final waypoints = request.url.queryParameters['waypoints']!;
+      asked.add(waypoints);
+      final first = waypoints.startsWith('23.8,');
+      final steps = first
+          ? [step(4000, 400, 'Drive north', 'StartAt'), step(2000, 200, 'Turn right onto Mirpur Road', 'Right'), step(0, 0, 'Arrived', 'DestinationReached')]
+          : [step(17000, 1020, 'Drive north on N3', 'StartAt'), step(0, 0, 'Arrived', 'DestinationReached')];
+      final metres = first ? 6000 : 17000, seconds = first ? 600 : 1020;
+      return json({'type': 'FeatureCollection', 'features': [{'type': 'Feature', 'properties': {'distance': metres, 'time': seconds,
+        'legs': [{'distance': metres, 'time': seconds, 'steps': steps}]}, 'geometry': {'type': 'LineString', 'coordinates': []}}]});
+    }));
+    addTearDown(() => debugRoadRouter = null);
+    final api = ApiClient(baseUrl: 'https://api.test', tokenProvider: () => 'token', client: MockClient((request) async {
+      return switch ((request.method, request.url.path)) {
+        ('POST', '/v1/accounts/bootstrap') => json({'accountId': me}),
+        ('GET', base) => json(rideJson()),
+        ('GET', '$base/route') => json({'id': r, 'communityId': c, 'revision': 1,
+          'destination': {'latitude': 24.0, 'longitude': 90.4, 'name': 'Lakeview Point'},
+          'breakpoints': [{'latitude': 23.80, 'longitude': 90.40}, {'latitude': 23.85, 'longitude': 90.4, 'name': 'Riverside Cafe'}],
+          'road': {'mode': 'motorcycle', 'legs': [
+            {'distanceMeters': 6000, 'points': encodePolyline(const [start, bend, cafe])},
+            {'distanceMeters': 17000, 'points': encodePolyline(const [cafe, middle, lake])},
+          ]}}),
+        ('PUT', '$base/location-consent') => json({'rideId': r, 'communityId': c,
+          'consented': (jsonDecode(request.body) as Map)['consented']}),
+        ('POST', '$base/location-samples') => json({'sampleId': (jsonDecode(request.body) as Map)['sampleId'],
+          'receivedAt': DateTime.now().toUtc().toIso8601String()}),
+        ('GET', '$base/emergencies/active') => noSos(),
+        _ => json({'statusCode': 404}, 404),
+      };
+    }));
+    final source = FakeSource();
+    await openLive(tester, api, source);
+    // One request a leg, once.
+    expect(asked, ['23.8,90.4|23.85,90.4', '23.85,90.4|24.0,90.4']);
+    // Before the rider shares, there is nothing to measure from.
+    expect(find.text('In 1.0 km'), findsNothing);
+
+    await tester.tap(find.widgetWithText(TextButton, 'Share'));
+    await tester.pumpAndSettle();
+    source.fixes.add(Fix(latitude: bend.latitude, longitude: bend.longitude, accuracyM: 6,
+      capturedAt: DateTime.now().add(const Duration(seconds: 3))));
+    await tester.pumpAndSettle();
+    // 3 km along: the right turn at 4 km is next, and 300 of the first step's 400 s are behind, so 1320 s are left.
+    expect(find.text('In 1.0 km'), findsOneWidget);
+    expect(find.text('Turn right onto Mirpur Road'), findsOneWidget);
+    expect(find.bySemanticsLabel('ETA: 22\u00A0min'), findsOneWidget);
+    expect(find.text('Along the planned road · ETA is an estimate'), findsOneWidget);
+
+    // Off the road there are no directions or ETA.
+    source.fixes.add(Fix(latitude: 23.825, longitude: 90.40, accuracyM: 6,
+      capturedAt: DateTime.now().add(const Duration(seconds: 15))));
+    await tester.pumpAndSettle();
+    expect(find.text('Turn right onto Mirpur Road'), findsNothing);
+    expect(find.bySemanticsLabel('ETA: not available'), findsOneWidget);
+    expect(asked, hasLength(2));
 
     await tester.pumpWidget(const SizedBox());
     await tester.pumpAndSettle();
@@ -567,7 +635,7 @@ void main() {
     expect(find.text("Shown on 1 of 3 riders' apps"), findsOneWidget);
     expect(find.text('Location unavailable'), findsOneWidget);
     expect(find.widgetWithText(OutlinedButton, 'Share my location'), findsOneWidget);
-    expect(find.textContaining('Your SOS stays active until a ride Leader or Co-leader resolves it.'), findsOneWidget);
+    expect(find.textContaining('Your SOS stays active until you mark yourself safe or a ride Leader or Co-leader resolves it.'), findsOneWidget);
     expect(find.textContaining('call your local emergency number'), findsOneWidget);
     expect(find.textContaining('has been shared'), findsNothing);
     expect(find.textContaining('leader alerted'), findsNothing);
@@ -585,6 +653,62 @@ void main() {
     await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
     expect(calls.where((call) => call.startsWith('POST $base/emergencies ')), hasLength(1));
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets("the rider who sent an SOS can mark themselves safe, which resolves it after a confirmation", (tester) async {
+    const sosId = '66666666-6666-4666-8666-666666666666';
+    final calls = <String>[];
+    var recorded = false, resolved = false;
+    final triggeredAt = DateTime.now().toUtc().toIso8601String();
+    Map<String, Object?> sos({String? relation}) => {'id': sosId, 'rideId': r, 'triggeredBy': me, 'triggeredAt': triggeredAt,
+      'state': resolved ? 'resolved' : 'active', 'resolvedBy': resolved ? me : null,
+      'resolvedAt': resolved ? DateTime.now().toUtc().toIso8601String() : null,
+      if (relation != null) ...{'viewerRelation': relation, 'location': null}};
+    final api = ApiClient(baseUrl: 'https://api.test', tokenProvider: () => 'token', client: MockClient((request) async {
+      calls.add('${request.method} ${request.url.path}');
+      switch ((request.method, request.url.path)) {
+        case ('POST', '/v1/accounts/bootstrap'): return json({'accountId': me});
+        case ('GET', base): return json(rideJson());
+        case ('GET', '$base/route'): return json({'id': r, 'communityId': c, 'revision': 0, 'destination': null, 'breakpoints': []});
+        case ('GET', '$base/emergencies/active'):
+          return json({'rideId': r, 'emergencies': [if (recorded && !resolved) sos(relation: 'trigger')], 'nextCursor': null});
+        case ('POST', '$base/emergencies'):
+          recorded = true;
+          return json({'emergency': sos(), 'deliveryStatus': 'unconfirmed'});
+        case ('GET', '$base/emergencies/$sosId/receipts'):
+          return json({'emergencyId': sosId, 'intendedRecipients': 3, 'foregroundAcknowledgedRecipients': 1});
+        case ('POST', '$base/emergencies/$sosId/resolve'):
+          resolved = true;
+          return json(sos());
+      }
+      return json({'statusCode': 404}, 404);
+    }));
+    await openLive(tester, api, FakeSource());
+    await tester.tap(find.text('SOS'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Send SOS'));
+    await tester.pumpAndSettle();
+    expect(find.text('SOS Activated'), findsOneWidget);
+
+    // Nothing is resolved until the rider confirms.
+    await tester.tap(find.text("I'm safe · Cancel SOS"));
+    await tester.pumpAndSettle();
+    expect(find.text('Mark yourself safe?'), findsOneWidget);
+    await tester.tap(find.text('Keep SOS active'));
+    await tester.pumpAndSettle();
+    expect(calls.where((call) => call.endsWith('/resolve')), isEmpty);
+
+    await tester.tap(find.text("I'm safe · Cancel SOS"));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, "I'm safe"));
+    await tester.pumpAndSettle();
+    expect(calls.where((call) => call == 'POST $base/emergencies/$sosId/resolve'), hasLength(1));
+    expect(find.text('SOS resolved'), findsOneWidget);
+    expect(find.text('You marked yourself safe. Riders on this ride no longer see your SOS as active.'), findsOneWidget);
+    expect(find.text("I'm safe · Cancel SOS"), findsNothing);
 
     await tester.pumpWidget(const SizedBox());
     await tester.pumpAndSettle();

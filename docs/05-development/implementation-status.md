@@ -10,9 +10,9 @@ This is a snapshot of evidence in the repository and current development environ
 | P3 — Design system and app shell | **In progress, implemented slices in review:** approved vector/launch PNGs, light tokens/contrast, bundled Inter, reusable buttons/fields/notices, a real community summary on Home, protected navigation and text-profile UI. The supplied ride UI video informed image-first screens, staggered reduced-motion-aware entrances, card hierarchy and bottom navigation; see the [adaptation](../design/video-reference-adaptation.md). Physical-device accessibility/rendering remains unfinished. |
 | P4 — Backend foundation | **In progress:** health/readiness, PostGIS/Redis/MongoDB/migrations, safe correlated HTTP, OpenAPI0.19, module/process boundaries, pinned non-root container and default-off diagnostic WebSocket are in review. Current local validation has 74 backend checks and 162 real integration cases; actual-image readiness has been checked in both configured and unconfigured modes across recent increments. Redis fanout, production rate policy and deployment remain unfinished. |
 | P5 — Authentication and rider profiles | **In progress:** MongoDB development login/test OTP, revocable sessions, own text/photo profile, deactivation/recovery, opt-in deletion request, local MongoDB/PostGIS erasure and scheduled retention commands are implemented in the working branch. Clerk is removed from runtime. Deployment backups and restore suppression, partial erasure under scoped holds, production identity, Bangladesh legal review, supervised scheduling and physical Android proof remain. See [Phase 5 status](phase5-completion.md); no phase acceptance. |
-| P6 — Communities | **In progress:** atomic community creation, owner-approved active-rider creator eligibility, initial Leader and own-community discovery now have development HTTP/app flows. Invitations, other membership/role mutations, succession, full audit and shared-data deletion remain unfinished. No phase acceptance. |
+| P6 — Communities | **In progress:** atomic community creation, owner-approved active-rider creator eligibility, initial Leader, own-community discovery and joining public communities from Discover ([ADR-083](../01-architecture/architecture-decisions/ADR-083-public-communities.md)) now have development HTTP/app flows, and so do leaving, removal by a Leader or Co-leader and 7-day invite codes ([ADR-085](../01-architecture/architecture-decisions/ADR-085-leave-remove-invite.md)). Role changes, succession (so a Leader cannot leave yet), request-to-join, full audit and shared-data deletion remain unfinished. No phase acceptance. |
 | P7 — Rides | **Implementation in review:** immediate/scheduled creation, destinations and ordered breakpoints, current-member read/join/leave, inherited roles, explicit start/end, durable lifecycle event feed and foreground app notices are implemented. Active-participant capability checks deny inactive/left/revoked contexts. Live identity, native device and owner acceptance remain unverified. See [ADR-028](../01-architecture/architecture-decisions/ADR-028-community-ride-workflows.md). |
-| P8 — Maps and route planning | **In progress:** MapLibre Android waypoint preview and map-point selection are being integrated with the P7 draft route. Road geometry, geocoding, licensed imagery, cache/offline access, provider costs and physical-device validation remain open. |
+| P8 — Maps and route planning | **In progress:** MapLibre Android waypoint preview and map-point selection are being integrated with the P7 draft route. Road geometry, geocoding, licensed imagery, cache/offline access, provider costs and physical-device validation remain open. Turn-by-turn directions and an estimated ETA along the planned road now come from Geoapify on the live ride ([ADR-086](../01-architecture/architecture-decisions/ADR-086-directions-and-eta.md)). |
 | P9 — GPS and live location | **In progress:** explicit consent, guarded sample ingestion, manual 30-day purge, Android foreground sharing, encrypted pending retries, adaptive foreground watcher hints and current rider location view are in review. Background service/GPS, durable offline sync, licensed basemap, device proof and deployed purge scheduling remain undone. |
 | P10 — Walkie-talkie / PTT | **In progress:** an internal single-speaker control slot, fencing and owner-approved Leader/Co-leader interruption of a Member are in review. Development floor-control routes and the Flutter PTT screen (floor control only, no voice; [ADR-063](../01-architecture/architecture-decisions/ADR-063-ptt-floor-control-http.md)) are in review. Audio transport, media enforcement, peer priority, disconnect recovery and device evidence remain open. |
 | P11 — Group chat and notifications | **In progress:** current participants have development text, Leader announcement and explicit-recipient receipt APIs over an ordered ledger. The foreground rider view acknowledges client delivery, offers a deliberate read action and lets senders inspect aggregate counts. Android encrypted persist-before-send, multiple pending drafts and bounded foreground replay are in review; background sync, WebSocket/FCM, production identity and device evidence remain open. |
@@ -28,6 +28,80 @@ See the newest dated entry for `task/p5-retention-policy-contract` and the
 [review branch index](review-branches.md). Entries below are
 historical commit snapshots; later recorded hosted results supersede their earlier
 pending CI statements. Implementations remain in review; acceptance belongs to the owner.
+
+## 2026-12-19 — Phone sign-in
+
+The phone/SMS OTP row (B13) is built ([ADR-084](../01-architecture/architecture-decisions/ADR-084-phone-sign-in.md)), after
+the owner approved "Phone/SMS login code" (OD-04, partly resolved). The owner chose a provider-neutral sender for now and
+kept username login alongside. Riders sign in or sign up with a mobile number and a code. A new number picks a name and
+username and gets an account without a password, which deactivates, requests deletion and recovers with codes to its
+phone. Username accounts can add a number in Settings. Codes go through `PhoneCodeSender`. Its only implementation, the
+development sender, sends nothing and accepts 222222, so no SMS provider or cost is chosen. A number gets one code per
+30 seconds and five an hour. MongoDB `accounts` gains an optional, uniquely indexed `phone`, and `passwordHash` becomes
+optional. A new `phone_challenges` collection never stores the code. PostgreSQL is unchanged. The log in screen leads
+with phone (design 03) and keeps "Use username and password instead".
+Backend unit checks (107) passed. The two SIGTERM process checks fail on Windows as before. The four new phone database
+checks passed against disposable PostGIS and MongoDB. The first run found that the new check left a MongoDB connection
+open, so its file never exited; that is fixed and re-run. On this machine PostGIS needs more than the script's
+60 seconds to start, so the run polled for readiness. MongoDB needs about 1.8 seconds to create each collection, so
+the first sign-up on a fresh database times out at the 3-second socket limit. That fails "registration initializes a
+brand-new Mongo database", and the erasure check when it runs first. The previous index set times out the same way, so
+this is not caused by the new collection, though the new collection adds to that first start-up. The full run passed
+204 of 210 checks. Apart from those MongoDB time-outs and the phone file before its fix, the other failures were a
+ride-chat 503 and leftover rides, as in earlier entries. App tests (230) passed, and `flutter analyze` is
+clean.
+
+## 2026-12-19 — Public communities: Discover and join
+
+B10 is built ([ADR-083](../01-architecture/architecture-decisions/ADR-083-public-communities.md)), after the owner approved
+"Discover and join public communities" (OD-14, partly resolved). A new `communities.visibility` column is `private` for
+every community until its Leader makes it public with `PUT /v1/communities/{communityId}/visibility`.
+`GET /v1/discover/communities` lists public communities the rider is not in, searched by name, 50 to a page, and
+`POST /v1/communities/{communityId}/join` makes the rider a Member. A private community answers like an unknown one.
+`/v1/me/communities` now includes `visibility`. Groups' Discover tab, which said "Coming soon", lists, searches and joins
+public communities. Community Details says whether the community is public or private, and the Leader's menu switches it.
+Leaving a community, invitations to private communities and request-to-join are not included.
+Backend unit checks passed except the two SIGTERM process checks, which cannot pass on Windows. The seven new database
+checks passed against a disposable PostGIS. PostGIS took more than the script's 60 seconds to start on this machine, so
+the run used a longer start-up wait. They found that a public community whose members are all deactivated has 0 members,
+and the contract now allows that. The other database failures in that run were MongoDB 503s and leftover rides, as in
+earlier entries. The `ride-workflows` check was updated for the new `visibility` field but not re-run on its own: the
+last full run overlapped unrelated edits to the sign-in contract and proves nothing either way. App tests (217) passed.
+
+## 2026-12-19 — Community activity and the Home bell
+
+B8 is built ([ADR-082](../01-architecture/architecture-decisions/ADR-082-community-activity.md)). `GET /v1/me/activity`
+lists what happened across the rider's communities, newest first, 20 to a page: rides planned, started and ended, from
+the existing ride events, and announcements (B7). Each item says whether the rider did it themselves. No database
+change. Home's Community Activity reads it, one line per ride plus each announcement. The bell now opens an Activity
+list with every item, and shows a dot for anything new since the rider last opened that list on this phone. That time is
+kept only on the phone, with the account's other encrypted rows. A line opens its ride, or an announcement opens its
+community's Announcements tab. Groups' unread dots, push and server read status are not included. Backend unit checks
+passed except the two SIGTERM process checks, which cannot pass on Windows. The new activity database checks, the
+announcement checks and the ride workflow checks passed against a disposable PostGIS. They found and fixed a B5 bug: a
+finished ride from a community the rider had left still worked as a history cursor. App tests (207) passed.
+
+## 2026-12-19 — Community announcements
+
+B7 is built ([ADR-081](../01-architecture/architecture-decisions/ADR-081-community-announcements.md)), after the owner approved
+"Leader/Co-leader post, members read" (OD-15, partly resolved). `POST` and `GET /v1/communities/{communityId}/announcements`
+let Leaders and Co-leaders post a title and text that every member reads, newest first, 20 to a page; a retried post
+returns the first one. A new `community_announcements` table holds them; an erased rider's announcements are deleted.
+Community Details shows the newest one on Overview and all of them on a new Announcements tab, with a post sheet for
+Leaders and Co-leaders. Editing, removal, push and Home's activity (B8) are not included. Backend unit checks passed except the two SIGTERM
+process checks, which cannot pass on Windows. The four new database checks passed against PostGIS. Five other database
+checks failed on this machine (MongoDB and connection timeouts, then leftover rides). They fail the same way on the
+previous commit, so this change did not cause them. The B5 "my rides" history check also failed, at its cursor
+assertion. App tests (200) passed.
+
+## 2026-12-19 — My rides across communities
+
+B5 is built ([ADR-080](../01-architecture/architecture-decisions/ADR-080-my-rides.md)). `GET /v1/me/rides`,
+`/v1/me/rides/history` and `/v1/me/rides/history/stats` read the rider's live and planned rides, finished rides and
+totals across every community they belong to, in one request each. The Rides tab, Home and Profile use them instead of
+one request per community, so they no longer stop at 10 communities; long lists load more with "Show more rides". No
+database change. Backend unit checks passed except the two SIGTERM process checks, which cannot pass on Windows. App
+tests (194) passed. The new database checks were not run locally (Docker was not available); they run in CI.
 
 ## 2026-12-16 — Saved routes
 

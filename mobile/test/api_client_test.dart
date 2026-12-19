@@ -14,43 +14,63 @@ http.Response json(Object body, [int status = 200]) =>
     http.Response(jsonEncode(body), status, headers: {'content-type': 'application/json', 'etag': '"profile-1"'});
 
 void main() {
-  test('sends the bearer token and reads communities and rides', () async {
+  test('sends the bearer token and reads communities and the rides across them in one request each', () async {
     final seen = <String>[];
     final api = ApiClient(baseUrl: 'https://api.test', tokenProvider: () => 'token', client: MockClient((request) async {
       seen.add('${request.method} ${request.url.path} ${request.headers['Authorization']}');
       return switch (request.url.path) {
         '/v1/accounts/bootstrap' => json({'accountId': 'x'}),
         '/v1/me/communities' => json({'communities': [{'id': community, 'name': 'Mountain Riders', 'role': 'Leader'}], 'nextCursor': null}),
-        '/v1/communities/$community/rides' => json({'role': 'Leader', 'nextCursor': null, 'rides': [
-          {'id': 'r1', 'communityId': community, 'mode': 'scheduled', 'scheduledFor': '2030-01-26T07:00:00.000Z', 'state': 'draft',
-           'title': 'Sunday Hills Ride', 'vehicleType': 'motorcycle',
-           'createdAt': '2026-12-01T00:00:00.000Z', 'startedAt': null, 'endedAt': null, 'joined': false},
-          {'id': 'r2', 'communityId': community, 'mode': 'immediate', 'scheduledFor': null, 'state': 'active', 'title': null, 'vehicleType': null,
-           'createdAt': '2026-12-01T00:00:00.000Z', 'startedAt': '2026-12-01T01:00:00.000Z', 'endedAt': null, 'joined': true},
+        '/v1/me/rides' => json({'nextCursor': 'r1', 'rides': [
+          {'community': {'id': community, 'name': 'Mountain Riders', 'role': 'Leader'}, 'ride':
+            {'id': 'r2', 'communityId': community, 'mode': 'immediate', 'scheduledFor': null, 'state': 'active', 'title': null, 'vehicleType': null,
+             'createdAt': '2026-12-01T00:00:00.000Z', 'startedAt': '2026-12-01T01:00:00.000Z', 'endedAt': null, 'joined': true}},
+          {'community': {'id': community, 'name': 'Mountain Riders', 'role': 'Leader'}, 'ride':
+            {'id': 'r1', 'communityId': community, 'mode': 'scheduled', 'scheduledFor': '2030-01-26T07:00:00.000Z', 'state': 'draft',
+             'title': 'Sunday Hills Ride', 'vehicleType': 'motorcycle',
+             'createdAt': '2026-12-01T00:00:00.000Z', 'startedAt': null, 'endedAt': null, 'joined': false}},
         ]}),
         _ => json({}, 404),
       };
     }));
     final overview = await loadOverview(api);
     expect(seen.first, 'POST /v1/accounts/bootstrap Bearer token');
+    expect(seen.skip(1).toSet(), {'GET /v1/me/communities Bearer token', 'GET /v1/me/rides Bearer token'});
     expect(overview.communities.single.role, CommunityRole.leader);
     expect(overview.upcoming.map((r) => r.ride.id), ['r2', 'r1']);
     expect(overview.upcoming.first.ride.title, 'Live ride');
+    expect(overview.upcoming.first.community.name, 'Mountain Riders');
     expect(overview.upcoming.last.ride.title, 'Sunday Hills Ride');
     expect(overview.upcoming.last.ride.vehicleType, RiderType.motorcycle);
-    expect(overview.partial, isFalse);
+    expect(overview.ridesCursor, 'r1');
   });
 
-  test('a community that fails to load is reported as partial, not empty', () async {
+  test('a ride list that fails to load fails the whole overview, never shows part of it', () async {
     final api = ApiClient(baseUrl: 'https://api.test', tokenProvider: () => 'token', client: MockClient((request) async =>
       switch (request.url.path) {
         '/v1/accounts/bootstrap' => json({'accountId': 'x'}),
         '/v1/me/communities' => json({'communities': [{'id': community, 'name': 'A', 'role': 'Member'}], 'nextCursor': null}),
         _ => json({'statusCode': 503}, 503),
       }));
+    await expectLater(loadOverview(api), throwsA(isA<ApiException>()));
+  });
+
+  test('a later page adds only the rides not already shown', () async {
+    Map<String, Object?> ride(String id) => {'community': {'id': community, 'name': 'A', 'role': 'Member'}, 'ride': {'id': id,
+      'communityId': community, 'mode': 'immediate', 'scheduledFor': null, 'state': 'draft', 'title': null, 'vehicleType': null,
+      'createdAt': '2026-12-01T00:00:00.000Z', 'startedAt': null, 'endedAt': null, 'joined': false}};
+    final api = ApiClient(baseUrl: 'https://api.test', tokenProvider: () => 'token', client: MockClient((request) async =>
+      switch ((request.url.path, request.url.query)) {
+        ('/v1/accounts/bootstrap', _) => json({'accountId': 'x'}),
+        ('/v1/me/communities', _) => json({'communities': [], 'nextCursor': null}),
+        ('/v1/me/rides', '') => json({'rides': [ride('a'), ride('b')], 'nextCursor': 'b'}),
+        ('/v1/me/rides', 'after=b') => json({'rides': [ride('b'), ride('c')], 'nextCursor': null}),
+        _ => json({}, 404),
+      }));
     final overview = await loadOverview(api);
-    expect(overview.partial, isTrue);
-    expect(overview.rides, isEmpty);
+    final more = overview.withMoreRides(await api.myRides(after: overview.ridesCursor));
+    expect(more.rides.map((r) => r.ride.id), ['a', 'b', 'c']);
+    expect(more.ridesCursor, isNull);
   });
 
   test('maps an unreachable service to a network failure', () async {

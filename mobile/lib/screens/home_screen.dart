@@ -1,29 +1,26 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
+import '../api/activity_seen.dart';
 import '../api/api_client.dart';
 import '../api/models.dart';
 import '../api/overview.dart';
 import '../main.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import 'activity_screen.dart';
 import 'create_ride_screen.dart';
 import 'live_ride_screen.dart';
 import 'ride_screen.dart';
 import 'rides_screen.dart';
 import 'shell.dart';
 
-enum RideActivity { planned, started, completed }
-
-/// One line of Community Activity, naming the ride as in design 04 ("New ride planned: Hilltop Sunrise").
-/// Rides created without a title are described without inventing one.
-String activityText(Ride ride, RideActivity activity) {
-  final name = ride.name?.trim();
-  final named = name != null && name.isNotEmpty;
-  return switch (activity) {
-    RideActivity.planned => named ? 'New ride planned: $name' : 'New ride planned',
-    RideActivity.started => named ? 'Ride started: $name' : 'A ride started',
-    RideActivity.completed => named ? 'Ride completed: $name' : 'A ride was completed',
-  };
+/// The lines Home's Community Activity shows from the newest activity: at most [count], and each ride once, at its latest
+/// step, so one busy ride does not crowd out the rest. Announcements each have their own line.
+List<ActivityItem> homeActivity(List<ActivityItem> items, [int count = 3]) {
+  final rides = <String>{};
+  return items.where((item) => item.rideId == null || rides.add(item.rideId!)).take(count).toList();
 }
 
 /// 04 · Home Dashboard.
@@ -38,6 +35,12 @@ class _HomeScreenState extends State<HomeScreen> {
   RiderOverview? _overview;
   ApiException? _error;
   bool _loading = true;
+  List<ActivityItem>? _activity;
+  ApiException? _activityError;
+
+  /// The newest activity the rider has seen in the Activity list on this phone; the bell shows a dot for anything newer.
+  DateTime? _seen;
+  bool _seenKnown = false;
 
   @override
   void didChangeDependencies() {
@@ -46,13 +49,53 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _load() async {
-    setState(() { _loading = true; _error = null; });
+    final api = AuthScope.read(context).api;
+    setState(() { _loading = true; _error = null; _activityError = null; });
+    // Activity is read beside the rides; either can fail without hiding the other.
+    await Future.wait([
+      () async {
+        try {
+          final overview = await loadOverview(api);
+          if (mounted) setState(() => _overview = overview);
+        } on ApiException catch (error) {
+          if (mounted) setState(() => _error = error);
+        }
+      }(),
+      () async {
+        try {
+          final page = await api.myActivity();
+          if (mounted) setState(() => _activity = page.items);
+          unawaited(_readSeen(api));
+        } on ApiException catch (error) {
+          if (mounted) setState(() => _activityError = error);
+        }
+      }(),
+    ]);
+    if (mounted) setState(() => _loading = false);
+  }
+
+  /// Reads the seen time for the bell. The activity lines never wait for it, and the dot stays off until it is known.
+  Future<void> _readSeen(ApiClient api) async {
     try {
-      final overview = await loadOverview(AuthScope.read(context).api);
-      if (mounted) setState(() { _overview = overview; _loading = false; });
-    } on ApiException catch (error) {
-      if (mounted) setState(() { _error = error; _loading = false; });
+      if (api.appAccountId == null) await api.bootstrap();
+      final seen = await ActivitySeen(api.appAccountId!).read();
+      if (mounted) setState(() { _seen = seen; _seenKnown = true; });
+    } on ApiException {
+      // Without the account the dot stays off; the activity itself still shows.
     }
+  }
+
+  Map<String, Community> get _communities => {for (final c in _overview?.communities ?? const <Community>[]) c.id: c};
+
+  Future<void> _openActivity() async {
+    await Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<void>(
+      builder: (_) => ActivityScreen(communities: _communities)));
+    if (mounted) _load();
+  }
+
+  Future<void> _openActivityItem(ActivityItem item) async {
+    await openActivityItem(context, item, _communities);
+    if (mounted) _load();
   }
 
   Future<void> _openRide(CommunityRide item) async {
@@ -90,6 +133,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final next = overview == null || overview.upcoming.isEmpty ? null : overview.upcoming.first;
     final live = overview?.rides.where((r) => r.ride.state == RideState.active && r.ride.joined).firstOrNull;
     final shell = ShellScope.of(context);
+    final fresh = _seenKnown && _activity != null && hasNewActivity(_activity!, _seen);
 
     return PageBody(onRefresh: _load, gap: Space.xl, children: [
       Row(children: [
@@ -97,7 +141,8 @@ class _HomeScreenState extends State<HomeScreen> {
           Text(greeting(), style: AppText.greeting),
           Semantics(header: true, child: Text('$firstName 👋', style: AppText.name, maxLines: 1, overflow: TextOverflow.ellipsis)),
         ])),
-        HeaderIcon(icon: Icons.notifications_none_rounded, label: 'Ride updates', onPressed: () => shell.select(AppTab.rides)),
+        HeaderIcon(icon: Icons.notifications_none_rounded, label: fresh ? 'Activity, new since you last looked' : 'Activity',
+          dot: fresh, onPressed: _openActivity),
       ]),
 
       Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -129,55 +174,32 @@ class _HomeScreenState extends State<HomeScreen> {
             message: overview.communities.isEmpty ? 'Create or join a community to ride together.' : 'Plan a ride and it will show up here.',
             actionLabel: overview.communities.isEmpty ? 'Groups' : 'Plan',
             onAction: overview.communities.isEmpty ? () => shell.select(AppTab.groups) : _createRide),
-        // Rides from communities that failed to load are missing, not absent: say so rather than look complete.
-        if (overview != null && overview.partial) Padding(padding: const EdgeInsets.only(top: Space.sm), child: Row(children: [
-          Expanded(child: Text("Some of your communities couldn't load, so rides may be missing.",
-            style: AppText.caption.copyWith(fontWeight: FontWeight.w400))),
-          TextButton(onPressed: _loading ? null : _load, child: const Text('Retry')),
-        ])),
       ]),
 
       Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Semantics(header: true, child: const Text('Community Activity', style: AppText.section)),
         const SizedBox(height: Space.md),
-        ..._activity(overview),
+        ..._activityLines(),
       ]),
     ]);
   }
 
-  /// Activity built from the rides themselves: planned, started and finished.
-  List<Widget> _activity(RiderOverview? overview) {
-    if (overview == null) {
-      return [if (!_loading) const InlineState(icon: Icons.groups_outlined, title: 'Activity unavailable',
-        message: 'Community activity appears once your rides load.')];
+  /// What happened lately across the rider's communities (ADR-082): rides planned, started and ended, and announcements.
+  List<Widget> _activityLines() {
+    final activity = _activity;
+    if (activity == null) {
+      if (_activityError == null) return const [];
+      return [InlineState(kind: StateKind.error, title: 'Activity unavailable', message: _activityError!.message,
+        actionLabel: 'Retry', onAction: _load)];
     }
-    final entries = <({CommunityRide item, String text, DateTime at})>[
-      // Each ride appears once, at its latest step, so one busy ride does not crowd out the rest.
-      for (final item in overview.rides)
-        if (item.ride.endedAt != null) (item: item, text: activityText(item.ride, RideActivity.completed), at: item.ride.endedAt!)
-        else if (item.ride.startedAt != null) (item: item, text: activityText(item.ride, RideActivity.started), at: item.ride.startedAt!)
-        else (item: item, text: activityText(item.ride, RideActivity.planned), at: item.ride.createdAt),
-    ]..sort((a, b) => b.at.compareTo(a.at));
-    if (entries.isEmpty) {
-      return [const InlineState(icon: Icons.groups_outlined, title: 'No recent activity', message: 'New rides in your communities will show up here.')];
+    final lines = homeActivity(activity);
+    if (lines.isEmpty) {
+      return [const InlineState(icon: Icons.groups_outlined, title: 'No recent activity',
+        message: 'New rides and announcements in your communities will show up here.')];
     }
     return [
-      for (final entry in entries.take(3)) Padding(padding: const EdgeInsets.only(bottom: Space.md), child: OutlineCard(
-        semanticLabel: '${entry.item.community.name}, ${entry.text}, ${timeAgo(entry.at)}',
-        onTap: () => _openRide(entry.item),
-        child: Row(children: [
-          Artwork(seed: entry.item.community.id, width: 64, height: 64),
-          const SizedBox(width: Space.lg),
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Expanded(child: Text(entry.item.community.name, style: AppText.title, maxLines: 1, overflow: TextOverflow.ellipsis)),
-              Text(timeAgo(entry.at), style: AppText.caption.copyWith(fontWeight: FontWeight.w400)),
-            ]),
-            const SizedBox(height: 2),
-            Text(entry.text, style: AppText.muted, maxLines: 1, overflow: TextOverflow.ellipsis),
-          ])),
-        ]),
-      )),
+      for (final item in lines) Padding(padding: const EdgeInsets.only(bottom: Space.md),
+        child: ActivityCard(item: item, onTap: () => _openActivityItem(item))),
     ];
   }
 }

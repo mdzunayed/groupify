@@ -9,16 +9,16 @@ Screens follow [`design/Groupify app screens-page by page`](../design/Groupify%2
 | Design | Status |
 |---|---|
 | 01 Splash, 02 Onboarding | Done |
-| 03 Login / OTP | Done (development username + password, test OTP `222222`); recovery of a deactivated account on development servers. See [Account tools](#account-tools) |
-| 04 Home | Done |
-| 05 Groups (My Communities) | Done; Discover shows "coming soon" |
+| 03 Login / OTP | Done: phone number + code first, username + password one tap away (development servers send no SMS; every code is `222222`, [ADR-084](../docs/01-architecture/architecture-decisions/ADR-084-phone-sign-in.md)); recovery of a deactivated account on development servers. See [Account tools](#account-tools) |
+| 04 Home | Done: Community Activity and the bell's Activity list show rides planned, started and ended and announcements across your communities; the bell has a dot for anything new since you last looked on this phone |
+| 05 Groups (My Communities) | Done: Discover lists public communities to search and join ([ADR-083](../docs/01-architecture/architecture-decisions/ADR-083-public-communities.md)) |
 | 07 Rides (Upcoming / My Rides / Past) | Done |
-| 13 Profile | Done: profile picture in Settings (add, change, remove; JPEG or PNG up to 3 MB, cropped to a square by the backend); deactivate or delete the account in Settings on development servers; Saved Routes and Help show "coming soon" |
+| 13 Profile | Done: profile picture in Settings (add, change, remove; JPEG or PNG up to 3 MB, cropped to a square by the backend); deactivate or delete the account in Settings on development servers; Saved Routes; Help & Support explains how rides, location, SOS and push-to-talk work |
 | 06 Community details | Done; members, announcements and member counts wait for backend support |
 | 08 Create Ride, route planning | Done: title, ride type, date and time or "when the group is ready", destination and breakpoints |
 | 09 Ride details | Done: overview, route, activity, join / leave / start / end; leaders can edit the route before the start |
 | 10 Live ride | Done: dark map with the route, your shared trail and riders who share; location sharing you switch on, which waits out a short outage and saves battery while you are stopped; rider positions you choose to see; ride chat that keeps unsent messages until the server confirms them; leave and end. See [Live ride](#live-ride) |
-| 12 SOS | Done: confirm step, SOS Activated screen with confirmed status only, red banner and map marker on the live ride, Resolve for Leaders and Co-leaders. See [SOS](#sos) |
+| 12 SOS | Done: confirm step, SOS Activated screen with confirmed status only, "I'm safe · Cancel SOS" for the sender, red banner and map marker on the live ride, Resolve for Leaders and Co-leaders. See [SOS](#sos) |
 | 11 PTT | Floor control only, no voice yet: who has the floor, Tap to talk / Tap to stop, Leaders and Co-leaders can interrupt a Member. A development preview. See [PTT](#ptt) |
 
 Values the backend does not provide yet (member counts, participant counts, distance) are shown as missing, never invented.
@@ -80,12 +80,15 @@ Deactivation, deletion requests and recovery use the backend's development and t
 `--dart-define=GROUPIFY_DEV_ACCOUNT_LIFECYCLE=true`; the backend needs `GROUPIFY_DEV_ACCOUNT_LIFECYCLE_ENABLED=true`, and
 `GROUPIFY_DEV_ACCOUNT_ERASURE_ENABLED=true` as well for deletion requests.
 
-- **Settings → Deactivate account** asks for the password, then a code (`222222` in development). Every session ends and the
+- **Settings → Add phone number** adds a number with a code, so the rider can log in with it. It needs no lifecycle flag.
+- **Settings → Deactivate account** asks for the password, then a code (`222222` in development). An account made with a
+  phone number has no password, so the code goes to its phone instead. Every session ends and the
   data is kept. The log in screen then shows the recovery deadline the server returned.
 - **Settings → Delete account** has its own password and code step. The account is deactivated now, and its personal data is
   erased after the 30-day recovery period, subject to the retention policy and legal holds. Nothing is erased when the request
   is accepted, and the screen says so.
-- **Log in → Recover a deactivated account** restores the account within the recovery period. Recovery issues no session, so
+- **Log in → Recover a deactivated account** restores the account within the recovery period, by phone number or by
+  username and password. Recovery issues no session, so
   the rider logs in again with a new code.
 - When the account is closed, or the app finds its session revoked when it starts, the phone also deletes the rows it kept for
   that account in encrypted storage (such as the key of an SOS that was not recorded yet). Rows of other accounts stay. If the
@@ -150,8 +153,10 @@ SOS follows the SOS ADRs ([ADR-053](../docs/01-architecture/architecture-decisio
   only, so the screen asks the rider to keep the page open.
 - **The SOS Activated screen (12) shows confirmed status only:** recorded by the server (with the time), "Shown on N of M riders'
   apps" from the app acknowledgement counts (checked every 10 s while the screen is open), and whether a last shared location was
-  attached. There is no "Ride leader alerted" line, because the API cannot report a Leader's acknowledgement. The bottom button
-  reads **Close** (D7): the SOS stays active until a Leader or Co-leader resolves it.
+  attached. There is no "Ride leader alerted" line, because the API cannot report a Leader's acknowledgement. While the SOS
+  is active, the rider who sent it can tap **I'm safe · Cancel SOS**, which asks first and then resolves it for everyone
+  ([ADR-079](../docs/01-architecture/architecture-decisions/ADR-079-sos-self-resolve.md)). **Close** leaves it active until
+  the rider marks themselves safe or a Leader or Co-leader resolves it.
 - **On the live ride**, unresolved SOS are checked every 10 s while the screen is open and cleared when the app leaves the
   foreground or a check fails. A red banner above the sheet shows them; another rider's SOS also appears on the map at its
   last-known point. The app acknowledges an SOS meant for this rider once it shows it. Leaders and Co-leaders can resolve an SOS

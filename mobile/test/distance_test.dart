@@ -30,8 +30,9 @@ Map<String, Object?> entry(String id, String community, {int? distance}) => {
 Map<String, Object?> stats(int completed, int measured, int metres) =>
     {'completedRides': completed, 'totalDurationSeconds': 0, 'latestRideAt': null, 'measuredRides': measured, 'totalDistanceMeters': metres};
 
-/// Two communities: Mountain Riders with two finished rides, one measured (42.3 km); City Cyclists with one measured ride.
-ApiClient api({required Map<String, Object?> mountainStats, required Map<String, Object?> cityStats}) => ApiClient(
+/// Two communities: Mountain Riders, where the rider finished two rides, one measured (42.3 km), and City Cyclists. The
+/// totals come from the rider's statistics across both (ADR-080).
+ApiClient api({required Map<String, Object?> totals}) => ApiClient(
   baseUrl: 'https://api.test', tokenProvider: () => 'token', client: MockClient((request) async => switch ((request.method, request.url.path)) {
     ('POST', '/v1/accounts/bootstrap') => json({'accountId': '33333333-3333-4333-8333-333333333333'}),
     ('GET', '/v1/me/profile') => json({'displayName': 'Zunayed', 'riderType': 'motorcycle', 'vehicleDescription': null}, 200,
@@ -40,13 +41,12 @@ ApiClient api({required Map<String, Object?> mountainStats, required Map<String,
       {'id': mountain, 'name': 'Mountain Riders', 'role': 'Member', 'memberCount': 248},
       {'id': city, 'name': 'City Cyclists', 'role': 'Leader', 'memberCount': 3},
     ], 'nextCursor': null}),
-    ('GET', '/v1/communities/$mountain/rides' || '/v1/communities/$city/rides') => json({'role': 'Member', 'rides': [], 'nextCursor': null}),
-    ('GET', '/v1/communities/$mountain/rides/history') => json({'role': 'Member', 'rides': [
-      entry('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', mountain, distance: 42300), entry('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2', mountain),
+    ('GET', '/v1/me/rides') => json({'rides': [], 'nextCursor': null}),
+    ('GET', '/v1/me/rides/history') => json({'rides': [
+      for (final e in [entry('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', mountain, distance: 42300), entry('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2', mountain)])
+        {...e, 'community': {'id': mountain, 'name': 'Mountain Riders', 'role': 'Member'}},
     ], 'nextCursor': null}),
-    ('GET', '/v1/communities/$city/rides/history') => json({'role': 'Leader', 'rides': [], 'nextCursor': null}),
-    ('GET', '/v1/communities/$mountain/rides/history/stats') => json(mountainStats),
-    ('GET', '/v1/communities/$city/rides/history/stats') => json(cityStats),
+    ('GET', '/v1/me/rides/history/stats') => json(totals),
     _ => json({'statusCode': 404}, 404),
   }));
 
@@ -70,20 +70,20 @@ void main() {
   });
 
   testWidgets('Profile adds up the distance riders recorded, and says which rides it covers', (tester) async {
-    await open(tester, api(mountainStats: stats(2, 1, 42300), cityStats: stats(1, 1, 18000)), const ProfileScreen());
+    await open(tester, api(totals: stats(3, 2, 60300)), const ProfileScreen());
     expect(find.text('60'), findsOneWidget);
     expect(find.text('3'), findsOneWidget);
     expect(find.text('Distance counts the 2 of 3 rides where you shared your location.'), findsOneWidget);
   });
 
   testWidgets('with no distance recorded, Profile shows "—" rather than 0 km', (tester) async {
-    await open(tester, api(mountainStats: stats(2, 0, 0), cityStats: stats(0, 0, 0)), const ProfileScreen());
+    await open(tester, api(totals: stats(2, 0, 0)), const ProfileScreen());
     expect(find.text('—'), findsOneWidget);
     expect(find.text('Distance counts the location you share on rides.'), findsOneWidget);
   });
 
   testWidgets('past ride cards show the distance when it was recorded', (tester) async {
-    await open(tester, api(mountainStats: stats(2, 1, 42300), cityStats: stats(0, 0, 0)), const RidesScreen());
+    await open(tester, api(totals: stats(2, 1, 42300)), const RidesScreen());
     await tester.tap(find.text('Past'));
     await tester.pumpAndSettle();
     expect(find.text('Dec 15 · 1h 20m · 42 km'), findsOneWidget);
