@@ -1,0 +1,53 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:groupify/api/api_client.dart';
+import 'package:groupify/auth/auth_controller.dart';
+import 'package:groupify/main.dart';
+import 'package:groupify/screens/home_screen.dart';
+import 'package:groupify/screens/ride_screen.dart';
+import 'package:groupify/screens/shell.dart';
+import 'package:groupify/theme.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'counts_test.dart' as counts;
+import 'going_test.dart' as going;
+import 'names_test.dart' as names;
+import 'ride_details_test.dart' as details;
+
+/// A small phone with large system text: nothing may overflow (overflow throws in tests).
+Future<void> small(WidgetTester tester, ApiClient api, Widget screen, {bool scroll = true}) async {
+  await tester.binding.setSurfaceSize(const Size(320, 568));
+  addTearDown(() => tester.binding.setSurfaceSize(null));
+  await tester.pumpWidget(AuthScope(auth: AuthController(api: api), child: MaterialApp(theme: buildTheme(),
+    builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.6)), child: child!),
+    home: ShellScope(select: (_, {rides}) {}, child: screen is RideScreen ? screen : Scaffold(body: screen,
+      bottomNavigationBar: GroupifyTabBar(current: AppTab.home, onSelect: (_) {}))))));
+  await tester.pumpAndSettle();
+  if (scroll) {
+    // Every part of the page is laid out once on the way down.
+    for (var i = 0; i < 12; i++) {
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, -300));
+      await tester.pumpAndSettle();
+    }
+  }
+  expect(tester.takeException(), isNull);
+}
+
+void main() {
+  testWidgets('Home fits a small phone with large text, live or not', (tester) async {
+    await small(tester, counts.api(), const HomeScreen());
+  });
+
+  testWidgets('Ride details fits a small phone with large text: live, planned and finished', (tester) async {
+    await small(tester, names.api([]), RideScreen(community: names.community, rideId: names.live));
+    await small(tester, details.api([]), RideScreen(community: details.community, rideId: going.planned));
+    await small(tester, names.api([]), RideScreen(community: names.community, rideId: names.done));
+  });
+
+  testWidgets('the Start Ride sheet fits a small phone with large text', (tester) async {
+    await small(tester, details.api([]), RideScreen(community: details.community, rideId: going.planned), scroll: false);
+    await tester.tap(find.widgetWithText(FilledButton, 'Start Ride'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ready to roll out?'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+}

@@ -105,14 +105,14 @@ void main() {
     final server = GoingServer();
     await open(tester, server.api(), RideScreen(community: community, rideId: planned));
     expect(find.text('Planned'), findsOneWidget);
-    expect(find.text(' · 1 participant'), findsOneWidget);
+    expect(find.text('1 going.'), findsOneWidget);
     expect(find.text('Participants (1)'), findsOneWidget);
 
     await tester.tap(find.text("I'm going"));
     await tester.pumpAndSettle();
     expect(server.going, isTrue);
     expect(find.text('Going'), findsOneWidget);
-    expect(find.text(' · 2 participants'), findsOneWidget);
+    expect(find.text('2 going.'), findsOneWidget);
     expect(find.text("Can't make it"), findsOneWidget);
     await tester.tap(find.text('Participants (2)'));
     await tester.pumpAndSettle();

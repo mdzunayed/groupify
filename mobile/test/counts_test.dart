@@ -172,13 +172,16 @@ void main() {
 
   testWidgets('Ride Details counts the participants of a live ride', (tester) async {
     await open(tester, RideScreen(community: Community(id: mountain, name: 'Mountain Riders', role: CommunityRole.member), rideId: hills));
-    expect(find.text(' · 18 participants'), findsOneWidget);
+    // The formation's caption counts them (design page 25), as does the Participants tab.
+    expect(find.text('18 riders joined.'), findsOneWidget);
+    expect(find.text('Participants (18)'), findsOneWidget);
   });
 
   testWidgets('Ride Details names the community of a planned ride, which nobody can join yet', (tester) async {
     await open(tester, RideScreen(community: Community(id: mountain, name: 'Mountain Riders', role: CommunityRole.member),
       rideId: planned));
-    expect(find.text(' · Mountain Riders'), findsOneWidget);
+    expect(find.text('Starts when the group is ready · Mountain Riders'), findsOneWidget);
+    expect(find.text('Nobody is going yet.'), findsOneWidget);
     expect(find.textContaining('participant'), findsNothing);
   });
 }

@@ -6,10 +6,13 @@ enum StopKind { start, breakpoint, destination }
 
 /// One stop on a [RouteLine]: its name and a short line under it ("Start · 7:00 AM", "Breakpoint 1", "Destination").
 class RouteStopItem {
-  const RouteStopItem({required this.name, required this.kind, this.detail});
+  const RouteStopItem({required this.name, required this.kind, this.detail, this.trailing});
   final String name;
   final StopKind kind;
   final String? detail;
+
+  /// An action for this stop, such as a remove button. It keeps its own semantics.
+  final Widget? trailing;
 }
 
 /// The route as a line (design pages 21 and 23): a start dot, hollow breakpoint dots and a destination flag, joined in
@@ -29,12 +32,13 @@ class RouteLine extends StatelessWidget {
         ])),
         const SizedBox(width: Space.md),
         Expanded(child: Padding(padding: EdgeInsets.only(bottom: i < stops.length - 1 ? (dense ? Space.sm : Space.md) : 0),
-          child: Semantics(container: true, label: '${_kindLabel(stops[i].kind)}: ${stops[i].name}'
-              '${stops[i].detail == null ? '' : ', ${stops[i].detail}'}', excludeSemantics: true,
+          child: Semantics(container: true, label: '${stops[i].name}, ${stops[i].detail ?? _kindLabel(stops[i].kind)}', excludeSemantics: true,
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(stops[i].name, style: AppText.title, maxLines: 2, overflow: TextOverflow.ellipsis),
-              if (stops[i].detail != null) Text(stops[i].detail!, style: AppText.muted),
+              Text(stops[i].name, style: AppText.title.copyWith(fontSize: 14), maxLines: 2, overflow: TextOverflow.ellipsis),
+              if (stops[i].detail != null) Text(stops[i].detail!, style: AppText.muted.copyWith(fontSize: 12)),
             ])))),
+        if (stops[i].trailing != null) Padding(padding: EdgeInsets.only(bottom: i < stops.length - 1 ? Space.xs : 0),
+          child: Align(alignment: Alignment.topCenter, child: stops[i].trailing)),
       ])),
     ]);
   }

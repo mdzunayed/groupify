@@ -50,6 +50,9 @@ String monthYear(DateTime month) => '${_months[month.month - 1]} ${month.year}';
 
 String shortDate(DateTime time) => '${_months[time.month - 1]} ${time.day}';
 
+/// "Sun, Jan 17" in the device timezone.
+String fullDay(DateTime time) => '${_days[time.weekday - 1]}, ${shortDate(time)}';
+
 /// "Jan 14, 2027 at 7:05 PM" in the device timezone, for deadlines.
 String fullDateTime(DateTime time) {
   final hour = time.hour % 12 == 0 ? 12 : time.hour % 12;
@@ -281,17 +284,22 @@ class HeroHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final top = MediaQuery.paddingOf(context).top;
-    return SizedBox(height: height + top, child: Stack(fit: StackFit.expand, children: [
-      RideArt(seed: seed, alignment: Alignment.bottomCenter),
-      if (overlay != null) ...[
-        const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
-          colors: [Colors.transparent, AppColors.shadow, AppColors.nightGlass], stops: [0.3, 0.6, 1]))),
-        Positioned(left: Space.lgPlus, right: Space.lgPlus, bottom: Space.lg, child: overlay!),
+    // Below the buttons, so a long title or large text grows the header instead of running under them.
+    const buttons = 64.0;
+    return Stack(children: [
+      Positioned.fill(child: RideArt(seed: seed, alignment: Alignment.bottomCenter)),
+      if (overlay == null) SizedBox(height: height + top, width: double.infinity)
+      else ...[
+        const Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter,
+          end: Alignment.bottomCenter, colors: [Colors.transparent, AppColors.shadow, AppColors.nightGlass], stops: [0.3, 0.6, 1])))),
+        Padding(padding: EdgeInsets.fromLTRB(Space.lgPlus, top + buttons, Space.lgPlus, Space.lg), child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: height - buttons - Space.lg, minWidth: double.infinity),
+          child: Align(alignment: Alignment.bottomLeft, child: overlay))),
       ],
       Positioned(top: top + Space.sm, left: Space.md, child: onBack == null ? const SizedBox()
           : RoundIcon(icon: Icons.arrow_back, label: 'Back', onPressed: onBack, translucent: true)),
       if (menu != null) Positioned(top: top + Space.sm, right: Space.md, child: menu!),
-    ]));
+    ]);
   }
 }
 
@@ -355,10 +363,13 @@ class SubHeading extends StatelessWidget {
   final Widget? trailing;
 
   @override
-  Widget build(BuildContext context) => Row(children: [
-    Expanded(child: Semantics(header: true, child: Text(text, style: AppText.section))),
-    ?trailing,
-  ]);
+  Widget build(BuildContext context) {
+    final heading = Semantics(header: true, child: Text(text, style: AppText.section));
+    if (trailing == null) return SizedBox(width: double.infinity, child: heading);
+    // The action moves under the heading when both do not fit, as on a small phone with large text.
+    return SizedBox(width: double.infinity, child: Wrap(alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center, children: [heading, trailing!]));
+  }
 }
 
 /// A dashed rounded outline, for locked tiles, unsent messages and "Add Breakpoint".

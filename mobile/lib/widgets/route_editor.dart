@@ -252,14 +252,16 @@ class RoutePlannerState extends State<RoutePlanner> {
             ChoiceChip(
               selected: _target == target,
               onSelected: widget.enabled && (target == RouteTarget.destination || draft.canAddBreakpoint) ? (_) => setState(() => _target = target) : null,
-              avatar: Icon(icon, size: 18, color: _target == target ? AppColors.onBrand : AppColors.brand),
+              avatar: Icon(icon, size: 18, color: _target == target ? Colors.white : AppColors.text),
               label: Text(label),
               showCheckmark: false,
-              selectedColor: AppColors.brand,
-              backgroundColor: AppColors.accentSoft,
-              side: BorderSide.none,
-              labelStyle: TextStyle(fontFamily: 'Montserrat', fontWeight: FontWeight.w700,
-                color: _target == target ? AppColors.onBrand : AppColors.brand),
+              // Design page 22: the chosen kind is ink, the other outlined.
+              selectedColor: AppColors.ink,
+              backgroundColor: AppColors.surface,
+              side: BorderSide(color: _target == target ? AppColors.ink : AppColors.iconMuted),
+              shape: const StadiumBorder(),
+              labelStyle: TextStyle(fontFamily: AppText.sans, fontWeight: FontWeight.w700,
+                color: _target == target ? Colors.white : AppColors.text),
             ),
         ]),
         const SizedBox(height: Space.md),
@@ -345,14 +347,15 @@ class RouteStopList extends StatelessWidget {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Row(children: [
         Expanded(child: SubHeading('Stops (${stops.length})')),
-        if (stops.length > 1) Text(byRoad ? '${km(roads.fold(0.0, (total, road) => total + road!.km))} by road'
-            : '${km(draft.directKmTotal)} straight-line', style: AppText.muted),
+        if (stops.length > 1) Flexible(child: Text(byRoad ? '${km(roads.fold(0.0, (total, road) => total + road!.km))} by road'
+            : '${km(draft.directKmTotal)} straight-line', textAlign: TextAlign.end, style: AppText.figure.copyWith(fontSize: 20))),
       ]),
       const SizedBox(height: Space.sm),
       if (stops.isEmpty) const Text('No stops yet. Set where the ride ends, then add breakpoints on the way.', style: AppText.muted),
       for (var i = 0; i < breakpoints.length; i++) _StopRow(
-        badge: Text('${i + 1}', style: const TextStyle(fontFamily: 'Montserrat', fontWeight: FontWeight.w700, color: Colors.white)),
-        color: AppColors.brand,
+        badge: Text('${i + 1}', style: const TextStyle(fontFamily: AppText.barlow, fontSize: 17, fontWeight: FontWeight.w700,
+          color: AppColors.brandText)),
+        color: AppColors.accentSoft,
         label: 'Breakpoint ${i + 1}',
         name: breakpoints[i].name,
         detail: '${coordinates(breakpoints[i])}${leg(i)}',
@@ -360,16 +363,16 @@ class RouteStopList extends StatelessWidget {
           (name) => draft.nameBreakpoint(i, name)) : null,
         actions: [
           IconButton(tooltip: 'Move breakpoint ${i + 1} earlier', onPressed: enabled && i > 0 ? () => draft.moveBreakpoint(i, i - 1) : null,
-            icon: const Icon(Icons.arrow_upward)),
+            icon: const Icon(Icons.keyboard_arrow_up)),
           IconButton(tooltip: 'Move breakpoint ${i + 1} later', onPressed: enabled && i < breakpoints.length - 1 ? () => draft.moveBreakpoint(i, i + 1) : null,
-            icon: const Icon(Icons.arrow_downward)),
+            icon: const Icon(Icons.keyboard_arrow_down)),
           IconButton(tooltip: 'Remove breakpoint ${i + 1}', onPressed: enabled ? () => draft.removeBreakpoint(i) : null,
             icon: const Icon(Icons.close)),
         ],
       ),
       if (draft.destination != null) _StopRow(
-        badge: const Icon(Icons.flag, size: 16, color: Colors.white),
-        color: AppColors.text,
+        badge: const Icon(Icons.flag_outlined, size: 18, color: Colors.white),
+        color: AppColors.brand,
         label: 'Destination',
         name: draft.destination!.name,
         detail: '${coordinates(draft.destination!)}${leg(stops.length - 1)}',
@@ -403,7 +406,7 @@ class _StopRow extends StatelessWidget {
     final title = name ?? label;
     final caption = name == null ? detail : '$label · $detail';
     return Padding(padding: const EdgeInsets.symmetric(vertical: Space.xs), child: Row(children: [
-      Container(width: 30, height: 30, alignment: Alignment.center, decoration: BoxDecoration(color: color, shape: BoxShape.circle), child: badge),
+      Container(width: 32, height: 32, alignment: Alignment.center, decoration: BoxDecoration(color: color, shape: BoxShape.circle), child: badge),
       const SizedBox(width: Space.sm),
       Expanded(child: Semantics(
         button: onName != null,
@@ -502,7 +505,7 @@ class _TileMap extends StatelessWidget {
     return Semantics(
       label: 'Route map with ${draft.breakpoints.length} breakpoints${draft.destination == null ? '' : ' and a destination'}. '
           'Use Enter coordinates to add a stop. ${MapImagery.credit}',
-      child: ClipRRect(borderRadius: BorderRadius.circular(Radii.xl), child: SizedBox(height: 320, child: ExcludeSemantics(child: FlutterMap(
+      child: ClipRRect(borderRadius: BorderRadius.circular(Radii.card), child: SizedBox(height: 320, child: ExcludeSemantics(child: FlutterMap(
         mapController: controller,
         options: MapOptions(
           onMapReady: onReady,
@@ -528,11 +531,13 @@ class _TileMap extends StatelessWidget {
                   pattern: StrokePattern.dotted(spacingFactor: 2)),
           ]),
           MarkerLayer(markers: [
+            // Numbered rings for breakpoints and an ink pin for the destination (design page 22).
             for (var i = 0; i < breakpoints.length; i++) Marker(point: at(breakpoints[i]), width: 32, height: 32, child: _Pin(
-              color: AppColors.brand,
-              child: Text('${i + 1}', style: const TextStyle(fontFamily: 'Montserrat', fontSize: 13, fontWeight: FontWeight.w700, color: Colors.white)))),
-            if (draft.destination != null) Marker(point: at(draft.destination!), width: 32, height: 32,
-              child: const _Pin(color: AppColors.text, child: Icon(Icons.flag, size: 16, color: Colors.white))),
+              color: AppColors.surface, ring: AppColors.brand,
+              child: Text('${i + 1}', style: const TextStyle(fontFamily: AppText.barlow, fontSize: 16, fontWeight: FontWeight.w700,
+                color: AppColors.brandText)))),
+            if (draft.destination != null) Marker(point: at(draft.destination!), width: 36, height: 36,
+              child: const _Pin(color: AppColors.ink, child: Icon(Icons.flag, size: 18, color: Colors.white))),
           ]),
           const MapCredits(dark: false),
         ],
@@ -542,13 +547,14 @@ class _TileMap extends StatelessWidget {
 }
 
 class _Pin extends StatelessWidget {
-  const _Pin({required this.color, required this.child});
+  const _Pin({required this.color, required this.child, this.ring = Colors.white});
   final Color color;
+  final Color ring;
   final Widget child;
 
   @override
   Widget build(BuildContext context) => Container(alignment: Alignment.center,
-    decoration: BoxDecoration(color: color, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 3),
+    decoration: BoxDecoration(color: color, shape: BoxShape.circle, border: Border.all(color: ring, width: 3),
       boxShadow: const [BoxShadow(color: AppColors.shadowSoft, blurRadius: 6, offset: Offset(0, 2))]),
     child: child);
 }

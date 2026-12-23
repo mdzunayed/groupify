@@ -183,11 +183,11 @@ void main() {
     await open(tester, api([]), RideScreen(community: community, rideId: live));
     expect(find.text('Ride Activity'), findsOneWidget);
     expect(find.text('Ride started'), findsOneWidget);
-    // The rider who planned the ride leads it, as in design 09.
-    expect(find.text('Ride Leader'), findsNWidgets(2));
-    expect(find.bySemanticsLabel('Rohan M., Ride Leader'), findsOneWidget);
-    // The design's gold crown beside the Ride Leader's name.
-    expect(find.descendant(of: find.bySemanticsLabel('Rohan M., Ride Leader'), matching: find.byType(Crown)), findsOneWidget);
+    // The rider who planned the ride leads it: first in the formation with the gold crown, and named under it (page 25).
+    expect(find.text('3 riders joined. Rohan M. is leading.'), findsOneWidget);
+    final formation = find.bySemanticsLabel(RegExp(r'^Formation: Rohan M\., '));
+    expect(formation, findsOneWidget);
+    expect(find.descendant(of: formation, matching: find.byType(Crown)), findsOneWidget);
     expect(find.text('Your Community'), findsOneWidget);
     await tester.tap(find.text('Participants (3)'));
     await tester.pumpAndSettle();
@@ -199,8 +199,10 @@ void main() {
 
   testWidgets('a finished ride counts riders who are no longer members without naming them', (tester) async {
     await open(tester, api([]), RideScreen(community: community, rideId: done));
-    // Its planner has left the community, so there is no Ride Leader to show.
-    expect(find.text('Ride Leader'), findsNothing);
+    // Its planner has left the community, so nobody is named as its leader.
+    expect(find.text('3 riders joined.'), findsOneWidget);
+    expect(find.textContaining('leads this ride'), findsNothing);
+    expect(find.textContaining('is leading'), findsNothing);
     await tester.tap(find.text('Participants (3)'));
     await tester.pumpAndSettle();
     expect(find.text('Rohan M.'), findsOneWidget);
@@ -209,8 +211,7 @@ void main() {
 
   testWidgets('a planned ride shows who will lead it, and nobody is going yet', (tester) async {
     await open(tester, api([]), RideScreen(community: community, rideId: planned));
-    expect(find.bySemanticsLabel('Zunayed, you, Ride Leader'), findsOneWidget);
-    expect(find.text('Zunayed (you)'), findsOneWidget);
+    expect(find.text('Nobody is going yet. You lead this ride.'), findsOneWidget);
     await tester.tap(find.text('Participants'));
     await tester.pumpAndSettle();
     expect(find.text('Nobody is going yet'), findsOneWidget);

@@ -22,13 +22,13 @@ waits 5 s and captures a 1100×915 screenshot. Re-create it in a scratch folder 
 - [x] 3. Home and tab bar (poster, locked quick actions that explain, static map card, Leaders-plan sheet, session-ended card)
 - [x] 4. Groups (patch cards, role chip only where the rider leads, Start a community sheet with the amber retry notice,
       Community details with the overlapping patch, Joined label, Next out road-sign rows, crowned member avatars)
-- [ ] 5. Rides (Rides tab, Create Ride, route planner, Ride details, action bar, Start Ride sheet)
+- [x] 5. Rides (Rides tab, Create Ride, route planner, Ride details, action bar, Start Ride sheet)
 - [ ] 6. Live ride, SOS, PTT, chat
 - [ ] 7. Profile and Settings
 - [ ] 8. Sign in
 - [ ] Final: full `flutter analyze` + `flutter test`, report
 
-Last finished step: **4**.
+Last finished step: **5**.
 
 ## Where the app differs from the PDF, and why
 
@@ -59,6 +59,22 @@ Last finished step: **4**.
   built as SVG in code, so patches are not limited to four.
 - **Avatars without a picture** (p. 19): two initials from the rider's own name on one of seven dark discs picked by account
   id, all ≥ 4.5:1 with white. A rider with no name gets the person icon, not invented initials.
+- **Ride details hero** (pp. 23, 25): the PDF adds the vehicle type to the hero line; the app shows "when · community" and
+  keeps the type out of the hero, because untitled rides already use it as their name.
+- **Ride Leader section**: the separate Leader card is gone; the formation caption says who leads ("Rohan M. leads this
+  ride." / "You lead this ride." / "N riders joined. X is leading.") and the crown marks the Leader in the strip.
+- **Route line** (pp. 21, 23): the PDF starts with a "Start" point. The backend stores only breakpoints and a destination,
+  so the first stop is "Breakpoint 1" with the start marker, and no start place is invented.
+- **Finished ride** (pp. 26, 27 differ): page 26 shows a note and no buttons, page 27 a disabled bar. The app uses page 26:
+  the "This ride has finished" note at the top of Overview, and no action bar.
+- **Rides cards** (p. 20): the rider count stays on the detail line ("18 joined · Mountain Riders") rather than beside the
+  time, so the time line never wraps on small phones.
+- **Start Ride sheet** (p. 24): "all 18 riders" becomes "live for your community", because the app does not know how many
+  riders will see it; the facts list only what has loaded (going count, saved route, location note).
+- **Route planner** (pp. 21–22): restyled (ink chips, numbered pins, Barlow figure), with its existing strings and controls
+  kept, since tests and riders rely on them.
+- **Section headings** with an action ("The route" / "Edit the route") put the action under the heading when both do not
+  fit, as on a 320 px phone with large text.
 - **Artwork** was already unzipped at `design/groupify-artwork/groupify-artwork/` (no zip file). `desert.svg` is "Canyon".
 
 ## Tests changed and why
@@ -88,3 +104,19 @@ Last finished step: **4**.
   community patch is labelled; Members keep My Rides and do not see Plan Ride.
 - `shared_pieces_test.dart`: UUIDs that differ in a few characters get different patches and roads (the hash now mixes its
   bits; before, two such communities got the same patch).
+- `counts_test.dart`: Ride details no longer prints " · 18 participants" in the header; the count is in the formation
+  caption ("18 riders joined.") and the Participants tab ("Participants (18)"). A planned ride with nobody going reads
+  "Nobody is going yet." under "Starts when the group is ready · Mountain Riders".
+- `going_test.dart`: the going count is read from the formation caption ("1 going." / "2 going.") instead of the old
+  header line. No going test tapped Start Ride, so the new confirm step (4.4) is covered in `ride_details_test.dart`.
+- `names_test.dart`: the Leader's name moves from the old Leader card into the caption ("3 riders joined. Rohan M. is
+  leading."); the formation strip's label starts with the Leader and the crown is inside it; a finished ride says "3 riders
+  joined." and never calls anyone leading; the rider's own planned ride says "You lead this ride."
+- `road_test.dart` and `stop_names_test.dart`: route stops now read "Lakeview Point, Destination · 18 km by road from stop 1"
+  and "Breakpoint 2 · N km from stop 1" (page 23 route line) in place of the old one-line labels. The checks still require
+  the stop names, the order and the by-road wording.
+- New `ride_details_test.dart`: Start Ride asks first, "Not yet" sends nothing and confirming sends one start (4.4); a
+  manager's "I'm going" is the quiet FilledButton style (4.4); "This ride has finished" is a label, not a button, and a
+  finished ride has no action bar (4.10).
+- New `layout_test.dart`: Home, Ride details (live, planned, finished) and the Start Ride sheet render at 320×568 with text
+  at 1.6× without overflow. Live ride and SOS confirm get the same check in step 6.
