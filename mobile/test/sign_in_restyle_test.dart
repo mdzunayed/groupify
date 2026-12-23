@@ -9,8 +9,10 @@ import 'package:groupify/widgets/ride_art.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'account_test.dart' as account;
+import 'theme_test.dart' show contrast;
 
-Future<account.AuthServer> openSignIn(WidgetTester tester, {Size size = const Size(430, 932), bool lifecycle = true}) async {
+Future<account.AuthServer> openSignIn(WidgetTester tester, {Size size = const Size(430, 932), bool lifecycle = true,
+    Brightness brightness = Brightness.light}) async {
   await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
   FlutterSecureStorage.setMockInitialValues({});
@@ -18,7 +20,7 @@ Future<account.AuthServer> openSignIn(WidgetTester tester, {Size size = const Si
   final server = account.AuthServer();
   late final AuthController auth;
   auth = AuthController(api: server.api(() => auth.token));
-  await tester.pumpWidget(AuthScope(auth: auth, child: MaterialApp(theme: buildTheme(), home: SignInScreen(lifecycle: lifecycle))));
+  await tester.pumpWidget(AuthScope(auth: auth, child: MaterialApp(theme: buildTheme(brightness), home: SignInScreen(lifecycle: lifecycle))));
   await tester.pumpAndSettle();
   return server;
 }
@@ -130,5 +132,29 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Verify & Continue'));
     await tester.pumpAndSettle();
     expect(server.requests.last.url.path, '/v1/auth/verify');
+  });
+
+  testWidgets('in dark, the forms show the logo drawn for dark grounds and fields keep a visible edge (page 61)', (tester) async {
+    bool logo(Widget w, String ground) => w is BrandArt && w.asset == 'assets/art/brand/logo-on-$ground.svg';
+    await openSignIn(tester, brightness: Brightness.dark);
+    for (final open in ['Already have an account? Log in', 'Recover a deactivated account', 'Back to log in',
+        'New to Groupify? Create an account']) {
+      await tester.tap(find.text(open, findRichText: true));
+      await tester.pumpAndSettle();
+      expect(find.byWidgetPredicate((w) => logo(w, 'dark')), findsOneWidget, reason: open);
+      expect(find.byWidgetPredicate((w) => logo(w, 'light')), findsNothing, reason: open);
+      expect(find.bySemanticsLabel('Groupify'), findsOneWidget);
+    }
+    // The field's resting edge stands out from the dark sheet at 3:1 or more, as non-text contrast asks.
+    final field = Theme.of(tester.element(find.byType(TextField).first)).inputDecorationTheme;
+    final edge = (field.enabledBorder! as OutlineInputBorder).borderSide.color;
+    expect(edge, GColors.dark.iconMuted);
+    expect(contrast(edge, GColors.dark.surface), greaterThanOrEqualTo(3));
+
+    // The light theme keeps the ink logo.
+    await openSignIn(tester);
+    await tester.tap(find.text('Get Started'));
+    await tester.pumpAndSettle();
+    expect(find.byWidgetPredicate((w) => logo(w, 'light')), findsOneWidget);
   });
 }

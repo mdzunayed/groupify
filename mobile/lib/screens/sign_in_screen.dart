@@ -143,8 +143,10 @@ class _SignInScreenState extends State<SignInScreen> {
               Align(alignment: Alignment.centerLeft, child: IconButton(tooltip: 'Back', icon: const Icon(Icons.arrow_back),
                 onPressed: _busy ? null : () => _mode == _Mode.recover ? _switch(_Mode.login) : _back(auth))),
               const SizedBox(height: Space.md),
-              const Align(alignment: Alignment.centerLeft,
-                child: BrandArt('assets/art/brand/logo-on-light.svg', width: 48, fit: BoxFit.contain, semanticLabel: 'Groupify')),
+              // The ink logo disappears on the dark sheet (page 61), so dark takes the logo drawn for dark grounds.
+              Align(alignment: Alignment.centerLeft, child: BrandArt(
+                Theme.of(context).brightness == Brightness.dark ? 'assets/art/brand/logo-on-dark.svg' : 'assets/art/brand/logo-on-light.svg',
+                width: 48, fit: BoxFit.contain, semanticLabel: 'Groupify')),
               const SizedBox(height: Space.lg),
               Semantics(header: true, child: Text(title, style: AppText.display)),
               const SizedBox(height: Space.sm),

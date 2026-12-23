@@ -227,4 +227,49 @@ void main() {
     expect(find.text('Unable to check your session.'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('register, log in, recover and the code sheet fit a small phone with large text in dark', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 568));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    FlutterSecureStorage.setMockInitialValues({});
+    final server = account.AuthServer();
+    late final AuthController auth;
+    auth = AuthController(api: server.api(() => auth.token));
+    await tester.pumpWidget(AuthScope(auth: auth, child: MaterialApp(theme: buildTheme(Brightness.dark),
+      builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.6)), child: child!),
+      home: const SignInScreen(lifecycle: true))));
+    await tester.pumpAndSettle();
+    Future<void> open(String text) async {
+      await tester.scrollUntilVisible(find.text(text, findRichText: true), 200, scrollable: find.byType(Scrollable).first);
+      await tester.tap(find.text(text, findRichText: true));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: text);
+    }
+    Future<void> scrollDown() async {
+      for (var i = 0; i < 6; i++) {
+        await tester.drag(find.byType(Scrollable).first, const Offset(0, -300));
+        await tester.pumpAndSettle();
+      }
+      expect(tester.takeException(), isNull);
+    }
+    await open('Get Started');
+    expect(find.text('Join the ride.'), findsOneWidget);
+    await scrollDown();
+    await open('Already have an account? Log in');
+    await open('Recover a deactivated account');
+    // The list keeps its place when the form changes, so the headline is scrolled back to.
+    await tester.scrollUntilVisible(find.text('Pick up where you left off.'), -200, scrollable: find.byType(Scrollable).first);
+    expect(find.text('Pick up where you left off.'), findsOneWidget);
+    await scrollDown();
+    await open('Back to log in');
+    for (final (label, value) in [('Username', 'zunayed'), ('Password', account.password)]) {
+      await tester.scrollUntilVisible(find.widgetWithText(TextField, label), 200, scrollable: find.byType(Scrollable).first);
+      await tester.enterText(find.widgetWithText(TextField, label), value);
+    }
+    await tester.scrollUntilVisible(find.widgetWithText(FilledButton, 'Send OTP'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.widgetWithText(FilledButton, 'Send OTP'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enter your code'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

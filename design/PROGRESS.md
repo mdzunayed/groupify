@@ -54,11 +54,13 @@ fonts and artwork in light and dark, using the fake APIs of the widget tests. Ru
       picture is a confirm sheet too, so no dialog is left in the app. The road credit on a saved route's drawing sits
       under it, whole, rather than over the stops and cut off at the card's edge. Dark pass on Profile, Settings,
       account closure and Saved Routes (pages 70–72), which took the tokens in step 1
-- [ ] 8. Sign in
+- [x] 8. Sign in: dark pass on register, log in, recover and the code sheet (page 61). Fields keep their iconMuted
+      edge on the dark sheet, and the form shows the logo drawn for dark grounds in dark (the ink logo disappeared there).
+      Splash and Welcome are night in both themes and took the new art in step 2
 - [ ] 9. Motion
 - [ ] Final: full analyze and test, report
 
-Last finished step: **7**.
+Last finished step: **8**.
 
 ### Notes for the next session
 
@@ -104,6 +106,10 @@ Last finished step: **7**.
 - Profile, pages 57 and 72: Saved Routes keeps v1's drawing of each route's real stops (a v1 decision) rather than
   the design's road-art cards; the Geoapify and OpenStreetMap credit sits under the drawing.
 - Settings: the remove-picture sheet keeps "Keep" as its cancel label; the delete-route sheet uses page 58's "Keep it".
+- Sign in, pages 6–8 and 61: v2 draws each form under a road poster (alpine, dusk, night) with the back arrow and
+  wordmark on the art and the form on a sheet. The task's list of v2 changes names posters for Home and Ride details
+  only, so the forms keep v1's layout (the road at the bottom, giving way to the keyboard, short screens and large
+  text) and took the dark pass. Left for the owner to decide. The fields stay username and password, as in v1.
 - Groups, page 18: the search and + buttons keep their v1 behaviour (search filters My Communities; there is no
   community search for Discover to use).
 
@@ -151,6 +157,10 @@ Last finished step: **7**.
   taps "Keep it" first and checks the route stays, then deletes as before.
 - `layout_test`: new case for Profile, Settings, Saved Routes and the delete sheet at 320×568 with 1.6× text in dark;
   it also checks the road credit is shown whole, under the drawing.
+- `sign_in_restyle_test`: new test that in dark every form shows the dark-ground logo (still read as "Groupify"), the
+  light theme keeps the ink logo, and a field's resting edge is iconMuted at 3:1 or more over the dark sheet.
+  `openSignIn` takes an optional brightness; existing calls are unchanged.
+- `layout_test`: new case for register, log in, recover and the code sheet at 320×568 with 1.6× text in dark.
 - `home_test`, `live_restyle_test`, `profile_restyle_test`, `ride_details_test`, `shared_pieces_test`: token references
   moved from `AppColors.x` to `GColors.light.x` (the tests run in the light theme). No check changed.
 
