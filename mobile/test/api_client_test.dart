@@ -59,6 +59,36 @@ void main() {
     await expectLater(api.communities(), throwsA(isA<ApiException>().having((e) => e.kind, 'kind', ApiFailure.network)));
   });
 
+  test('bootstrap runs once per session: concurrent callers share it, a failure is retried, a new session asks again', () async {
+    var session = 'token-a', status = 503, bootstraps = 0;
+    final api = ApiClient(baseUrl: 'https://api.test', tokenProvider: () => session, client: MockClient((request) async {
+      switch (request.url.path) {
+        case '/v1/accounts/bootstrap':
+          bootstraps++;
+          return status == 200 ? json({'accountId': 'acct-$session'}) : json({'statusCode': status}, status);
+        case '/v1/me/communities':
+          return json({'communities': [], 'nextCursor': null});
+      }
+      return json({}, 404);
+    }));
+
+    // Home, Groups, Rides, Profile and Settings all load at sign-in.
+    final failed = await Future.wait([for (var i = 0; i < 5; i++) loadOverview(api).then<Object?>((_) => null, onError: (Object e) => e)]);
+    expect(bootstraps, 1);
+    expect(failed, everyElement(isA<ApiException>().having((e) => e.kind, 'kind', ApiFailure.unavailable)));
+
+    status = 200;
+    await Future.wait([for (var i = 0; i < 5; i++) loadOverview(api)]);
+    expect(bootstraps, 2);
+    expect(api.appAccountId, 'acct-token-a');
+    await loadOverview(api);
+    expect(bootstraps, 2);
+
+    session = 'token-b';
+    expect(await api.bootstrap(), 'acct-token-b');
+    expect(bootstraps, 3);
+  });
+
   test('a missing profile reads as null', () async {
     final api = ApiClient(baseUrl: 'https://api.test', tokenProvider: () => 'token', client: MockClient((_) async => json({}, 404)));
     expect(await api.profile(), isNull);
@@ -99,6 +129,68 @@ void main() {
     expect(sent['PUT /v1/communities/$community/rides/r1/route'], {'expectedRevision': 1,
       'destination': {'latitude': 24.3636, 'longitude': 91.7558, 'name': 'Lakeview Point'},
       'breakpoints': [{'latitude': 23.8, 'longitude': 90.4}, {'latitude': 23.9, 'longitude': 90.5, 'name': 'Riverside Cafe'}]});
+  });
+
+  test('tabs that read the community and ride lists together share one request each; a later read asks again', () async {
+    final seen = <String>[];
+    var session = 'token-a';
+    final api = ApiClient(baseUrl: 'https://api.test', tokenProvider: () => session, client: MockClient((request) async {
+      seen.add(request.url.path);
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      return switch (request.url.path) {
+        '/v1/me/communities' => json({'communities': [{'id': community, 'name': 'Mountain Riders', 'role': 'Member'}], 'nextCursor': null}),
+        _ => json({'role': 'Member', 'rides': [], 'nextCursor': null}),
+      };
+    }));
+    final together = await Future.wait([api.communities(), api.communities(), api.communities()]);
+    expect(together.map((page) => page.items.single.name).toSet(), {'Mountain Riders'});
+    await Future.wait([api.rides(community), api.rides(community)]);
+    expect(seen, ['/v1/me/communities', '/v1/communities/$community/rides']);
+
+    // Pull to refresh is a new read, and another session never gets an answer meant for the last one.
+    await api.communities();
+    final first = api.communities();
+    session = 'token-b';
+    await Future.wait([first, api.communities()]);
+    expect(seen.where((path) => path == '/v1/me/communities'), hasLength(4));
+  });
+
+  test('a failed shared read is not kept, so Retry asks again', () async {
+    var calls = 0;
+    final api = ApiClient(baseUrl: 'https://api.test', tokenProvider: () => 'token', client: MockClient((request) async {
+      calls++;
+      return calls == 1 ? json({'statusCode': 503}, 503) : json({'communities': [], 'nextCursor': null});
+    }));
+    await expectLater(api.communities(), throwsA(isA<ApiException>()));
+    expect((await api.communities()).items, isEmpty);
+    expect(calls, 2);
+  });
+
+  test('in development builds, no answer and a 503 name the call differently; other failures stay plain', () async {
+    ApiClient failing(Future<http.Response> Function() answer) =>
+        ApiClient(baseUrl: 'http://127.0.0.1:3000', tokenProvider: () => 'token', client: MockClient((_) => answer()));
+    Future<ApiException> failure(ApiClient api) async {
+      try {
+        await api.login('test', 'password-123');
+      } on ApiException catch (error) {
+        return error;
+      }
+      fail('login did not fail');
+    }
+
+    final down = await failure(failing(() async => throw http.ClientException('Connection refused')));
+    expect(down.kind, ApiFailure.network);
+    expect(down.message, 'Groupify could not reach its service. Check your connection and that the API is running.\n'
+        '[debug] POST /v1/auth/login to http://127.0.0.1:3000: no response (API down, or blocked by CORS)');
+
+    final busy = await failure(failing(() async => json({'statusCode': 503}, 503)));
+    expect(busy.kind, ApiFailure.unavailable);
+    expect(busy.message, 'The Groupify service is temporarily unavailable. Please try again shortly.\n'
+        '[debug] POST /v1/auth/login to http://127.0.0.1:3000: HTTP 503');
+    expect(busy.message, isNot(contains('token')));
+
+    final refused = await failure(failing(() async => json({'statusCode': 401}, 401)));
+    expect(refused.message, 'Your session ended. Please sign in again.');
   });
 
   test('canonical instants always carry exactly milliseconds in UTC', () {

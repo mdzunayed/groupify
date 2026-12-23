@@ -50,14 +50,15 @@ Map<String, Object?> rideJson() => {'role': 'Member', 'ride': {'id': r, 'communi
 http.Response noSos() => json({'rideId': r, 'emergencies': [], 'nextCursor': null});
 
 Future<void> openLive(WidgetTester tester, ApiClient api, FakeSource source, {Community? at, SosStore? store,
-    ChatQueue? chatQueue}) async {
+    ChatQueue? chatQueue, bool openSos = false, bool openPtt = false}) async {
   await tester.binding.setSurfaceSize(const Size(430, 932));
   await tester.pumpWidget(AuthScope(auth: AuthController(api: api), child: MaterialApp(theme: buildTheme(),
     // The SOS pulse honours "reduce motion"; with it on, frames settle.
     builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(disableAnimations: true), child: child!),
     home: Builder(builder: (context) => Scaffold(body: Center(child: TextButton(child: const Text('Open'), onPressed: () =>
       Navigator.of(context).push(MaterialPageRoute<LiveRideExit>(builder: (_) => LiveRideScreen(community: at ?? community,
-        rideId: r, positionSource: source, sosStore: store ?? MemorySosStore(), chatQueue: chatQueue))))))))));
+        rideId: r, positionSource: source, sosStore: store ?? MemorySosStore(), chatQueue: chatQueue, openSos: openSos,
+        openPtt: openPtt))))))))));
   await tester.tap(find.text('Open'));
   await tester.pumpAndSettle();
 }
@@ -678,5 +679,60 @@ void main() {
     expect(find.text('PTT — Group Channel'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     await tester.pumpAndSettle();
+  });
+
+  /// A joined live ride whose answers are kept in [calls]; [state] and [joined] say what the server reports.
+  ApiClient gatedRide(List<String> calls, {String state = 'active', bool joined = true}) =>
+      ApiClient(baseUrl: 'https://api.test', tokenProvider: () => 'token', client: MockClient((request) async {
+    calls.add('${request.method} ${request.url.path}');
+    final ride = rideJson();
+    (ride['ride'] as Map<String, Object?>)..['state'] = state..['joined'] = joined;
+    return switch ((request.method, request.url.path)) {
+      ('POST', '/v1/accounts/bootstrap') => json({'accountId': me}),
+      ('GET', base) => json(ride),
+      ('GET', '$base/route') => json({'id': r, 'communityId': c, 'revision': 0, 'destination': null, 'breakpoints': []}),
+      ('GET', '$base/emergencies/active') => noSos(),
+      ('GET', '$base/speaker') => json({'rideId': r, 'speaker': null}),
+      _ => json({'statusCode': 404}, 404),
+    };
+  }));
+
+  testWidgets("Home's SOS opens the live ride's confirmation, and Cancel sends nothing", (tester) async {
+    final calls = <String>[];
+    await openLive(tester, gatedRide(calls), FakeSource(), openSos: true);
+    expect(find.text('Send an SOS to this ride?'), findsOneWidget);
+    expect(calls.where((call) => call.startsWith('POST $base/emergencies')), isEmpty);
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('Send an SOS to this ride?'), findsNothing);
+    expect(find.text('SOS Activated'), findsNothing);
+    expect(calls.where((call) => call.startsWith('POST $base/emergencies')), isEmpty);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets("Home's PTT opens floor control without taking the floor", (tester) async {
+    final calls = <String>[];
+    await openLive(tester, gatedRide(calls), FakeSource(), openPtt: true);
+    expect(find.text('PTT — Group Channel'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Tap to talk'), findsOneWidget);
+    expect(calls.where((call) => call.startsWith('POST $base/speaker')), isEmpty, reason: 'talking takes a second, deliberate tap');
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('on a ride that has ended or that the rider left, SOS and PTT from Home do not open', (tester) async {
+    for (final (state, joined) in [('completed', true), ('active', false)]) {
+      final calls = <String>[];
+      await openLive(tester, gatedRide(calls, state: state, joined: joined), FakeSource(), openSos: true, openPtt: true);
+      expect(find.text('Send an SOS to this ride?'), findsNothing);
+      expect(find.text('PTT — Group Channel'), findsNothing);
+      expect(calls.where((call) => call.startsWith('POST $base/')), isEmpty);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    }
   });
 }

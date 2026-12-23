@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../config.dart';
@@ -10,14 +10,26 @@ import 'models.dart';
 enum ApiFailure { configuration, network, authentication, forbidden, invalid, conflict, notFound, rateLimited, unavailable, protocol }
 
 class ApiException implements Exception {
-  ApiException(this.kind, [this.status]);
+  ApiException(this.kind, [this.status, this.request]);
   final ApiFailure kind;
   final int? status;
 
+  /// The failed call for development builds, such as "POST /v1/auth/login to http://127.0.0.1:3000": method, path
+  /// (ids only, no query) and API origin, never a token or body.
+  final String? request;
+
   bool get isAccess => kind == ApiFailure.authentication || kind == ApiFailure.forbidden;
 
-  /// A specific, user-facing explanation. "Check your connection" is only said when no response arrived.
-  String get message => switch (kind) {
+  /// A specific, user-facing explanation. "Check your connection" is only said when no response arrived. Development
+  /// builds add which call failed and how, so an API that is down (or, in a browser, blocked by CORS) is told apart from
+  /// one that answered 503.
+  String get message {
+    final text = _message;
+    if (!kDebugMode || request == null || (kind != ApiFailure.network && kind != ApiFailure.unavailable)) return text;
+    return '$text\n[debug] $request: ${status == null ? 'no response (API down, or blocked by CORS)' : 'HTTP $status'}';
+  }
+
+  String get _message => switch (kind) {
     ApiFailure.network => 'Groupify could not reach its service. Check your connection and that the API is running.',
     ApiFailure.configuration => 'This build is not connected to a Groupify service.',
     ApiFailure.authentication => 'Your session ended. Please sign in again.',
@@ -40,6 +52,14 @@ class ApiClient {
   final String? Function() tokenProvider;
   final http.Client _http;
   final String _base;
+
+  /// Called when a request sent with the signed-in session is refused with 401. The owner of the session decides
+  /// whether it really ended: a 401 can also mean a wrong password on a step that asks for one.
+  void Function()? onSessionRejected;
+
+  void _rejected(bool sessionToken, int status) {
+    if (sessionToken && status == 401) onSessionRejected?.call();
+  }
 
   Uri _uri(String path) {
     if (_base.isEmpty) throw ApiException(ApiFailure.configuration);
@@ -69,10 +89,14 @@ class ApiClient {
     try {
       response = await http.Response.fromStream(await _http.send(request).timeout(const Duration(seconds: 20)));
     } catch (_) {
-      throw ApiException(ApiFailure.network);
+      if (kDebugMode) debugPrint('Groupify API $method ${request.url.path} got no response');
+      throw ApiException(ApiFailure.network, null, _described(method, request.url));
     }
     final status = response.statusCode;
     if (status >= 200 && status < 300) return response;
+    // Development builds name the failing call in the console; the path holds ids only, never a token.
+    if (kDebugMode) debugPrint('Groupify API $method ${request.url.path} failed with HTTP $status');
+    _rejected(token == null && auth, status);
     throw ApiException(switch (status) {
       400 || 413 || 415 => ApiFailure.invalid,
       401 => ApiFailure.authentication,
@@ -82,8 +106,11 @@ class ApiClient {
       429 => ApiFailure.rateLimited,
       >= 300 && < 400 => ApiFailure.protocol,
       _ => ApiFailure.unavailable,
-    }, status);
+    }, status, _described(method, request.url));
   }
+
+  /// Names a failed call for development builds only; release builds keep the plain message.
+  String? _described(String method, Uri url) => kDebugMode ? '$method ${url.path} to ${url.origin}' : null;
 
   Future<dynamic> _json(String method, String path, {Object? body, bool auth = true, String? token, Map<String, String> extra = const {}}) async {
     final response = await _send(method, path, body: body, auth: auth, token: token, extra: extra);
@@ -192,17 +219,60 @@ class ApiClient {
   /// which differs from the sign-in account id.
   String? appAccountId;
 
-  /// Creates or resolves the caller's Groupify account and remembers its id.
-  Future<String> bootstrap() async {
+  String? _bootstrappedFor;
+  Future<String>? _bootstrapping;
+
+  /// Creates or resolves the caller's Groupify account and remembers its id. Every tab asks for it on sign-in, so one
+  /// answer serves the whole session: callers that ask while a request is out share it, and a failure is not kept, so
+  /// the next call (a Retry) asks again.
+  Future<String> bootstrap() {
+    final session = tokenProvider();
+    if (_bootstrappedFor != session) {
+      _bootstrappedFor = session;
+      _bootstrapping = null;
+      appAccountId = null;
+    }
+    if (appAccountId case final id?) return Future.value(id);
+    if (_bootstrapping case final pending?) return pending;
+    final request = _bootstrap(session);
+    _bootstrapping = request;
+    void settle() {
+      if (identical(_bootstrapping, request)) _bootstrapping = null;
+    }
+    request.then((_) => settle(), onError: (Object _) => settle());
+    return request;
+  }
+
+  Future<String> _bootstrap(String? session) async {
     final data = await _json('POST', '/v1/accounts/bootstrap');
     final id = _parse(() => data['accountId'] as String);
-    appAccountId = id;
+    if (tokenProvider() == session) appAccountId = id;
     return id;
   }
 
   String _cursor(String? after) => after == null ? '' : '?after=${Uri.encodeQueryComponent(after)}';
 
-  Future<Page<Community>> communities({String? after}) async {
+  final _reading = <String, Future<Object?>>{};
+
+  /// Reads [path] once for every caller that asks while the request is out, then forgets it: the four tabs open
+  /// together and read the same lists, and a later refresh still asks the server. Keyed by session, so a request of an
+  /// ended session never answers the next one. Callers share the answer, so none may change its lists.
+  Future<T> _shared<T>(String path, Future<T> Function() read) {
+    final key = '${tokenProvider()} $path';
+    if (_reading[key] case final Future<T> pending) return pending;
+    final request = read();
+    _reading[key] = request;
+    void settle() {
+      if (identical(_reading[key], request)) _reading.remove(key);
+    }
+    request.then((_) => settle(), onError: (Object _) => settle());
+    return request;
+  }
+
+  Future<Page<Community>> communities({String? after}) =>
+      _shared('/v1/me/communities${_cursor(after)}', () => _communities(after));
+
+  Future<Page<Community>> _communities(String? after) async {
     final data = await _json('GET', '/v1/me/communities${_cursor(after)}');
     return _parse(() => Page((data['communities'] as List).map((e) => Community.fromJson(e as Map<String, dynamic>)).toList(),
       data['nextCursor'] as String?));
@@ -238,6 +308,7 @@ class ApiClient {
       throw ApiException(ApiFailure.network);
     }
     if (response.statusCode == 404) return null;
+    _rejected(true, response.statusCode);
     if (response.statusCode != 200) throw ApiException(ApiFailure.unavailable, response.statusCode);
     return response.bodyBytes;
   }
@@ -249,7 +320,10 @@ class ApiClient {
       plannedBy: data['plannedBy'] == null ? null : Member.fromJson(data['plannedBy'] as Map<String, dynamic>)));
   }
 
-  Future<({CommunityRole role, Page<Ride> rides})> rides(String communityId, {String? after}) async {
+  Future<({CommunityRole role, Page<Ride> rides})> rides(String communityId, {String? after}) =>
+      _shared('/v1/communities/$communityId/rides${_cursor(after)}', () => _rides(communityId, after));
+
+  Future<({CommunityRole role, Page<Ride> rides})> _rides(String communityId, String? after) async {
     final data = await _json('GET', '/v1/communities/$communityId/rides${_cursor(after)}');
     return _parse(() => (role: parseRole(data['role']),
       rides: Page((data['rides'] as List).map((e) => Ride.fromJson(e as Map<String, dynamic>)).toList(), data['nextCursor'] as String?)));
@@ -565,6 +639,7 @@ class ApiClient {
       throw ApiException(ApiFailure.network);
     }
     if (response.statusCode == 404) return null;
+    _rejected(true, response.statusCode);
     if (response.statusCode != 200) throw ApiException(ApiFailure.unavailable, response.statusCode);
     return response.bodyBytes;
   }

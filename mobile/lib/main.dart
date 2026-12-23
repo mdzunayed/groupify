@@ -36,12 +36,29 @@ class GroupifyApp extends StatelessWidget {
   }
 }
 
-class _AuthGate extends StatelessWidget {
+/// The app's trust boundary: sign-in, sign-up and recovery without a session, the tab shell with one.
+class _AuthGate extends StatefulWidget {
   const _AuthGate();
+
+  @override
+  State<_AuthGate> createState() => _AuthGateState();
+}
+
+class _AuthGateState extends State<_AuthGate> {
+  AuthStatus? _shown;
 
   @override
   Widget build(BuildContext context) {
     final auth = AuthScope.of(context);
+    if (_shown == AuthStatus.signedIn && auth.status != AuthStatus.signedIn) {
+      // Pages opened above the tabs (a ride, the live ride, account closure, their dialogs) belong to the session that
+      // just ended, by sign out, closure or a 401 the server confirmed. Closing them shows sign-in instead of a Retry
+      // that can never work.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) Navigator.of(context).popUntil((route) => route.isFirst);
+      });
+    }
+    _shown = auth.status;
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 250),
       child: switch (auth.status) {

@@ -68,6 +68,8 @@ class AuthServer {
           return body!['password'] == password ? json({'challengeId': challenge}) : json({'statusCode': 401}, 401);
         case ('POST', '/v1/auth/recovery/confirm'):
           return body!['code'] == '222222' ? json({'recovered': true}) : json({'statusCode': 401}, 401);
+        case ('GET', '/v1/me/communities'):
+          return bearer ? json({'communities': [], 'nextCursor': null}) : json({'statusCode': 401}, 401);
       }
       return json({'statusCode': 404}, 404);
     }));
@@ -193,6 +195,36 @@ void main() {
       await auth.restore();
       expect(auth.status, AuthStatus.signedOut);
       expect(stored, {'groupify.sos.v1.$otherAccount.c1.r1': 'theirs', 'other.app.key': 'kept'});
+    });
+
+    test('a 401 during a session signs the rider out once the server confirms the session ended', () async {
+      final stored = phoneRows();
+      final server = AuthServer();
+      final auth = await signedIn(server, stored);
+      await auth.api.communities();
+      expect(auth.status, AuthStatus.signedIn);
+
+      server.sessionValid = false;
+      // Every tab fails at once; one session check serves them all.
+      final failures = await Future.wait([for (var i = 0; i < 3; i++) auth.api.communities().then<Object?>((_) => null, onError: (Object e) => e)]);
+      expect(failures, everyElement(isA<ApiException>().having((e) => e.kind, 'kind', ApiFailure.authentication)));
+      await pumpEventQueue();
+      expect(server.requests.where((r) => r.url.path == '/v1/auth/session'), hasLength(1));
+      expect(auth.status, AuthStatus.signedOut);
+      expect(auth.notice!.reason, SignedOutReason.sessionEnded);
+      expect(auth.token, isNull);
+      expect(stored.keys, isNot(contains('groupify.session')));
+      expect(stored.keys, isNot(contains('groupify.sos.v1.$accountId.c1.r1')));
+    });
+
+    test('a 401 for a wrong password keeps the session', () async {
+      final server = AuthServer();
+      final auth = await signedIn(server, phoneRows());
+      await expectLater(auth.startDeactivation('wrong-password'), throwsA(isA<ApiException>()));
+      await pumpEventQueue();
+      expect(server.requests.where((r) => r.url.path == '/v1/auth/session'), hasLength(1));
+      expect(auth.status, AuthStatus.signedIn);
+      expect(auth.notice, isNull);
     });
 
     test('a cleanup cut short is finished at the next start', () async {

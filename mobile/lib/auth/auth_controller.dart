@@ -26,7 +26,7 @@ const sessionTokenStorage = FlutterSecureStorage(webOptions: WebOptions(useSessi
 class AuthController extends ChangeNotifier {
   AuthController({FlutterSecureStorage? storage, FlutterSecureStorage? accountData, ApiClient? api})
       : _storage = storage ?? sessionTokenStorage, _accountData = accountData ?? accountDataStorage {
-    this.api = api ?? ApiClient(tokenProvider: () => _token);
+    this.api = (api ?? ApiClient(tokenProvider: () => _token))..onSessionRejected = _sessionRejected;
   }
 
   static const _tokenKey = 'groupify.session';
@@ -134,6 +134,26 @@ class AuthController extends ChangeNotifier {
     }
     await _forget(accountId);
     notice = SignedOutNotice(reason, until);
+    _setSignedOut();
+  }
+
+  Future<void>? _checkingSession;
+
+  /// A request made with the session was refused with 401. When the server confirms the session is gone (revoked,
+  /// expired, or the account closed elsewhere), this phone forgets it and the rider lands on sign-in with a notice,
+  /// instead of on screens whose Retry can never work. Many refusals at once share one check.
+  void _sessionRejected() {
+    if (status != AuthStatus.signedIn || _checkingSession != null) return;
+    final check = _signOutIfEnded();
+    _checkingSession = check;
+    check.whenComplete(() => _checkingSession = null).ignore();
+  }
+
+  Future<void> _signOutIfEnded() async {
+    final rejected = _token;
+    if (!await _sessionEnded() || status != AuthStatus.signedIn || _token != rejected) return;
+    await _forget(account?.accountId);
+    notice = const SignedOutNotice(SignedOutReason.sessionEnded);
     _setSignedOut();
   }
 

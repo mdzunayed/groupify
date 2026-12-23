@@ -23,11 +23,12 @@ class FailureController {
   invalidStatus() { throw new HttpException(marker, 200); }
   json() { return { accepted: true }; }
   status(value) { throw new HttpException(marker, Number(value)); }
+  store() { throw Object.assign(new HttpException(marker, 503, { cause: new Error(marker) }), { failureCode: "28P01" }); }
 }
 Controller("checks")(FailureController);
 for (const [method, decorator] of [
   ["unexpected", Post("unexpected")], ["client", Get("client")],
-  ["unusual", Get("unusual")], ["invalidStatus", Get("invalid-status")], ["json", Post("json")], ["status", Get("status/:status")],
+  ["unusual", Get("unusual")], ["invalidStatus", Get("invalid-status")], ["json", Post("json")], ["status", Get("status/:status")], ["store", Get("store")],
 ]) {
   decorator(FailureController.prototype, method, Object.getOwnPropertyDescriptor(FailureController.prototype, method));
 }
@@ -96,6 +97,23 @@ test("unexpected errors have a safe response and an allowlisted correlated log",
     event: "http_error", requestId: body.requestId, statusCode: 500, code: "INTERNAL_ERROR",
   });
   assert.ok(!JSON.stringify(capturedErrors).includes(marker));
+});
+
+test("development logs name the route and the store failure code, nothing else", async () => {
+  const previous = process.env.NODE_ENV;
+  process.env.NODE_ENV = "development";
+  try {
+    const body = await errorResponse(await fetch(`${baseUrl}/checks/store?token=${marker}`, {
+      headers: { Authorization: `Bearer ${marker}` },
+    }), 503, "SERVICE_UNAVAILABLE");
+    assert.deepEqual(capturedErrors.at(-1)[0], {
+      event: "http_error", requestId: body.requestId, statusCode: 503, code: "SERVICE_UNAVAILABLE",
+      method: "GET", path: "/checks/store", cause: "28P01", hint: "postgres_password_rejected",
+    });
+    assert.ok(!JSON.stringify(capturedErrors).includes(marker));
+  } finally {
+    if (previous === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = previous;
+  }
 });
 
 test("malformed JSON is correlated even before route middleware has run", async () => {

@@ -82,7 +82,8 @@ class GroupifyTabBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DecoratedBox(
-      decoration: const BoxDecoration(color: AppColors.surface, border: Border(top: BorderSide(color: AppColors.border))),
+      decoration: BoxDecoration(color: AppColors.surface, border: const Border(top: BorderSide(color: AppColors.border)),
+        boxShadow: [BoxShadow(color: AppColors.ink.withValues(alpha: 0.04), blurRadius: 12, offset: const Offset(0, -2))]),
       child: SafeArea(top: false, child: SizedBox(height: 68, child: Row(children: [
         for (final (tab, label, icon, _) in _items)
           Expanded(child: Semantics(selected: tab == current, button: true, label: label, excludeSemantics: true, child: InkWell(

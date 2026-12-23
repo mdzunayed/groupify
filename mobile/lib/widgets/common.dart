@@ -216,15 +216,18 @@ class InlineState extends StatelessWidget {
 
 /// Standard scrollable tab page body: 24 px side padding, centred and capped at 560 wide.
 class PageBody extends StatelessWidget {
-  const PageBody({super.key, required this.children, this.onRefresh, this.gap = Space.lg});
+  const PageBody({super.key, required this.children, this.onRefresh, this.gap = Space.lg, this.top = Space.lg});
   final List<Widget> children;
   final Future<void> Function()? onRefresh;
   final double gap;
 
+  /// Space between the status bar and the first child.
+  final double top;
+
   @override
   Widget build(BuildContext context) {
     final list = ListView.separated(
-      padding: EdgeInsets.fromLTRB(Space.xl, MediaQuery.paddingOf(context).top + Space.lg, Space.xl, Space.xxl),
+      padding: EdgeInsets.fromLTRB(Space.xl, MediaQuery.paddingOf(context).top + top, Space.xl, Space.xxl),
       physics: const AlwaysScrollableScrollPhysics(),
       itemCount: children.length,
       separatorBuilder: (_, _) => SizedBox(height: gap),

@@ -250,6 +250,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ]));
   }
 
-  void _close(AccountClosure closure) =>
-      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => AccountClosureScreen(closure: closure)));
+  /// Closing the account is a step outside the tabs: it opens above the tab bar, so a stray tap there cannot leave a
+  /// half-finished password and code step behind, and it closes with the session.
+  void _close(AccountClosure closure) => Navigator.of(context, rootNavigator: true)
+      .push(MaterialPageRoute<void>(builder: (_) => AccountClosureScreen(closure: closure)));
 }

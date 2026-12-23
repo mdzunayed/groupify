@@ -36,8 +36,8 @@ class Radii {
 class AppText {
   static const _f = 'Montserrat';
   static const display = TextStyle(fontFamily: _f, fontSize: 34, height: 42 / 34, fontWeight: FontWeight.w800, color: AppColors.text);
-  static const greeting = TextStyle(fontFamily: _f, fontSize: 20, height: 1.4, fontWeight: FontWeight.w400, color: AppColors.textMuted);
-  static const name = TextStyle(fontFamily: _f, fontSize: 32, height: 1.25, fontWeight: FontWeight.w800, color: AppColors.text);
+  static const greeting = TextStyle(fontFamily: _f, fontSize: 18, height: 1.4, fontWeight: FontWeight.w400, color: AppColors.textMuted);
+  static const name = TextStyle(fontFamily: _f, fontSize: 28, height: 1.25, fontWeight: FontWeight.w800, color: AppColors.text);
   static const section = TextStyle(fontFamily: _f, fontSize: 22, height: 28 / 22, fontWeight: FontWeight.w700, color: AppColors.text);
   static const title = TextStyle(fontFamily: _f, fontSize: 17, height: 24 / 17, fontWeight: FontWeight.w700, color: AppColors.text);
   static const body = TextStyle(fontFamily: _f, fontSize: 16, height: 1.5, fontWeight: FontWeight.w400, color: AppColors.text);

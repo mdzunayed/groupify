@@ -31,6 +31,34 @@ export function httpErrorBody(statusCode: number, requestId: string) {
   return { statusCode, ...error, requestId };
 }
 
+// Plain names for the store failures a local setup hits most, so a 503 says what to fix.
+const causeHints: Record<string, string> = {
+  "28P01": "postgres_password_rejected",
+  "28000": "postgres_role_rejected",
+  "3D000": "postgres_database_missing",
+  "42P01": "postgres_table_missing_run_migrations",
+  ECONNREFUSED: "connection_refused",
+  ETIMEDOUT: "connection_timed_out",
+  ENOTFOUND: "host_not_found",
+  DATABASE_URL_MISSING: "database_url_not_set",
+};
+
+/**
+ * Development servers add where a server error happened and why, so a 503 can be traced without guessing. Only the
+ * method, the path without its query, and a code-shaped `failureCode` set by the code that threw (such as a SQLSTATE or
+ * an errno name) are logged: never messages, causes, headers, bodies or connection strings, which can hold secrets.
+ */
+function developmentDetail(exception: unknown, request: IncomingMessage) {
+  if (process.env.NODE_ENV !== "development") return {};
+  let path: string | undefined;
+  try {
+    path = new URL(request.url ?? "", "http://localhost").pathname.slice(0, 200);
+  } catch {}
+  const failure = exception instanceof Error ? (exception as { failureCode?: unknown }).failureCode : undefined;
+  const code = typeof failure === "string" && /^[A-Z0-9_]{2,40}$/.test(failure) ? failure : undefined;
+  return { method: request.method, path, ...(code ? { cause: code, hint: causeHints[code] } : {}) };
+}
+
 @Catch()
 export class HttpErrorFilter implements ExceptionFilter {
   private readonly logger = new Logger(HttpErrorFilter.name);
@@ -48,7 +76,7 @@ export class HttpErrorFilter implements ExceptionFilter {
     const requestId = requestIdFor(request);
     const body = httpErrorBody(statusCode, requestId);
     if (statusCode >= 500) {
-      this.logger.error({ event: "http_error", requestId, statusCode, code: body.code });
+      this.logger.error({ event: "http_error", requestId, statusCode, code: body.code, ...developmentDetail(exception, request) });
     }
     if (adapter.isHeadersSent(response)) {
       adapter.end(response);

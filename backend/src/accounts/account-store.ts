@@ -13,9 +13,20 @@ export async function findLockedAccount(client: Client, identity: VerifiedExtern
   return result.rows[0];
 }
 
+// A driver error can carry the connection string, so it never travels with the exception. Only a code-shaped value
+// (a SQLSTATE such as 28P01, or an errno name such as ECONNREFUSED) is kept, for the error filter's development log.
+function failureCode(error: unknown): string | undefined {
+  const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+  return typeof code === "string" && /^[A-Z0-9_]{2,40}$/.test(code) ? code : undefined;
+}
+
+function unavailable(code: string | undefined) {
+  return Object.assign(new ServiceUnavailableException("Account authorization is unavailable"), code ? { failureCode: code } : {});
+}
+
 export async function accountTransaction<T>(operation: (client: Client) => Promise<T>): Promise<T> {
   const databaseUrl = process.env.DATABASE_URL;
-  if (!databaseUrl) throw new ServiceUnavailableException("Account authorization is unavailable");
+  if (!databaseUrl) throw unavailable("DATABASE_URL_MISSING");
   let client: Client | undefined;
   try {
     client = new Client({ connectionString: databaseUrl, connectionTimeoutMillis: 2500, statement_timeout: 2500, query_timeout: 3000 });
@@ -30,7 +41,7 @@ export async function accountTransaction<T>(operation: (client: Client) => Promi
   } catch (error) {
     await client?.query("ROLLBACK").catch(() => undefined);
     if (error instanceof HttpException) throw error;
-    throw new ServiceUnavailableException("Account authorization is unavailable");
+    throw unavailable(failureCode(error));
   } finally {
     await client?.end().catch(() => undefined);
   }
