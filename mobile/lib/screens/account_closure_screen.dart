@@ -133,7 +133,7 @@ class _AccountClosureScreenState extends State<AccountClosureScreen> {
           onSubmitted: (_) => _busy ? null : _confirm()),
         if (_error != null) _ErrorText(_error!),
         FilledButton(onPressed: _busy ? null : _confirm,
-          style: FilledButton.styleFrom(backgroundColor: AppColors.danger, foregroundColor: Colors.white),
+          style: GButtons.danger(),
           child: _busy ? const _Spinner() : Text(_deletion ? 'Request deletion' : 'Deactivate account')),
         TextButton(onPressed: _busy ? null : _startAgain, child: const Text('Start again')),
       ],

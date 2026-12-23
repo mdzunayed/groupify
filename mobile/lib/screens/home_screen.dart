@@ -200,7 +200,7 @@ class _QuickAction extends StatelessWidget {
           side: BorderSide(color: danger ? AppColors.dangerBorder : AppColors.border)),
         clipBehavior: Clip.antiAlias,
         child: InkWell(onTap: onTap, child: AspectRatio(aspectRatio: 1.08, child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Icon(icon, size: 28, color: danger ? AppColors.danger : AppColors.text),
+          Icon(icon, size: 28, color: danger ? AppColors.sos : AppColors.text),
           const SizedBox(height: Space.sm),
           FittedBox(child: Padding(padding: const EdgeInsets.symmetric(horizontal: Space.xs), child: Text(label,
             style: TextStyle(fontFamily: 'Montserrat', fontSize: 13, fontWeight: danger ? FontWeight.w700 : FontWeight.w600,

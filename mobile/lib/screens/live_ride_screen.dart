@@ -454,7 +454,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
       builder: (context) => SafeArea(child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.lg),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
-            Container(width: 48, height: 48, decoration: const BoxDecoration(color: AppColors.danger, shape: BoxShape.circle),
+            Container(width: 48, height: 48, decoration: const BoxDecoration(color: AppColors.sos, shape: BoxShape.circle),
               child: const Icon(Icons.warning_amber_rounded, color: Colors.white, size: 26)),
             const SizedBox(width: Space.md),
             const Expanded(child: Text('Send an SOS to this ride?', style: AppText.section)),
@@ -469,7 +469,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
           const SizedBox(height: Space.lg),
           FilledButton.icon(
             onPressed: () => Navigator.pop(context, true),
-            style: FilledButton.styleFrom(backgroundColor: AppColors.danger, minimumSize: const Size.fromHeight(56)),
+            style: GButtons.sos(),
             icon: const Icon(Icons.warning_amber_rounded),
             label: const Text('Send SOS')),
           const SizedBox(height: Space.sm),
@@ -772,7 +772,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
     return Container(
       constraints: BoxConstraints(maxHeight: media.size.height * (_expanded ? 0.45 : 0.3)),
       decoration: const BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-        boxShadow: [BoxShadow(color: Color(0x40000000), blurRadius: 24, offset: Offset(0, -4))]),
+        boxShadow: [BoxShadow(color: AppColors.shadow, blurRadius: 24, offset: Offset(0, -4))]),
       child: SafeArea(top: false, child: Column(mainAxisSize: MainAxisSize.min, children: [
         if (banner != null) Padding(padding: const EdgeInsets.fromLTRB(Space.lg, Space.md, Space.lg, 0),
           child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 592), child: banner))),
@@ -830,7 +830,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
           padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: 6),
           decoration: BoxDecoration(color: open ? AppColors.successBackground : AppColors.surfaceMuted, borderRadius: BorderRadius.circular(999)),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Container(width: 8, height: 8, decoration: BoxDecoration(color: open ? const Color(0xFF22C55E) : AppColors.iconMuted,
+            Container(width: 8, height: 8, decoration: BoxDecoration(color: open ? AppColors.live : AppColors.iconMuted,
               shape: BoxShape.circle)),
             const SizedBox(width: Space.sm),
             Text(open ? 'In Progress' : 'Ended', style: AppText.label.copyWith(color: open ? AppColors.successText : AppColors.textMuted)),
@@ -998,7 +998,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
         if (_myRole.canManage) ...[
           const SizedBox(width: Space.md),
           Expanded(child: FilledButton(onPressed: open && !_busy ? () => _command('end') : null,
-            style: FilledButton.styleFrom(backgroundColor: AppColors.danger, minimumSize: const Size.fromHeight(52)),
+            style: GButtons.danger(),
             child: const Text('End ride'))),
         ],
       ]),
@@ -1023,11 +1023,11 @@ class _TopBar extends StatelessWidget {
       Semantics(header: true, child: const Text('Active Ride', style: TextStyle(fontFamily: 'Montserrat', fontSize: 24,
         fontWeight: FontWeight.w800, color: Colors.white))),
       Row(children: [
-        Container(width: 9, height: 9, decoration: BoxDecoration(color: live ? const Color(0xFF22C55E) : LiveMapColors.stale,
+        Container(width: 9, height: 9, decoration: BoxDecoration(color: live ? AppColors.live : LiveMapColors.stale,
           shape: BoxShape.circle)),
         const SizedBox(width: Space.sm),
         Flexible(child: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontFamily: 'Montserrat', fontSize: 15, fontWeight: FontWeight.w500, color: Color(0xE6FFFFFF)))),
+          style: const TextStyle(fontFamily: 'Montserrat', fontSize: 15, fontWeight: FontWeight.w500, color: AppColors.nightMuted))),
       ]),
     ])),
     menu,
@@ -1133,10 +1133,10 @@ class _SosButton extends StatelessWidget {
   Widget build(BuildContext context) => Semantics(button: true, label: active ? 'SOS status' : 'Send SOS', excludeSemantics: true,
     child: Container(
       width: 80, height: 80, alignment: Alignment.center,
-      decoration: BoxDecoration(color: AppColors.danger.withValues(alpha: active ? 0.5 : 0.25), shape: BoxShape.circle,
+      decoration: BoxDecoration(color: AppColors.sos.withValues(alpha: active ? 0.5 : 0.25), shape: BoxShape.circle,
         border: active ? Border.all(color: Colors.white, width: 2) : null),
       child: Material(
-        color: const Color(0xFFEF4444),
+        color: AppColors.sos,
         shape: const CircleBorder(),
         elevation: 6,
         shadowColor: Colors.black54,
@@ -1192,26 +1192,26 @@ class _SharingCard extends StatelessWidget {
       SharingPhase.revokeUncertain => [('Retry', sharing.confirmStop)],
       SharingPhase.starting || SharingPhase.stopping => <(String, Future<void> Function())>[],
     };
-    const amber = Color(0xFFFCD34D);
+    const amber = AppColors.nightNoticeText;
     return Semantics(container: true, liveRegion: problem || paused, child: Container(
       padding: const EdgeInsets.fromLTRB(Space.lg, Space.md, Space.md, Space.md),
-      decoration: BoxDecoration(color: const Color(0xF2202631), borderRadius: BorderRadius.circular(Radii.xl),
-        border: Border.all(color: problem ? const Color(0xFFF87171) : paused ? amber : LiveMapColors.controlBorder)),
+      decoration: BoxDecoration(color: AppColors.nightGlass, borderRadius: BorderRadius.circular(Radii.xl),
+        border: Border.all(color: problem ? AppColors.dangerBorder : paused ? amber : LiveMapColors.controlBorder)),
       child: Row(children: [
         Container(width: 44, height: 44, alignment: Alignment.center,
           decoration: BoxDecoration(shape: BoxShape.circle,
-            color: problem ? const Color(0x33EF4444) : paused ? const Color(0x33F59E0B) : const Color(0x332563FF)),
+            color: problem ? AppColors.sosFill : paused ? AppColors.nightNotice : AppColors.brand),
           child: busy
               ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white))
               : Icon(problem ? Icons.location_off_outlined : paused ? Icons.cloud_off_outlined
                     : phase == SharingPhase.sharing ? Icons.my_location : Icons.location_searching,
-                  color: problem ? const Color(0xFFFCA5A5) : paused ? amber : const Color(0xFF93C5FD))),
+                  color: problem ? AppColors.dangerBorder : paused ? amber : AppColors.nightBrandText)),
         const SizedBox(width: Space.md),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
           Text(title, maxLines: 2, overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontFamily: 'Montserrat', fontSize: 17, fontWeight: FontWeight.w700, color: Colors.white)),
           if (detail.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text(detail,
-            style: const TextStyle(fontFamily: 'Montserrat', fontSize: 13, height: 1.35, color: Color(0xD9FFFFFF)))),
+            style: const TextStyle(fontFamily: 'Montserrat', fontSize: 13, height: 1.35, color: AppColors.nightMuted))),
         ])),
         if (actions.isNotEmpty) ...[
           const SizedBox(width: Space.sm),
@@ -1222,8 +1222,8 @@ class _SharingCard extends StatelessWidget {
               TextButton(
                 onPressed: action,
                 style: TextButton.styleFrom(
-                  foregroundColor: phase == SharingPhase.off ? Colors.white : const Color(0xFF93C5FD),
-                  backgroundColor: phase == SharingPhase.off ? AppColors.brand : const Color(0x1FFFFFFF),
+                  foregroundColor: phase == SharingPhase.off ? Colors.white : AppColors.nightBrandText,
+                  backgroundColor: phase == SharingPhase.off ? AppColors.brand : AppColors.nightRaised,
                   minimumSize: const Size(64, 44),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.md))),
                 child: Text(label),
@@ -1250,7 +1250,7 @@ class _ClosedCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Semantics(liveRegion: true, child: Container(
     padding: const EdgeInsets.fromLTRB(Space.lg, Space.md, Space.md, Space.md),
-    decoration: BoxDecoration(color: const Color(0xF2202631), borderRadius: BorderRadius.circular(Radii.xl),
+    decoration: BoxDecoration(color: AppColors.nightGlass, borderRadius: BorderRadius.circular(Radii.xl),
       border: Border.all(color: LiveMapColors.controlBorder)),
     child: Row(children: [
       const Icon(Icons.flag_outlined, color: Colors.white),
@@ -1258,7 +1258,7 @@ class _ClosedCard extends StatelessWidget {
       Expanded(child: Text('$reason Location sharing, rider positions and chat are off.${deletedMessages == 0 ? ''
           : ' $deletedMessages unsent chat ${deletedMessages == 1 ? 'message was' : 'messages were'} deleted.'}',
         style: const TextStyle(fontFamily: 'Montserrat', fontSize: 14, height: 1.35, color: Colors.white))),
-      TextButton(onPressed: onBack, style: TextButton.styleFrom(foregroundColor: const Color(0xFF93C5FD)), child: const Text('Back')),
+      TextButton(onPressed: onBack, style: TextButton.styleFrom(foregroundColor: AppColors.nightBrandText), child: const Text('Back')),
     ]),
   ));
 }
@@ -1271,8 +1271,8 @@ class _Notice extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Semantics(liveRegion: true, child: Container(
     padding: const EdgeInsets.fromLTRB(Space.lg, Space.xs, Space.xs, Space.xs),
-    decoration: BoxDecoration(color: const Color(0xF2332A12), borderRadius: BorderRadius.circular(Radii.lg),
-      border: Border.all(color: const Color(0xFFF59E0B))),
+    decoration: BoxDecoration(color: AppColors.nightNotice, borderRadius: BorderRadius.circular(Radii.lg),
+      border: Border.all(color: AppColors.notice)),
     child: Row(children: [
       Expanded(child: Text(text, style: const TextStyle(fontFamily: 'Montserrat', fontSize: 13, height: 1.35, color: Colors.white))),
       IconButton(onPressed: onClose, tooltip: 'Dismiss', icon: const Icon(Icons.close, color: Colors.white, size: 20)),
@@ -1368,11 +1368,11 @@ class _SosBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final foreground = warning ? const Color(0xFF7C2D12) : Colors.white;
+    final foreground = warning ? AppColors.noticeText : Colors.white;
     return Semantics(button: true, liveRegion: true, label: '$title. $subtitle', excludeSemantics: true, child: Material(
-      color: warning ? const Color(0xFFFFF4E5) : AppColors.danger,
+      color: warning ? AppColors.noticeBackground : AppColors.sos,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.lg),
-        side: warning ? const BorderSide(color: Color(0xFFF59E0B)) : BorderSide.none),
+        side: warning ? const BorderSide(color: AppColors.notice) : BorderSide.none),
       clipBehavior: Clip.antiAlias,
       child: InkWell(onTap: onTap, child: Padding(padding: const EdgeInsets.fromLTRB(Space.md, Space.sm + 2, Space.sm, Space.sm + 2),
         child: Row(children: [
@@ -1405,7 +1405,7 @@ class _SosItem extends StatelessWidget {
       border: Border.all(color: AppColors.dangerBorder)),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
-        const Icon(Icons.warning_amber_rounded, color: AppColors.danger, size: 22),
+        const Icon(Icons.warning_amber_rounded, color: AppColors.sos, size: 22),
         const SizedBox(width: Space.sm),
         Expanded(child: Text(title, style: AppText.label)),
       ]),

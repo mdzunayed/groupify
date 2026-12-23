@@ -197,12 +197,13 @@ class _RideScreenState extends State<RideScreen> {
   }
 
   List<Widget> _details(Ride ride, CommunityRole role) {
-    final (statusLabel, statusColor) = switch (ride.state) {
-      RideState.active when ride.joined => ('Going', AppColors.successText),
-      RideState.active => ('Live now', AppColors.successText),
-      RideState.draft when ride.going => ('Going', AppColors.successText),
-      RideState.draft => ('Planned', AppColors.brand),
-      RideState.completed => ('Completed', AppColors.textMuted),
+    // The dot is the live green only while the ride is live; text stays at its readable colour.
+    final (statusLabel, statusColor, live) = switch (ride.state) {
+      RideState.active when ride.joined => ('Going', AppColors.successText, true),
+      RideState.active => ('Live now', AppColors.successText, true),
+      RideState.draft when ride.going => ('Going', AppColors.successText, false),
+      RideState.draft => ('Planned', AppColors.brand, false),
+      RideState.completed => ('Completed', AppColors.textMuted, false),
     };
     // "Going · 18 participants" as in the design; on a planned ride the participants are the riders going. With nobody
     // going yet, it names its community.
@@ -218,7 +219,7 @@ class _RideScreenState extends State<RideScreen> {
       ].join(' · '), style: AppText.body.copyWith(color: AppColors.textMuted)),
       const SizedBox(height: Space.xs),
       Row(children: [
-        Container(width: 10, height: 10, decoration: BoxDecoration(color: statusColor == AppColors.successText ? const Color(0xFF22C55E) : statusColor,
+        Container(width: 10, height: 10, decoration: BoxDecoration(color: live ? AppColors.live : statusColor,
           shape: BoxShape.circle)),
         const SizedBox(width: Space.sm),
         Text(statusLabel, style: AppText.label.copyWith(color: statusColor, fontSize: 16)),
@@ -414,7 +415,7 @@ class _RideScreenState extends State<RideScreen> {
       for (final (icon, label, at) in events) Padding(padding: const EdgeInsets.only(bottom: Space.lg), child: Row(children: [
         Container(width: 44, height: 44, decoration: BoxDecoration(
           color: icon == Icons.warning_amber_rounded ? AppColors.dangerBackground : AppColors.accentSoft, borderRadius: BorderRadius.circular(Radii.md)),
-          child: Icon(icon, size: 22, color: icon == Icons.warning_amber_rounded ? AppColors.danger : AppColors.brand)),
+          child: Icon(icon, size: 22, color: icon == Icons.warning_amber_rounded ? AppColors.sos : AppColors.brand)),
         const SizedBox(width: Space.lg),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(label, style: AppText.label),

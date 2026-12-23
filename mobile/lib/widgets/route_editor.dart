@@ -512,7 +512,7 @@ class _TileMap extends StatelessWidget {
           maxZoom: 18,
           // The cap keeps stops that sit on top of each other from zooming in without limit.
           initialCameraFit: stops.length > 1 ? CameraFit.coordinates(coordinates: stops, padding: const EdgeInsets.all(48), maxZoom: 15) : null,
-          backgroundColor: AppColors.canvas,
+          backgroundColor: AppColors.surfaceMuted,
           interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
           onTap: (_, point) => onTap(roundedPoint(point.latitude, point.longitude)),
         ),
@@ -549,7 +549,7 @@ class _Pin extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(alignment: Alignment.center,
     decoration: BoxDecoration(color: color, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 3),
-      boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 6, offset: Offset(0, 2))]),
+      boxShadow: const [BoxShadow(color: AppColors.shadowSoft, blurRadius: 6, offset: Offset(0, 2))]),
     child: child);
 }
 

@@ -140,7 +140,7 @@ class _PttScreenState extends State<PttScreen> {
       backgroundColor: _Ptt.night,
       body: DecoratedBox(
         decoration: const BoxDecoration(gradient: RadialGradient(center: Alignment(0, -0.2), radius: 0.95,
-          colors: [Color(0xFF10275C), Color(0xFF0B1426), _Ptt.night])),
+          colors: [AppColors.nightCard, AppColors.night, _Ptt.night])),
         child: SafeArea(child: Column(children: [
           Align(alignment: Alignment.topLeft, child: Padding(padding: const EdgeInsets.fromLTRB(Space.sm, Space.sm, 0, 0),
             child: IconButton(tooltip: 'Close', onPressed: () => Navigator.of(context).pop(),
@@ -155,7 +155,7 @@ class _PttScreenState extends State<PttScreen> {
               // open, so it counts riders.
               Text('${widget.rideTitle}${_riderCount == null ? '' : ' · ${_riderCount == 1 ? '1 rider' : '$_riderCount riders'}'}',
                 textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontFamily: 'Montserrat', fontSize: 17, color: Color(0xCCFFFFFF), height: 1.35)),
+                style: const TextStyle(fontFamily: 'Montserrat', fontSize: 17, color: AppColors.nightMuted, height: 1.35)),
               const SizedBox(height: Space.md),
               const _VoicePill(),
               SizedBox(height: media.size.height < 760 ? Space.lg : Space.xxl),
@@ -165,7 +165,7 @@ class _PttScreenState extends State<PttScreen> {
               Semantics(liveRegion: true, child: Text(title, textAlign: TextAlign.center,
                 style: const TextStyle(fontFamily: 'Montserrat', fontSize: 26, fontWeight: FontWeight.w700, color: Colors.white, height: 1.25))),
               if (detail.isNotEmpty) Padding(padding: const EdgeInsets.only(top: Space.sm), child: Text(detail, textAlign: TextAlign.center,
-                style: const TextStyle(fontFamily: 'Montserrat', fontSize: 15, height: 1.45, color: Color(0xCCFFFFFF)))),
+                style: const TextStyle(fontFamily: 'Montserrat', fontSize: 15, height: 1.45, color: AppColors.nightMuted))),
               if (phase == PttPhase.speaking && ptt.statusError != null)
                 _Note(text: 'Floor status not checked: ${_short(ptt.statusError!)} You may have lost the floor.', warning: true),
               if (ptt.problem != null) _Note(text: ptt.problem!, warning: true),
@@ -179,22 +179,22 @@ class _PttScreenState extends State<PttScreen> {
               SizedBox(width: double.infinity, child: FilledButton(
                 onPressed: enabled ? _primary : null,
                 style: FilledButton.styleFrom(
-                  backgroundColor: emphasis ? AppColors.brand : const Color(0xFF262B33),
+                  backgroundColor: emphasis ? AppColors.brand : AppColors.nightRaised,
                   foregroundColor: Colors.white,
-                  disabledBackgroundColor: const Color(0xFF1B2029),
-                  disabledForegroundColor: const Color(0x99FFFFFF),
+                  disabledBackgroundColor: AppColors.nightCard,
+                  disabledForegroundColor: AppColors.nightMuted,
                   minimumSize: const Size.fromHeight(60),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18),
-                    side: BorderSide(color: emphasis && enabled ? AppColors.brand : const Color(0xFF3A414C))),
+                    side: BorderSide(color: emphasis && enabled ? AppColors.brand : AppColors.nightBorder)),
                   textStyle: const TextStyle(fontFamily: 'Montserrat', fontSize: 19, fontWeight: FontWeight.w700)),
                 child: Text(action))),
               const SizedBox(height: Space.md),
               Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Padding(padding: EdgeInsets.only(top: 1), child: Icon(Icons.info_outline, color: Color(0xB3FFFFFF), size: 18)),
+                const Padding(padding: EdgeInsets.only(top: 1), child: Icon(Icons.info_outline, color: AppColors.nightMuted, size: 18)),
                 const SizedBox(width: Space.sm),
                 Expanded(child: Text('This shows who has the floor; it does not carry voice yet.'
                     '${phase == PttPhase.elsewhere ? '' : ' Closing this screen or leaving Groupify gives your floor back.'}',
-                  style: const TextStyle(fontFamily: 'Montserrat', fontSize: 13, height: 1.4, color: Color(0xB3FFFFFF)))),
+                  style: const TextStyle(fontFamily: 'Montserrat', fontSize: 13, height: 1.4, color: AppColors.nightMuted))),
               ]),
             ]))),
           ),
@@ -205,11 +205,11 @@ class _PttScreenState extends State<PttScreen> {
 }
 
 class _Ptt {
-  static const night = Color(0xFF0A0D12);
-  static const blue = Color(0xFF1D4ED8);
-  static const ring = Color(0xFF60A5FA);
-  static const slate = Color(0xFF334155);
-  static const amber = Color(0xFFF59E0B);
+  static const night = AppColors.night;
+  static const blue = AppColors.brand;
+  static const ring = AppColors.nightRoute;
+  static const slate = AppColors.nightBorder;
+  static const amber = AppColors.notice;
 }
 
 /// Always visible: there is no voice yet.
@@ -219,13 +219,13 @@ class _VoicePill extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: 6),
-    decoration: BoxDecoration(color: const Color(0x26F59E0B), borderRadius: BorderRadius.circular(999),
-      border: Border.all(color: const Color(0x80F59E0B))),
+    decoration: BoxDecoration(color: AppColors.nightNotice, borderRadius: BorderRadius.circular(999),
+      border: Border.all(color: AppColors.notice)),
     child: const Row(mainAxisSize: MainAxisSize.min, children: [
-      Icon(Icons.volume_off_outlined, size: 16, color: Color(0xFFFCD34D)),
+      Icon(Icons.volume_off_outlined, size: 16, color: AppColors.nightNoticeText),
       SizedBox(width: 6),
       Flexible(child: Text('Voice not connected — floor control only',
-        style: TextStyle(fontFamily: 'Montserrat', fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFFFDE68A)))),
+        style: TextStyle(fontFamily: 'Montserrat', fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.nightNoticeText))),
     ]),
   );
 }
@@ -243,8 +243,8 @@ class _Disc extends StatelessWidget {
     final busy = phase == PttPhase.listening || phase == PttPhase.preempted || phase == PttPhase.elsewhere;
     final quiet = phase == PttPhase.closed || phase == PttPhase.disconnected || phase == PttPhase.loading;
     final fill = busy || quiet ? _Ptt.slate : _Ptt.blue;
-    final rim = mine ? _Ptt.ring : phase == PttPhase.disconnected ? _Ptt.amber : busy || quiet ? const Color(0xFF64748B) : const Color(0xFF3B82F6);
-    final ring = busy || quiet ? const Color(0xFF475569) : const Color(0xFF3B82F6);
+    final rim = mine ? _Ptt.ring : phase == PttPhase.disconnected ? _Ptt.amber : busy || quiet ? AppColors.iconMuted : AppColors.brand;
+    final ring = busy || quiet ? AppColors.nightBorder : AppColors.brand;
     final icon = switch (phase) {
       PttPhase.listening || PttPhase.preempted => Icons.record_voice_over_outlined,
       PttPhase.elsewhere => Icons.devices_outlined,
@@ -263,13 +263,13 @@ class _Disc extends StatelessWidget {
         color: fill,
         shape: CircleBorder(side: BorderSide(color: rim, width: mine ? 5 : 3)),
         elevation: mine ? 12 : 4,
-        shadowColor: mine ? const Color(0xFF2563EB) : Colors.black54,
+        shadowColor: mine ? AppColors.brand : Colors.black54,
         clipBehavior: Clip.antiAlias,
         child: InkWell(onTap: onTap, child: SizedBox(width: size * 0.5, height: size * 0.5, child: Stack(alignment: Alignment.center,
           children: [
             Icon(icon, color: Colors.white.withValues(alpha: quiet ? 0.7 : 1), size: size * 0.2),
             if (working) SizedBox(width: size * 0.42, height: size * 0.42,
-              child: const CircularProgressIndicator(strokeWidth: 2.5, color: Color(0xCCFFFFFF))),
+              child: const CircularProgressIndicator(strokeWidth: 2.5, color: AppColors.nightMuted)),
           ]))),
       ),
     ])));
@@ -285,21 +285,21 @@ class _HolderCard extends StatelessWidget {
   Widget build(BuildContext context) => Semantics(container: true, label: '$name. $detail. No audio.', excludeSemantics: true,
     child: Container(
       padding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.md + 2),
-      decoration: BoxDecoration(color: const Color(0xFF161B23), borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: const Color(0xFF2A313C))),
+      decoration: BoxDecoration(color: AppColors.nightCard, borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: AppColors.nightRaised)),
       child: Row(children: [
-        Container(width: 52, height: 52, decoration: const BoxDecoration(color: Color(0xFF2A313C), shape: BoxShape.circle),
-          child: const Icon(Icons.person, color: Color(0xFFCBD5E1), size: 30)),
+        Container(width: 52, height: 52, decoration: const BoxDecoration(color: AppColors.nightRaised, shape: BoxShape.circle),
+          child: const Icon(Icons.person, color: AppColors.nightMuted, size: 30)),
         const SizedBox(width: Space.lg),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontFamily: 'Montserrat', fontSize: 18, fontWeight: FontWeight.w700, color: Colors.white)),
           const SizedBox(height: 2),
-          Text(detail, style: const TextStyle(fontFamily: 'Montserrat', fontSize: 14, height: 1.35, color: Color(0xB3FFFFFF))),
+          Text(detail, style: const TextStyle(fontFamily: 'Montserrat', fontSize: 14, height: 1.35, color: AppColors.nightMuted)),
         ])),
         const SizedBox(width: Space.sm),
         const Tooltip(message: 'No audio: voice is not connected',
-          child: Icon(Icons.volume_off_outlined, color: Color(0x99FFFFFF), size: 26)),
+          child: Icon(Icons.volume_off_outlined, color: AppColors.nightMuted, size: 26)),
       ]),
     ));
 }
@@ -314,10 +314,10 @@ class _Note extends StatelessWidget {
     width: double.infinity,
     padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: Space.sm + 2),
     decoration: BoxDecoration(
-      color: warning ? const Color(0x1FF59E0B) : const Color(0x14FFFFFF),
+      color: warning ? AppColors.nightNotice : AppColors.nightCard,
       borderRadius: BorderRadius.circular(14),
-      border: Border.all(color: warning ? const Color(0x66F59E0B) : const Color(0x33FFFFFF))),
+      border: Border.all(color: warning ? AppColors.notice : AppColors.nightBorder)),
     child: Text(text, textAlign: TextAlign.center,
-      style: TextStyle(fontFamily: 'Montserrat', fontSize: 13.5, height: 1.4, color: warning ? const Color(0xFFFDE68A) : const Color(0xE6FFFFFF))),
+      style: TextStyle(fontFamily: 'Montserrat', fontSize: 13.5, height: 1.4, color: warning ? AppColors.nightNoticeText : Colors.white)),
   ));
 }

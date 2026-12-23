@@ -176,7 +176,7 @@ class _Bubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final mine = message.relation == ChatRelation.sender;
     final announcement = message.announcement;
-    final background = announcement ? const Color(0xFFFFF7E6) : mine ? AppColors.brand : AppColors.surfaceMuted;
+    final background = announcement ? AppColors.noticeBackground : mine ? AppColors.brand : AppColors.surfaceMuted;
     final foreground = mine && !announcement ? Colors.white : AppColors.text;
     final who = mine ? 'You' : sender;
     return Align(alignment: mine ? Alignment.centerRight : Alignment.centerLeft, child: ConstrainedBox(
@@ -188,12 +188,12 @@ class _Bubble extends StatelessWidget {
           Material(
             color: background,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.lg),
-              side: announcement ? const BorderSide(color: Color(0xFFF59E0B)) : BorderSide.none),
+              side: announcement ? const BorderSide(color: AppColors.notice) : BorderSide.none),
             clipBehavior: Clip.antiAlias,
             child: InkWell(onTap: onTap, child: Padding(padding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.md),
               child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                 if (announcement) const Padding(padding: EdgeInsets.only(right: Space.sm, top: 2),
-                  child: Icon(Icons.campaign_outlined, size: 18, color: Color(0xFFB45309))),
+                  child: Icon(Icons.campaign_outlined, size: 18, color: AppColors.noticeText)),
                 // Plain text only: message bodies are never interpreted as markup or links.
                 Flexible(child: Text(message.body, style: AppText.body.copyWith(color: foreground))),
               ]))),

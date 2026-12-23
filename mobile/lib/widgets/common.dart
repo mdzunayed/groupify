@@ -196,10 +196,10 @@ class InlineState extends StatelessWidget {
     final error = kind == StateKind.error;
     return OutlineCard(padding: const EdgeInsets.all(Space.lg), child: Row(children: [
       Container(width: 44, height: 44, alignment: Alignment.center,
-        decoration: BoxDecoration(color: error ? AppColors.dangerBackground : AppColors.accentSoft, borderRadius: BorderRadius.circular(Radii.md)),
+        decoration: BoxDecoration(color: error ? AppColors.noticeBackground : AppColors.accentSoft, borderRadius: BorderRadius.circular(Radii.md)),
         child: kind == StateKind.loading
             ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.4, color: AppColors.brand))
-            : Icon(icon ?? (error ? Icons.warning_amber_rounded : Icons.route), size: 22, color: error ? AppColors.danger : AppColors.brand)),
+            : Icon(icon ?? (error ? Icons.warning_amber_rounded : Icons.route), size: 22, color: error ? AppColors.notice : AppColors.brand)),
       const SizedBox(width: Space.md),
       Expanded(child: Semantics(liveRegion: error, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(title, style: AppText.label),

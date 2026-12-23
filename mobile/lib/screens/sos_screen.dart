@@ -189,11 +189,11 @@ class _SosScreenState extends State<SosScreen> with SingleTickerProviderStateMix
     final pulseSize = math.min(236.0, math.max(150.0, media.size.height * 0.21));
 
     return AnnotatedRegion<SystemUiOverlayStyle>(value: SystemUiOverlayStyle.light, child: Scaffold(
-      backgroundColor: const Color(0xFF0E0B0C),
+      backgroundColor: AppColors.night,
       body: DecoratedBox(
         decoration: BoxDecoration(gradient: RadialGradient(center: const Alignment(0, -0.55), radius: 1.1, colors: resolved
-            ? const [Color(0xFF16352A), Color(0xFF0E0B0C)]
-            : const [Color(0xFF7A1414), Color(0xFF3A0B0D), Color(0xFF0E0B0C)])),
+            ? const [AppColors.nightCard, AppColors.night]
+            : const [AppColors.sosActive, AppColors.sosActive, AppColors.night])),
         child: SafeArea(child: Column(children: [
           Align(alignment: Alignment.topLeft, child: Padding(padding: const EdgeInsets.fromLTRB(Space.sm, Space.sm, 0, 0),
             child: IconButton(tooltip: 'Close', onPressed: () => Navigator.of(context).pop(),
@@ -209,7 +209,7 @@ class _SosScreenState extends State<SosScreen> with SingleTickerProviderStateMix
                   height: 1.15))),
               const SizedBox(height: Space.md + 2),
               Text(subtitle, textAlign: TextAlign.center, style: const TextStyle(fontFamily: 'Montserrat', fontSize: 16,
-                height: 1.5, color: Color(0xD9FFFFFF))),
+                height: 1.5, color: Colors.white)),
               const SizedBox(height: Space.xl + 4),
               for (final line in lines) _CheckRow(line: line),
               if (sos.stopProblem != null) _Note(text: sos.stopProblem!, warning: true),
@@ -223,8 +223,8 @@ class _SosScreenState extends State<SosScreen> with SingleTickerProviderStateMix
               SizedBox(width: double.infinity, child: FilledButton(
                 onPressed: () => Navigator.of(context).pop(),
                 style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xFF262B33), foregroundColor: Colors.white, minimumSize: const Size.fromHeight(60),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: Color(0xFF3A414C))),
+                  backgroundColor: AppColors.ink, foregroundColor: Colors.white, minimumSize: const Size.fromHeight(60),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: AppColors.nightBorder)),
                   textStyle: const TextStyle(fontFamily: 'Montserrat', fontSize: 19, fontWeight: FontWeight.w700)),
                 child: const Text('Close'))),
               const SizedBox(height: Space.md),
@@ -237,7 +237,7 @@ class _SosScreenState extends State<SosScreen> with SingleTickerProviderStateMix
                       : resolved || record == null ? 'You can send a new SOS from the ride screen.'
                       : 'Your SOS stays active until a ride Leader or Co-leader resolves it.'} '
                   'It is not an emergency call: for urgent help, call your local emergency number.',
-                  style: const TextStyle(fontFamily: 'Montserrat', fontSize: 13, height: 1.4, color: Color(0xD9FFFFFF)))),
+                  style: const TextStyle(fontFamily: 'Montserrat', fontSize: 13, height: 1.4, color: Colors.white))),
               ]),
             ]))),
           ),
@@ -256,7 +256,7 @@ class _Pulse extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = resolved ? const Color(0xFF22C55E) : const Color(0xFFEF3B3B);
+    final color = resolved ? AppColors.successText : Colors.white;
     return ExcludeSemantics(child: SizedBox(width: size, height: size, child: AnimatedBuilder(
       animation: animation,
       builder: (context, _) {
@@ -282,15 +282,15 @@ class _CheckRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mark = switch (line.mark) {
-      _Mark.done => Container(width: 34, height: 34, decoration: const BoxDecoration(color: Color(0xFF22C55E), shape: BoxShape.circle),
+      _Mark.done => Container(width: 34, height: 34, decoration: const BoxDecoration(color: AppColors.successText, shape: BoxShape.circle),
         child: const Icon(Icons.check_rounded, color: Colors.white, size: 22)),
       _Mark.working => Container(width: 34, height: 34, padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: const Color(0x66FFFFFF), width: 1.5)),
+        decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: AppColors.onSosLine, width: 1.5)),
         child: const CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white)),
-      _Mark.problem => Container(width: 34, height: 34, decoration: const BoxDecoration(color: Color(0xFFF59E0B), shape: BoxShape.circle),
-        child: const Icon(Icons.priority_high_rounded, color: Color(0xFF1F1300), size: 22)),
+      _Mark.problem => Container(width: 34, height: 34, decoration: const BoxDecoration(color: AppColors.notice, shape: BoxShape.circle),
+        child: const Icon(Icons.priority_high_rounded, color: AppColors.ink, size: 22)),
       _Mark.waiting => Container(width: 34, height: 34, decoration: BoxDecoration(shape: BoxShape.circle,
-        border: Border.all(color: const Color(0x80FFFFFF), width: 2))),
+        border: Border.all(color: AppColors.onSosEdge, width: 2))),
     };
     final state = switch (line.mark) {
       _Mark.done => 'Done',
@@ -307,7 +307,7 @@ class _CheckRow extends StatelessWidget {
           Text(line.title, style: const TextStyle(fontFamily: 'Montserrat', fontSize: 19, fontWeight: FontWeight.w500, color: Colors.white,
             height: 1.25)),
           if (line.detail != null && line.detail!.trim().isNotEmpty) Padding(padding: const EdgeInsets.only(top: 3), child: Text(
-            line.detail!.trim(), style: const TextStyle(fontFamily: 'Montserrat', fontSize: 13.5, height: 1.4, color: Color(0xB3FFFFFF)))),
+            line.detail!.trim(), style: const TextStyle(fontFamily: 'Montserrat', fontSize: 13.5, height: 1.4, color: Colors.white))),
         ]))),
       ])));
     if (line.actions.isEmpty) return row;
@@ -331,7 +331,7 @@ class _ActionButton extends StatelessWidget {
     final style = OutlinedButton.styleFrom(
       foregroundColor: Colors.white,
       minimumSize: const Size(120, 48),
-      side: BorderSide(color: quiet ? Colors.transparent : const Color(0x99FFFFFF)),
+      side: BorderSide(color: quiet ? Colors.transparent : AppColors.onSosEdge),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       textStyle: const TextStyle(fontFamily: 'Montserrat', fontSize: 15, fontWeight: FontWeight.w700));
     return icon == null
@@ -348,5 +348,5 @@ class _Note extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(padding: const EdgeInsets.only(top: Space.md), child: Text(text,
     textAlign: TextAlign.center,
-    style: TextStyle(fontFamily: 'Montserrat', fontSize: 13, height: 1.4, color: warning ? const Color(0xFFFCD34D) : const Color(0xB3FFFFFF))));
+    style: TextStyle(fontFamily: 'Montserrat', fontSize: 13, height: 1.4, color: warning ? AppColors.nightNoticeText : Colors.white)));
 }

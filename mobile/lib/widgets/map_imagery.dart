@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../config.dart';
+import '../theme.dart';
 
 /// The two map looks in the design: a light map for route planning and a dark one for the live ride.
 enum MapStyle {
@@ -147,8 +148,8 @@ class _MapCreditsState extends State<MapCredits> {
 
   @override
   Widget build(BuildContext context) {
-    final background = widget.dark ? const Color(0xE6151A22) : const Color(0xE6FFFFFF);
-    final foreground = widget.dark ? const Color(0xFFE6EAF0) : const Color(0xFF1F2937);
+    final background = widget.dark ? AppColors.nightGlass : AppColors.surface;
+    final foreground = widget.dark ? AppColors.nightMuted : AppColors.text;
     final link = TextStyle(decoration: TextDecoration.underline, decorationColor: foreground);
     final label = _open ? 'Hide map credits' : 'Show map credits';
     return Align(alignment: widget.alignment, child: Padding(padding: widget.padding, child: Column(

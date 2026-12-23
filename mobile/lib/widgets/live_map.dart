@@ -11,12 +11,12 @@ import 'map_imagery.dart';
 
 /// Colours of the dark live map.
 class LiveMapColors {
-  static const background = Color(0xFF151A22);
-  static const control = Color(0xFF232A35);
-  static const controlBorder = Color(0xFF323B49);
-  static const grid = Color(0x10FFFFFF);
-  static const route = Color(0xFF3B82F6);
-  static const stale = Color(0xFF9AA3B2);
+  static const background = AppColors.night;
+  static const control = AppColors.nightRaised;
+  static const controlBorder = AppColors.nightBorder;
+  static const grid = AppColors.nightGrid;
+  static const route = AppColors.nightRoute;
+  static const stale = AppColors.nightMuted;
 }
 
 LatLng latLng(RidePoint p) => LatLng(p.latitude, p.longitude);
@@ -114,11 +114,11 @@ class LiveMap extends StatelessWidget {
         if (trails.any((t) => t.length > 1)) PolylineLayer(polylines: [
           for (final trail in trails) if (trail.length > 1)
             Polyline(points: trail.map(latLng).toList(), color: LiveMapColors.route, strokeWidth: 7,
-              borderColor: const Color(0x663B82F6), borderStrokeWidth: 4, strokeCap: StrokeCap.round, strokeJoin: StrokeJoin.round),
+              borderColor: AppColors.routeHalo, borderStrokeWidth: 4, strokeCap: StrokeCap.round, strokeJoin: StrokeJoin.round),
         ]),
         if (here != null || alerts.isNotEmpty) CircleLayer(circles: [
           for (final record in alerts) CircleMarker(point: latLng(record.location!.point), radius: record.location!.accuracyM,
-            useRadiusInMeter: true, color: const Color(0x26EF4444), borderColor: const Color(0x80EF4444), borderStrokeWidth: 1),
+            useRadiusInMeter: true, color: AppColors.sosFill, borderColor: AppColors.sosEdge, borderStrokeWidth: 1),
           if (here != null) CircleMarker(point: LatLng(here.latitude, here.longitude), radius: here.accuracyM, useRadiusInMeter: true,
             color: AppColors.brand.withValues(alpha: 0.14), borderColor: AppColors.brand.withValues(alpha: 0.4), borderStrokeWidth: 1),
         ]),
@@ -127,8 +127,8 @@ class LiveMap extends StatelessWidget {
             child: _Dot(color: LiveMapColors.route, child: Text('${i + 1}', style: const TextStyle(fontFamily: 'Montserrat',
               fontSize: 12, fontWeight: FontWeight.w700, color: Colors.white)))),
           if (destination != null) Marker(point: latLng(destination), width: 48, height: 48, alignment: Alignment.topCenter,
-            child: const Icon(Icons.location_on, size: 48, color: Color(0xFFEF4444),
-              shadows: [Shadow(color: Color(0x66000000), blurRadius: 8, offset: Offset(0, 2))])),
+            child: const Icon(Icons.location_on, size: 48, color: AppColors.sos,
+              shadows: [Shadow(color: AppColors.shadowStrong, blurRadius: 8, offset: Offset(0, 2))])),
           for (final rider in riders) Marker(point: latLng(rider.point), width: 44, height: 44, child: GestureDetector(
             onTap: () => onRiderTap(rider),
             child: _RiderMarker(live: isLive(rider), vehicle: vehicle))),
@@ -138,8 +138,8 @@ class LiveMap extends StatelessWidget {
         ]),
         // Bottom left, just above the riders button (the map runs 28 px under the sheet).
         if (imagery == null) const Scalebar(alignment: Alignment.bottomLeft, padding: EdgeInsets.fromLTRB(20, 20, 20, 130),
-          textStyle: TextStyle(fontFamily: 'Montserrat', color: Color(0xCCFFFFFF), fontSize: 12, fontWeight: FontWeight.w600),
-          lineColor: Color(0xCCFFFFFF), strokeWidth: 2, length: ScalebarLength.s),
+          textStyle: TextStyle(fontFamily: 'Montserrat', color: AppColors.nightMuted, fontSize: 12, fontWeight: FontWeight.w600),
+          lineColor: AppColors.nightMuted, strokeWidth: 2, length: ScalebarLength.s),
         // The saved road also comes from Geoapify and OpenStreetMap, so it keeps the credits even without map imagery.
         if (imagery != null || road != null) MapCredits(dark: true, alignment: Alignment.bottomLeft, padding: creditsPadding),
       ],
@@ -155,7 +155,7 @@ class _Dot extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(alignment: Alignment.center,
     decoration: BoxDecoration(color: color, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2.5),
-      boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 6, offset: Offset(0, 2))]),
+      boxShadow: const [BoxShadow(color: AppColors.shadowStrong, blurRadius: 6, offset: Offset(0, 2))]),
     child: child);
 }
 
@@ -168,7 +168,7 @@ class _RiderMarker extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     decoration: BoxDecoration(color: live ? Colors.white : LiveMapColors.stale, shape: BoxShape.circle,
       border: Border.all(color: LiveMapColors.background, width: 3),
-      boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 8, offset: Offset(0, 2))]),
+      boxShadow: const [BoxShadow(color: AppColors.shadowStrong, blurRadius: 8, offset: Offset(0, 2))]),
     child: Icon(vehicle == RiderType.bicycle ? Icons.pedal_bike : Icons.two_wheeler, size: 22, color: AppColors.ink),
   );
 }
@@ -179,11 +179,11 @@ class _SosMarker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-    decoration: const BoxDecoration(color: Color(0x47EF4444), shape: BoxShape.circle),
+    decoration: const BoxDecoration(color: AppColors.sosHalo, shape: BoxShape.circle),
     alignment: Alignment.center,
     child: Container(width: 42, height: 42, alignment: Alignment.center,
-      decoration: BoxDecoration(color: const Color(0xFFEF4444), shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 3),
-        boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 8, offset: Offset(0, 2))]),
+      decoration: BoxDecoration(color: AppColors.sos, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 3),
+        boxShadow: const [BoxShadow(color: AppColors.shadowStrong, blurRadius: 8, offset: Offset(0, 2))]),
       child: const Text('SOS', style: TextStyle(fontFamily: 'Montserrat', fontSize: 11, fontWeight: FontWeight.w800, color: Colors.white))),
   );
 }
@@ -197,7 +197,7 @@ class _MeMarker extends StatelessWidget {
     alignment: Alignment.center,
     child: Container(width: 38, height: 38,
       decoration: BoxDecoration(color: AppColors.brand, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 3),
-        boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 8, offset: Offset(0, 2))]),
+        boxShadow: const [BoxShadow(color: AppColors.shadowStrong, blurRadius: 8, offset: Offset(0, 2))]),
       child: const Icon(Icons.navigation, size: 18, color: Colors.white)),
   );
 }

@@ -212,7 +212,7 @@ class _Welcome extends StatelessWidget {
       body: Stack(fit: StackFit.expand, children: [
         Image.asset('assets/images/onboarding-ride.jpg', fit: BoxFit.cover, alignment: Alignment.topCenter),
         const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
-          colors: [Colors.transparent, Color(0xE60B0B0D), AppColors.ink], stops: [0.35, 0.62, 1]))),
+          colors: [Colors.transparent, AppColors.nightGlass, AppColors.ink], stops: [0.35, 0.62, 1]))),
         SafeArea(child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 480), child: Padding(
           padding: const EdgeInsets.all(Space.xl),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -221,14 +221,14 @@ class _Welcome extends StatelessWidget {
               height: 1.15, fontWeight: FontWeight.w800, color: Colors.white))),
             const SizedBox(height: Space.md),
             const Text('Plan rides with your group, stay connected on the road and keep everyone safe.',
-              style: TextStyle(fontFamily: 'Montserrat', fontSize: 16, height: 1.5, color: Color(0xFFC4C8CF))),
+              style: TextStyle(fontFamily: 'Montserrat', fontSize: 16, height: 1.5, color: AppColors.nightMuted)),
             const SizedBox(height: Space.xl),
             FilledButton(onPressed: () => onStart(true), child: const Row(mainAxisAlignment: MainAxisAlignment.center,
               children: [Text('Get Started'), SizedBox(width: Space.sm), Icon(Icons.arrow_forward, size: 20)])),
             const SizedBox(height: Space.md),
             Center(child: TextButton(onPressed: () => onStart(false),
-              child: const Text.rich(TextSpan(text: 'Already have an account? ', style: TextStyle(color: Color(0xFFC4C8CF), fontWeight: FontWeight.w500),
-                children: [TextSpan(text: 'Log in', style: TextStyle(color: Color(0xFF7EA2FF), fontWeight: FontWeight.w700))])))),
+              child: const Text.rich(TextSpan(text: 'Already have an account? ', style: TextStyle(color: AppColors.nightMuted, fontWeight: FontWeight.w500),
+                children: [TextSpan(text: 'Log in', style: TextStyle(color: AppColors.nightBrandText, fontWeight: FontWeight.w700))])))),
           ]),
         )))),
       ]),

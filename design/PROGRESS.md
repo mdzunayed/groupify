@@ -1,0 +1,52 @@
+# Design restyle progress
+
+Restyling the Flutter app (`mobile/`) to `design/groupify-master-design-pages.pdf`, page by page, as one system.
+Branch: `design/pdf-restyle` (from `feature/TEST-TO-TEST`). One commit per step. Nothing is pushed.
+
+Source order: (1) the safety, privacy and accessibility rules in the task, (2) what the code and backend do today, (3) the
+PDF for layout, colour, type, spacing and copy.
+
+## How to see the PDF pages
+
+The Read tool cannot render this PDF on this machine (no poppler). The pages were rendered with the installed Chrome over the
+DevTools protocol: a small Node script opens a blank tab per page, navigates it once to `file:///…pdf#page=N&view=Fit`,
+waits 5 s and captures a 1100×915 screenshot. Re-create it in a scratch folder if needed; it writes nothing to the repo.
+
+## Steps
+
+- [x] 1. Tokens and theme (`theme.dart`, Barlow Condensed, hardcoded colours moved onto tokens, explicit live state in
+      Ride details, theme_test with the 12 page-47 pairs)
+- [ ] 2. Shared pieces (flutter_svg, ride art, club patch, plate and sign, formation strip, route line, InlineState kinds,
+      buttons, locked quick action)
+- [ ] 3. Home and tab bar (sign-out order, 401 → Sign in again, Leaders-plan sheet, locked PTT/SOS explain)
+- [ ] 4. Groups
+- [ ] 5. Rides (Rides tab, Create Ride, route planner, Ride details, action bar, Start Ride sheet)
+- [ ] 6. Live ride, SOS, PTT, chat
+- [ ] 7. Profile and Settings
+- [ ] 8. Sign in
+- [ ] Final: full `flutter analyze` + `flutter test`, report
+
+Last finished step: **1**.
+
+## Where the app differs from the PDF, and why
+
+- **Sign-in fields** (pp. 6–9): the PDF shows a country code and phone number and says a code is texted. The app signs in
+  with username + password (+ name on register) and a development code, so those fields stay; layout, headlines and buttons
+  follow the PDF, and the subtitles do not claim an SMS.
+- **Home map during a live ride** (p. 12): the PDF puts the rider's avatar on the map. Home's map stays a static illustration
+  with no pins or avatars (safety rule), so the avatar and the old decorative dot are left out.
+- **Ride details** (pp. 23–26): the PDF has no Overview / Participants / Route tabs. The app keeps them (every control
+  stays) and puts the formation strip and the route line in Overview.
+- **Live "Covered"** (p. 28): the PDF shows it always blank. The app shows it only when this screen measured the rider's own
+  shared points, and "—" ("not available" to screen readers) otherwise. Kept as the code does it.
+- **Not built** because the app has no such feature: the Rides search button (p. 20) and the dark theme (p. 13, reference only).
+- **OTP boxes** (pp. 9, 45): drawn as six cells over a single text field, so autofill and existing tests keep working.
+- **Leave, End and Resolve** (pp. 33, 34, 41): drawn as sheets in the PDF; they stay dialogs with their `TextButton`s, styled
+  with the soft-red confirm and an outlined cancel.
+- **Artwork** was already unzipped at `design/groupify-artwork/groupify-artwork/` (no zip file). `desert.svg` is "Canyon".
+
+## Tests changed and why
+
+- `theme_test.dart`: the `canvas` token was removed (fields are white now, per page 49), so its two pairs went. Added the 12
+  page-47 pairs (each ≥ 4.5 and within 0.1 of the stated ratio), more token pairs, a type-scale check and a check that the
+  theme takes its colours from the tokens.
