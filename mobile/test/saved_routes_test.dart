@@ -143,7 +143,12 @@ void main() {
     expect(find.text('To Lakeview Point · Saved Dec 16'), findsOneWidget);
     await tester.tap(find.byTooltip('Delete Cafe run'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Keep'));
+    // Design page 58: the route's name, what goes and what stays, Delete in soft red and Keep it as the way out.
+    expect(find.text('Delete Cafe run?'), findsOneWidget);
+    expect(find.text('It leaves your saved routes. Rides that already use it keep their route.'), findsOneWidget);
+    final delete = tester.widget<TextButton>(find.widgetWithText(TextButton, 'Delete'));
+    expect(delete.style?.backgroundColor?.resolve({}), GColors.light.dangerBackground);
+    await tester.tap(find.widgetWithText(TextButton, 'Keep it'));
     await tester.pumpAndSettle();
     expect(server.requests, isNot(contains('DELETE /v1/me/routes/$cafeRun')));
     await tester.tap(find.byTooltip('Delete Cafe run'));

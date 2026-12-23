@@ -49,12 +49,16 @@ fonts and artwork in light and dark, using the fake APIs of the widget tests. Ru
       now / Stop sending under it. "SOS on this ride" (53): white cards with the red disc, name, time and "with a
       location", an Active sign, outlined Show on map and soft-red Resolve, the not-an-emergency line. Chat already took
       the dark tokens in step 1 (69)
-- [ ] 7. Profile and Settings
+- [x] 7. Profile and Settings: Delete saved route (58) is a confirm sheet, "Delete <name>?" with "It leaves your
+      saved routes. Rides that already use it keep their route.", soft-red Delete and "Keep it"; removing the profile
+      picture is a confirm sheet too, so no dialog is left in the app. The road credit on a saved route's drawing sits
+      under it, whole, rather than over the stops and cut off at the card's edge. Dark pass on Profile, Settings,
+      account closure and Saved Routes (pages 70–72), which took the tokens in step 1
 - [ ] 8. Sign in
 - [ ] 9. Motion
 - [ ] Final: full analyze and test, report
 
-Last finished step: **6**.
+Last finished step: **7**.
 
 ### Notes for the next session
 
@@ -97,6 +101,9 @@ Last finished step: **6**.
   reaches everyone who joined." and "Open ride chat" show only while chat is open.
 - Chat, page 42: the message quotes the draft (up to 120 characters) and keeps "Keep" as the cancel label, not
   "Keep it".
+- Profile, pages 57 and 72: Saved Routes keeps v1's drawing of each route's real stops (a v1 decision) rather than
+  the design's road-art cards; the Geoapify and OpenStreetMap credit sits under the drawing.
+- Settings: the remove-picture sheet keeps "Keep" as its cancel label; the delete-route sheet uses page 58's "Keep it".
 - Groups, page 18: the search and + buttons keep their v1 behaviour (search filters My Communities; there is no
   community search for Discover to use).
 
@@ -140,6 +147,10 @@ Last finished step: **6**.
 - `layout_test`: new case for Discover and the description sheet at 320×568 with 1.6× text in light and dark.
 - `layout_test`: new case for the live, ended and member posters and the locked SOS sheet at 320×568 with 1.6× text,
   in light and dark. `small()` now pumps a fresh tree first, so one call's state can't carry into the next.
+- `saved_routes_test`: the delete check expects the page-58 sheet (title, message, soft-red `TextButton` Delete),
+  taps "Keep it" first and checks the route stays, then deletes as before.
+- `layout_test`: new case for Profile, Settings, Saved Routes and the delete sheet at 320×568 with 1.6× text in dark;
+  it also checks the road credit is shown whole, under the drawing.
 - `home_test`, `live_restyle_test`, `profile_restyle_test`, `ride_details_test`, `shared_pieces_test`: token references
   moved from `AppColors.x` to `GColors.light.x` (the tests run in the light theme). No check changed.
 

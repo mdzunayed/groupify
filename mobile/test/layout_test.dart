@@ -17,6 +17,7 @@ import 'package:groupify/screens/settings_screen.dart';
 import 'package:groupify/screens/sign_in_screen.dart';
 import 'package:groupify/screens/shell.dart';
 import 'package:groupify/theme.dart';
+import 'package:groupify/widgets/route_preview.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'account_test.dart' as account;
@@ -29,6 +30,7 @@ import 'live_restyle_test.dart' as live;
 import 'names_test.dart' as names;
 import 'profile_restyle_test.dart' as profile;
 import 'ride_details_test.dart' as details;
+import 'saved_routes_test.dart' as routes;
 
 /// A small phone with large system text: nothing may overflow (overflow throws in tests).
 Future<void> small(WidgetTester tester, ApiClient api, Widget screen, {bool scroll = true,
@@ -165,6 +167,28 @@ void main() {
     await small(tester, profile.Server().api(), SettingsScreen(pickPhoto: () async => null, lifecycle: true));
     await small(tester, profile.Server().api(), const SavedRoutesScreen());
     await small(tester, profile.Server().api(), const AccountClosureScreen(closure: AccountClosure.delete));
+  });
+
+  testWidgets('Profile, Settings, Saved Routes and the delete sheet fit a small phone with large text in dark', (tester) async {
+    final groups = [
+      {'id': '44444444-4444-4444-8444-444444444444', 'name': 'Mountain Riders', 'role': 'Leader'},
+      {'id': '55555555-5555-4555-8555-555555555555', 'name': 'City Cyclists', 'role': 'Member'},
+    ];
+    await small(tester, profile.Server(communities: groups).api(), const ProfileScreen(), brightness: Brightness.dark);
+    await small(tester, profile.Server().api(), SettingsScreen(pickPhoto: () async => null, lifecycle: true),
+      brightness: Brightness.dark);
+    await small(tester, routes.RouteServer(routes: [routes.saved(routes.loop, 'Sunday Hills Loop on the Long Coast Road')]).api(),
+      const SavedRoutesScreen(), brightness: Brightness.dark, scroll: false);
+    // The road credit is asked for by the map data's terms: it is shown whole, under the drawing, not cut off.
+    final credit = find.text('Road by Geoapify · © OpenStreetMap contributors');
+    await tester.ensureVisible(credit);
+    expect(tester.getRect(credit).right, lessThanOrEqualTo(320));
+    final drawing = find.descendant(of: find.byType(RoutePreview), matching: find.byType(ClipRRect)).first;
+    expect(tester.getRect(credit).top, greaterThanOrEqualTo(tester.getRect(drawing).bottom));
+    await tester.tap(find.byTooltip('Delete Sunday Hills Loop on the Long Coast Road'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Keep it'), 200, scrollable: find.byType(Scrollable).last);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('Welcome, log in, the code sheet and the failed session check fit a small phone with large text', (tester) async {

@@ -7,6 +7,7 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/route_preview.dart';
 import '../widgets/saved_routes.dart';
+import '../widgets/sheets.dart';
 
 /// The rider's saved routes (ADR-078), newest first, each with its stops drawn and a way to delete it. They are used
 /// when planning a ride.
@@ -41,14 +42,11 @@ class _SavedRoutesScreenState extends State<SavedRoutesScreen> {
   }
 
   Future<void> _delete(SavedRoute route) async {
-    final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-      title: const Text('Delete this route?'),
-      content: Text('"${route.name}" is removed from your saved routes. Rides already planned on it keep their route.'),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), style: GButtons.outlinedText(context), child: const Text('Keep')),
-        TextButton(onPressed: () => Navigator.pop(context, true), style: GButtons.dangerText(context), child: const Text('Delete')),
-      ]));
-    if (confirmed != true || !mounted) return;
+    // Design page 58: what goes, and what stays.
+    final confirmed = await showConfirmSheet(context, title: 'Delete ${route.name}?',
+      message: 'It leaves your saved routes. Rides that already use it keep their route.',
+      confirmLabel: 'Delete', cancelLabel: 'Keep it');
+    if (!confirmed || !mounted) return;
     final api = AuthScope.read(context).api;
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _deleting.add(route.id));

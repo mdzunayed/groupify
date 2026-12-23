@@ -18,20 +18,19 @@ class RoutePreview extends StatelessWidget {
     return Semantics(
       label: plan.isEmpty ? 'No route saved' : 'Route preview with ${plan.breakpoints.length} breakpoints'
           '${plan.destination == null ? '' : ' and a destination'}${plan.road == null ? '' : ', joined by the road'}',
-      child: ClipRRect(borderRadius: BorderRadius.circular(Radii.xl), child: Container(
-        height: height,
-        decoration: BoxDecoration(color: context.colors.surfaceMuted, border: Border.all(color: context.colors.border), borderRadius: BorderRadius.circular(Radii.xl)),
-        child: stops == 0
-            ? Center(child: Text('No route saved yet', style: context.type.muted))
-            : Stack(children: [
-                Positioned.fill(child: CustomPaint(painter: _RoutePainter(plan, context.colors))),
-                // The road comes from Geoapify, built on OpenStreetMap data, whose terms ask for this credit.
-                if (plan.road != null) Positioned(left: Space.sm, bottom: Space.sm, child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: Space.sm, vertical: 2),
-                  decoration: BoxDecoration(color: context.colors.surface.withValues(alpha: 0.9), borderRadius: BorderRadius.circular(Radii.sm)),
-                  child: Text('Road by Geoapify · © OpenStreetMap contributors', style: context.type.caption))),
-              ]),
-      )),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        ClipRRect(borderRadius: BorderRadius.circular(Radii.xl), child: Container(
+          height: height,
+          decoration: BoxDecoration(color: context.colors.surfaceMuted, border: Border.all(color: context.colors.border), borderRadius: BorderRadius.circular(Radii.xl)),
+          child: stops == 0
+              ? Center(child: Text('No route saved yet', style: context.type.muted))
+              : CustomPaint(painter: _RoutePainter(plan, context.colors)),
+        )),
+        // The road comes from Geoapify, built on OpenStreetMap data, whose terms ask for this credit. It sits under the
+        // drawing, so it never hides a stop and is never cut off.
+        if (stops > 0 && plan.road != null) Padding(padding: const EdgeInsets.only(top: Space.xs, left: Space.xs),
+          child: Text('Road by Geoapify · © OpenStreetMap contributors', style: context.type.caption)),
+      ]),
     );
   }
 }

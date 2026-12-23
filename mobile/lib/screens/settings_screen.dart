@@ -11,6 +11,7 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/member_avatar.dart';
 import '../widgets/ride_art.dart';
+import '../widgets/sheets.dart';
 import 'account_closure_screen.dart';
 
 /// Picks a picture from the phone's gallery, or returns null when the rider cancels.
@@ -163,14 +164,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _removePhoto() async {
     final messenger = ScaffoldMessenger.of(context);
     final api = AuthScope.read(context).api;
-    final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-      title: const Text('Remove your profile picture?'),
-      content: const Text('Riders will see your initial instead. You can add a picture again at any time.'),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Keep')),
-        TextButton(onPressed: () => Navigator.pop(context, true), style: GButtons.dangerText(context), child: const Text('Remove')),
-      ]));
-    if (confirmed != true || !mounted) return;
+    final confirmed = await showConfirmSheet(context, title: 'Remove your profile picture?',
+      message: 'Riders will see your initial instead. You can add a picture again at any time.',
+      confirmLabel: 'Remove', cancelLabel: 'Keep');
+    if (!confirmed || !mounted) return;
     setState(() => _photoBusy = true);
     try {
       await api.removeProfilePhoto();
