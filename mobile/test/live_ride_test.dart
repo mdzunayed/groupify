@@ -628,7 +628,10 @@ void main() {
 
     await tester.tap(find.text('Rider ·abcd needs help'));
     await tester.pumpAndSettle();
-    expect(find.text('Active SOS'), findsOneWidget);
+    // Design page 53: the list is "SOS on this ride", with the not-an-emergency line.
+    expect(find.text('SOS on this ride'), findsOneWidget);
+    expect(find.text('Not a call to emergency services. Call your local emergency number if someone needs urgent help.'),
+      findsWidgets);
     expect(find.widgetWithText(TextButton, 'Show on map'), findsOneWidget);
     await tester.tap(find.widgetWithText(TextButton, 'Resolve'));
     await tester.pumpAndSettle();

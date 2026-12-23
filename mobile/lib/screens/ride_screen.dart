@@ -115,14 +115,9 @@ class _RideScreenState extends State<RideScreen> {
 
   Future<void> _command(String action) async {
     if (action == 'leave') {
-      final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-        title: const Text('Leave this ride?'),
-        content: const Text('You can join again while it is live.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), style: GButtons.outlinedText(context), child: const Text('Stay')),
-          TextButton(onPressed: () => Navigator.pop(context, true), style: GButtons.dangerText(context), child: const Text('Leave ride')),
-        ]));
-      if (confirmed != true || !mounted) return;
+      final confirmed = await showConfirmSheet(context, title: 'Leave this ride?', message: 'You can join again while it is live.',
+        confirmLabel: 'Leave ride', cancelLabel: 'Stay');
+      if (!confirmed || !mounted) return;
     }
     if (action == 'start') {
       final ride = _ride!;
@@ -131,14 +126,9 @@ class _RideScreenState extends State<RideScreen> {
       if (confirmed != true || !mounted) return;
     }
     if (action == 'end') {
-      final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-        title: const Text('End this ride?'),
-        content: const Text('Ending the ride closes participation and adds it to ride history.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), style: GButtons.outlinedText(context), child: const Text('Keep riding')),
-          TextButton(onPressed: () => Navigator.pop(context, true), style: GButtons.dangerText(context), child: const Text('End ride')),
-        ]));
-      if (confirmed != true || !mounted) return;
+      final confirmed = await showConfirmSheet(context, title: 'End this ride?',
+        message: 'Ending the ride closes participation and adds it to ride history.', confirmLabel: 'End ride', cancelLabel: 'Keep riding');
+      if (!confirmed || !mounted) return;
     }
     final api = AuthScope.read(context).api;
     final messenger = ScaffoldMessenger.of(context);

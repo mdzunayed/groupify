@@ -10,6 +10,7 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/member_avatar.dart';
 import '../widgets/ride_art.dart';
+import '../widgets/sheets.dart';
 
 /// Ride chat for an active ride. Messages load when the rider opens it, refresh while it stays open in the foreground,
 /// and are cleared when it closes. Delivery and read counts are acknowledgements from riders' apps, nothing more.
@@ -94,15 +95,13 @@ class _RideChatScreenState extends State<RideChatScreen> {
 
   /// Discarding cannot be undone, so it asks first (4.9).
   Future<void> _discard(PendingMessage draft) async {
-    final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-      title: const Text('Discard this message?'),
-      content: Text('It is deleted from this ${_chat.persistent ? 'phone' : 'page'} and not sent.'
-          '${draft.unclear ? ' If an earlier try already arrived, discarding does not unsend it.' : ''}'),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), style: GButtons.outlinedText(context), child: const Text('Keep')),
-        TextButton(onPressed: () => Navigator.pop(context, true), style: GButtons.dangerText(context), child: const Text('Discard')),
-      ]));
-    if (confirmed == true && mounted) _chat.discard(draft);
+    // Design page 42: the message is quoted, so the rider knows which one goes.
+    final text = draft.text.characters.length > 120 ? '${draft.text.characters.take(117)}…' : draft.text;
+    final confirmed = await showConfirmSheet(context, title: 'Discard this message?',
+      message: '“$text” has not been sent. It is deleted from this ${_chat.persistent ? 'phone' : 'page'} and your ride '
+          'will not see it.${draft.unclear ? ' If an earlier try already arrived, discarding does not unsend it.' : ''}',
+      confirmLabel: 'Discard', cancelLabel: 'Keep');
+    if (confirmed && mounted) _chat.discard(draft);
   }
 
   Future<void> _showReceipts(ChatMessage message) async {

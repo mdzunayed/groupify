@@ -23,9 +23,11 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/live_map.dart';
 import '../widgets/member_avatar.dart';
+import '../widgets/motion.dart';
 import '../widgets/ride_art.dart';
 import '../widgets/road_sign.dart';
 import '../widgets/route_line.dart';
+import '../widgets/sheets.dart';
 import 'ptt_screen.dart';
 import 'ride_chat_screen.dart';
 import 'sos_screen.dart';
@@ -368,12 +370,8 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
 
   /// Push-to-talk is floor control only until a voice service is chosen (OD-06); builds without the preview say so.
   Future<void> _onPtt() async {
-    if (!pttFloorControl) {
-      _soon('Push-to-talk needs a voice service, which has not been chosen yet. It is not available in this build.');
-      return;
-    }
-    if (_closed != null) {
-      _soon('This ride is no longer open here, so push-to-talk is closed.');
+    if (!pttFloorControl || _closed != null) {
+      await _explainPttOff();
       return;
     }
     final ride = _ride;
@@ -383,6 +381,19 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
     }
     await Navigator.of(context).push(MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => LightOnly(child: PttScreen(
       communityId: _c, rideId: _r, rideTitle: ride.title, role: _myRole))));
+  }
+
+  /// Design page 48: why push-to-talk is off, and ride chat as the way to reach the ride where it is open to this rider.
+  /// Never suggests that sound is sent.
+  Future<void> _explainPttOff() async {
+    final chatOpen = _closed == null;
+    final reason = _closed != null ? 'This ride is no longer open here, so push-to-talk is closed.'
+        : 'Push-to-talk needs a voice service, which has not been chosen yet. It is not available in this build.';
+    final open = await showInfoSheet(context, title: 'PTT is off for now', icon: Icons.mic_off_outlined, iconStyle: InfoIconStyle.off,
+      message: reason, children: [if (chatOpen) Text('Ride chat reaches everyone who joined.', style: context.type.muted)],
+      actionLabel: chatOpen ? 'Open ride chat' : 'Got it', actionIcon: chatOpen ? Icons.chat_bubble_outline : null,
+      closeLabel: chatOpen ? 'Close' : null);
+    if (open && chatOpen && mounted) await _openChat();
   }
 
   Future<void> _openChat() async {
@@ -421,11 +432,10 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
       return;
     }
     if (sos.phase == SosPhase.unavailable) {
-      await showDialog<void>(context: context, builder: (context) => AlertDialog(
-        title: const Text('SOS unavailable on this phone'),
-        content: const Text('This phone could not open its secure storage, so it cannot keep an SOS safe until it is sent. '
-            'If you need help now, call your local emergency number.'),
-        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('OK'))]));
+      await showInfoSheet(context, title: 'SOS unavailable on this phone', icon: Icons.lock_outline,
+        message: 'This phone could not open its secure storage, so it cannot keep an SOS safe until it is sent. '
+            'If you need help now, call your local emergency number.',
+        notice: const _NotEmergencyBox(), actionLabel: 'OK', closeLabel: null);
       return;
     }
     if (sos.unsent || sos.myActive) {
@@ -487,20 +497,18 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
 
   Future<void> _resolveSos(EmergencyRecord sos) async {
     final mine = sos.relation == EmergencyRelation.trigger;
-    final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-      title: Text(mine ? 'Resolve your SOS?' : 'Resolve this SOS?'),
-      content: Text('${mine ? 'Resolve it once you are safe.' : 'Resolve it once the rider is safe or getting help.'} '
-          'It closes the SOS for every rider on this ride. The record stays in the ride history.'),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), style: GButtons.outlinedText(context), child: const Text('Keep active')),
-        TextButton(onPressed: () => Navigator.pop(context, true), style: GButtons.dangerText(context), child: const Text('Resolve')),
-      ]));
-    if (confirmed == true) await _sos.resolve(sos.id);
+    final confirmed = await showConfirmSheet(context, title: mine ? 'Resolve your SOS?' : 'Resolve this SOS?',
+      message: '${mine ? 'Resolve it once you are safe.' : 'Resolve it once the rider is safe or getting help.'} '
+          'It closes the SOS for every rider on this ride. The record stays in the ride history.',
+      extra: const _NotEmergencyBox(), confirmLabel: 'Resolve', cancelLabel: 'Keep active');
+    if (confirmed) await _sos.resolve(sos.id);
   }
 
-  /// Every active SOS on the ride, with what is known about each.
+  /// Design page 53: every active SOS on the ride, with what is known about each. The app keeps no resolved history, so
+  /// only active ones are listed.
   void _showSosList() {
-    showModalBottomSheet<void>(context: context, isScrollControlled: true, showDragHandle: true, builder: (sheet) => ListenableBuilder(
+    showModalBottomSheet<void>(context: context, isScrollControlled: true, useSafeArea: true,
+      sheetAnimationStyle: Motion.sheetFor(context), builder: (sheet) => ListenableBuilder(
       listenable: _sos,
       builder: (sheet, _) {
         final sos = _sos;
@@ -510,61 +518,67 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
           ...sos.mine,
           if (!sos.unsent && sos.mine.isEmpty && sos.myActive) sos.receipt,
         ];
-        return ConstrainedBox(constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(sheet).height * 0.75), child: SafeArea(
-          child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.lg), children: [
-            const Text('Active SOS', style: AppText.section),
-            const SizedBox(height: Space.xs),
-            Text(sos.statusError != null ? 'Status could not be checked. ${sos.statusError!.message}'
-                : sos.checkedAt == null ? 'Checking…' : 'Checked ${agoShort(sos.checkedAt!)} · every ${sos.interval.inSeconds} s while this screen is open',
-              style: context.type.muted),
-            const SizedBox(height: Space.md),
-            for (final record in mine) _SosItem(
-              title: 'Your SOS',
-              lines: [
-                if (record == null) switch (sos.phase) {
-                  SosPhase.saving || SosPhase.sending => 'Sending…',
-                  SosPhase.waiting => 'Not sent yet · trying again every ${sos.interval.inSeconds} s',
-                  SosPhase.refused => 'Not accepted by the server',
-                  _ => 'Not sent',
-                } else 'Active since ${clockTime(record.triggeredAt)} (${agoShort(record.triggeredAt)})',
-              ],
-              actions: [
-                TextButton(onPressed: () { Navigator.pop(sheet); _openSosScreen(); }, child: const Text('Open')),
-                if (record != null && manager && sos.mine.any((e) => e.id == record.id)) _resolveButton(record),
-              ]),
-            for (final record in sos.others) _SosItem(
-              title: 'SOS from ${_names.name(record.triggeredBy)}',
-              lines: [
-                'Sent at ${clockTime(record.triggeredAt)} (${agoShort(record.triggeredAt)})',
-                if (record.location != null) 'Last known point ${accuracy(record.location!.accuracyM)}, from '
-                    '${agoShort(record.location!.capturedAt)}. Not live.'
-                else 'Location unavailable',
-                if (record.relation == EmergencyRelation.other) 'Sent before you joined the ride.',
-              ],
-              actions: [
-                if (record.location != null) TextButton(onPressed: () { Navigator.pop(sheet); _showSosOnMap(record); },
-                  child: const Text('Show on map')),
-                if (manager) _resolveButton(record),
-              ]),
-            if (mine.isEmpty && sos.others.isEmpty && sos.statusError == null && sos.checkedAt != null)
-              Text('No SOS is active on this ride.', style: AppText.body),
-            if (sos.resolveProblem != null) Padding(padding: const EdgeInsets.only(bottom: Space.md), child: Text(sos.resolveProblem!,
-              style: context.type.muted.copyWith(color: context.colors.dangerText))),
-            if (sos.acknowledgeProblem) Padding(padding: const EdgeInsets.only(bottom: Space.md), child: Text(
-              'This phone could not confirm to the server that it showed an SOS. It tries again with the next check.',
-              style: context.type.muted)),
-            Text('Seeing an SOS here does not mean anyone is helping yet. Check on the rider directly, and call your local '
-              'emergency number if someone needs urgent help.', style: context.type.caption.copyWith(fontWeight: FontWeight.w400, height: 1.4)),
-            if (sos.statusError != null) Padding(padding: const EdgeInsets.only(top: Space.md), child: OutlinedButton(
-              onPressed: sos.refreshStatus, child: const Text('Check again'))),
-          ])));
+        return ConstrainedBox(constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(sheet).height * 0.85), child: SheetBody(children: [
+          const SizedBox(height: Space.sm),
+          const SheetTitle('SOS on this ride'),
+          const SizedBox(height: Space.xs),
+          Text(sos.statusError != null ? 'Status could not be checked. ${sos.statusError!.message}'
+              : sos.checkedAt == null ? 'Checking…' : 'Checked ${agoShort(sos.checkedAt!)} · every ${sos.interval.inSeconds} s while this screen is open',
+            style: context.type.muted),
+          const SizedBox(height: Space.md),
+          for (final record in mine) _SosItem(
+            title: 'Your SOS',
+            active: record != null,
+            lines: [
+              if (record == null) switch (sos.phase) {
+                SosPhase.saving || SosPhase.sending => 'Sending…',
+                SosPhase.waiting => 'Not sent yet · trying again every ${sos.interval.inSeconds} s',
+                SosPhase.refused => 'Not accepted by the server',
+                _ => 'Not sent',
+              } else 'Active since ${clockTime(record.triggeredAt)} (${agoShort(record.triggeredAt)})',
+            ],
+            actions: [
+              TextButton(onPressed: () { Navigator.pop(sheet); _openSosScreen(); }, style: GButtons.outlinedText(context),
+                child: const Text('Open')),
+              if (record != null && manager && sos.mine.any((e) => e.id == record.id)) _resolveButton(record),
+            ]),
+          for (final record in sos.others) _SosItem(
+            title: _names.name(record.triggeredBy),
+            active: true,
+            lines: [
+              '${agoShort(record.triggeredAt)}, ${record.location == null ? 'location unavailable' : 'with a location'} · '
+                  'sent at ${clockTime(record.triggeredAt)}',
+              if (record.location != null) 'Last known point ${accuracy(record.location!.accuracyM)}, from '
+                  '${agoShort(record.location!.capturedAt)}. Not live.',
+              if (record.relation == EmergencyRelation.other) 'Sent before you joined the ride.',
+            ],
+            actions: [
+              if (record.location != null) TextButton(onPressed: () { Navigator.pop(sheet); _showSosOnMap(record); },
+                style: GButtons.outlinedText(context), child: const Text('Show on map')),
+              if (manager) _resolveButton(record),
+            ]),
+          if (mine.isEmpty && sos.others.isEmpty && sos.statusError == null && sos.checkedAt != null)
+            Padding(padding: const EdgeInsets.only(bottom: Space.md), child: Text('No SOS is active on this ride.', style: AppText.body)),
+          if (sos.resolveProblem != null) Padding(padding: const EdgeInsets.only(bottom: Space.md), child: Text(sos.resolveProblem!,
+            style: context.type.muted.copyWith(color: context.colors.dangerText))),
+          if (sos.acknowledgeProblem) Padding(padding: const EdgeInsets.only(bottom: Space.md), child: Text(
+            'This phone could not confirm to the server that it showed an SOS. It tries again with the next check.',
+            style: context.type.muted)),
+          if (sos.statusError != null) Padding(padding: const EdgeInsets.only(bottom: Space.md), child: OutlinedButton.icon(
+            onPressed: sos.refreshStatus, style: GButtons.outlinedText(context, minimumSize: const Size.fromHeight(48)),
+            icon: const Icon(Icons.refresh), label: const Text('Check again'))),
+          Text(_notEmergency, style: AppText.label.copyWith(fontSize: 13, color: context.colors.text)),
+          const SizedBox(height: Space.xs),
+          Text('Seeing an SOS here does not mean anyone is helping yet. Check on the rider directly.',
+            style: context.type.caption.copyWith(fontWeight: FontWeight.w400, height: 1.4)),
+        ]));
       }));
   }
 
   Widget _resolveButton(EmergencyRecord record) => _sos.resolving == record.id
       ? const Padding(padding: EdgeInsets.all(Space.md), child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)))
       : TextButton(onPressed: _sos.canResolve(record.id) ? () => _resolveSos(record) : null,
-          style: TextButton.styleFrom(foregroundColor: context.colors.dangerText), child: const Text('Resolve'));
+          style: GButtons.danger(context, minimumSize: const Size(64, 48)), child: const Text('Resolve'));
 
   static const _notEmergency = 'Not a call to emergency services. Call your local emergency number if someone needs urgent help.';
 
@@ -616,18 +630,13 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
 
   Future<void> _command(String action) async {
     final leaving = action == 'leave';
-    final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-      title: Text(leaving ? 'Leave this ride?' : 'End this ride for everyone?'),
-      content: Text(leaving
+    // Design pages 43 and 44.
+    final confirmed = await showConfirmSheet(context, title: leaving ? 'Leave this ride?' : 'End this ride for everyone?',
+      message: leaving
           ? 'Your location sharing stops and you leave the ride. You can join again while it is live.${_sosLeaveNote()}${_chatNote()}'
-          : 'Ending the ride stops it for every rider, closes ride chat and adds it to ride history.${_sosEndNote()}${_chatNote()}'),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), style: GButtons.outlinedText(context),
-          child: Text(leaving ? 'Stay' : 'Keep riding')),
-        TextButton(onPressed: () => Navigator.pop(context, true), style: GButtons.dangerText(context),
-          child: Text(leaving ? 'Leave ride' : 'End ride')),
-      ]));
-    if (confirmed != true || !mounted) return;
+          : 'Ending the ride stops it for every rider, closes ride chat and adds it to ride history.${_sosEndNote()}${_chatNote()}',
+      confirmLabel: leaving ? 'Leave ride' : 'End ride', cancelLabel: leaving ? 'Stay' : 'Keep riding');
+    if (!confirmed || !mounted) return;
     setState(() => _busy = true);
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
@@ -878,7 +887,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
     final onRoad = _onRoad;
     final shared = _sharing.trails.any((t) => t.isNotEmpty);
     return [
-      _Stats(items: [
+      _Stats(onBlank: _explainNumbers, items: [
         (shared ? km(_sharing.coveredKm) : '—', 'Covered'),
         // As in the design, the road still ahead to the end of the route; otherwise the straight line to the destination.
         if (onRoad != null) (km(onRoad.endKm), 'Remaining')
@@ -900,30 +909,27 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
     ];
   }
 
+  /// Design page 38: why a figure is what it is, or blank. Truthful to what this screen measures: Covered is the shared
+  /// points on this screen, the distances are road or straight-line, and there is no ETA.
   void _explainNumbers() {
     final road = _route?.road != null;
-    // Scroll-controlled and scrollable, so the whole text fits on short screens and with large text.
-    showModalBottomSheet<void>(context: context, showDragHandle: true, isScrollControlled: true, useSafeArea: true,
-      builder: (context) => SafeArea(child: SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.xl),
-      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('About these numbers', style: AppText.section),
-        const SizedBox(height: Space.md),
-        Text(_nextLine(), style: AppText.body),
-        const SizedBox(height: Space.md),
-        Text('Covered adds up the straight lines between the points you shared on this screen.', style: context.type.muted),
-        const SizedBox(height: Space.sm),
-        Text(road
-            ? 'Remaining and the next stop are measured along the road the leader planned, from the point on it closest to '
-              'your last point. More than ${(offRoadKm * 1000).round()} m from that road, or where it passes you twice and '
-              'your direction is not clear yet, they are straight-line ("direct") distances instead.'
-            : 'To destination and the next stop are straight-line ("direct") distances from your last point, not road '
-              'distances.', style: context.type.muted),
-        const SizedBox(height: Space.sm),
-        Text('ETA and turn-by-turn directions are not part of rides yet.'
-          '${road ? ' The road on the map is the route the leader planned.' : ''}', style: context.type.muted),
-      ]),
-    )));
+    final shared = _sharing.trails.any((t) => t.isNotEmpty);
+    showInfoSheet(context, title: 'We do not guess', actionLabel: 'Got it', closeLabel: null, children: [
+      Text(_nextLine(), style: AppText.body),
+      const SizedBox(height: Space.md),
+      InfoRow(icon: Icons.route_outlined, text: shared
+          ? 'Covered adds up the straight lines between the points you shared on this screen.'
+          : 'Covered is blank until you share your location on this screen. It adds up the straight lines between the '
+            'points you share.'),
+      InfoRow(icon: Icons.straighten, text: road
+          ? 'Remaining and the next stop are measured along the road the leader planned, from the point on it closest to '
+            'your last point. More than ${(offRoadKm * 1000).round()} m from that road, or where it passes you twice and '
+            'your direction is not clear yet, they are straight-line ("direct") distances instead.'
+          : 'To destination and the next stop are straight-line ("direct") distances from your last point, not road '
+            'distances.'),
+      InfoRow(icon: Icons.schedule, text: 'ETA and turn-by-turn directions are not part of rides yet.'
+        '${road ? ' The road on the map is the route the leader planned.' : ''}'),
+    ]);
   }
 
   List<Widget> _participants() {
@@ -1405,8 +1411,11 @@ class _Notice extends StatelessWidget {
 
 /// The live figures in Barlow (design page 28). An unknown figure is "—", and screen readers hear "not available".
 class _Stats extends StatelessWidget {
-  const _Stats({required this.items});
+  const _Stats({required this.items, this.onBlank});
   final List<(String, String)> items;
+
+  /// A tap on a blank figure says why it is blank (design page 38).
+  final VoidCallback? onBlank;
 
   static final _unit = RegExp(r'^([\d.,]+) (\S+)$');
 
@@ -1415,7 +1424,8 @@ class _Stats extends StatelessWidget {
     for (var i = 0; i < items.length; i++) ...[
       if (i > 0) VerticalDivider(width: Space.lg, thickness: 1, color: context.colors.border),
       Expanded(child: Semantics(label: '${items[i].$2}: ${items[i].$1 == '—' ? 'not available' : items[i].$1}', excludeSemantics: true,
-        child: Column(children: [
+        button: items[i].$1 == '—' && onBlank != null, hint: items[i].$1 == '—' && onBlank != null ? 'Says why it is blank' : null,
+        child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: items[i].$1 == '—' ? onBlank : null, child: Column(children: [
           FittedBox(child: switch (_unit.firstMatch(items[i].$1)) {
             final m? => Text.rich(TextSpan(children: [
               TextSpan(text: m[1], style: AppText.figure.copyWith(fontSize: 30)),
@@ -1425,7 +1435,7 @@ class _Stats extends StatelessWidget {
           }),
           const SizedBox(height: 2),
           Text(items[i].$2, textAlign: TextAlign.center, style: context.type.caption),
-        ]))),
+        ])))),
     ],
   ]));
 }
@@ -1559,26 +1569,43 @@ class _SosBanner extends StatelessWidget {
 }
 
 class _SosItem extends StatelessWidget {
-  const _SosItem({required this.title, required this.lines, required this.actions});
+  const _SosItem({required this.title, required this.lines, required this.actions, this.active = true});
   final String title;
   final List<String> lines;
   final List<Widget> actions;
 
+  /// Active on the server; otherwise this rider's SOS has not gone out yet.
+  final bool active;
+
   @override
-  Widget build(BuildContext context) => Container(
-    margin: const EdgeInsets.only(bottom: Space.md),
-    padding: const EdgeInsets.fromLTRB(Space.lg, Space.md, Space.sm, Space.xs),
-    decoration: BoxDecoration(color: context.colors.dangerBackground, borderRadius: BorderRadius.circular(Radii.lg),
-      border: Border.all(color: context.colors.dangerBorder)),
-    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Row(children: [
-        const Icon(Icons.warning_amber_rounded, color: AppColors.sos, size: 22),
-        const SizedBox(width: Space.sm),
-        Expanded(child: Text(title, style: AppText.label)),
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Container(
+      margin: const EdgeInsets.only(bottom: Space.md),
+      padding: const EdgeInsets.all(Space.md),
+      decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(Radii.card), border: Border.all(color: c.border)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Container(width: 40, height: 40, decoration: const BoxDecoration(color: AppColors.sos, shape: BoxShape.circle),
+            child: const Icon(Icons.warning_amber_rounded, color: Colors.white, size: 22, semanticLabel: 'SOS')),
+          const SizedBox(width: Space.md),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title, style: AppText.label.copyWith(fontSize: 15, color: c.text)),
+            for (final line in lines) Padding(padding: const EdgeInsets.only(top: 2), child: Text(line, style: context.type.muted)),
+          ])),
+          const SizedBox(width: Space.sm),
+          StatusChip(label: active ? 'Active' : 'Not sent', tone: active ? ChipTone.danger : ChipTone.notice, dot: true),
+        ]),
+        if (actions.isNotEmpty) ...[
+          const SizedBox(height: Space.md),
+          Row(children: [
+            for (var i = 0; i < actions.length; i++) ...[
+              if (i > 0) const SizedBox(width: Space.sm),
+              Expanded(child: actions[i]),
+            ],
+          ]),
+        ],
       ]),
-      const SizedBox(height: Space.xs),
-      for (final line in lines) Padding(padding: const EdgeInsets.only(left: 30, top: 2), child: Text(line, style: context.type.muted)),
-      if (actions.isNotEmpty) Align(alignment: Alignment.centerRight, child: Wrap(spacing: Space.xs, children: actions)),
-    ]),
-  );
+    );
+  }
 }

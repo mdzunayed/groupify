@@ -40,13 +40,21 @@ fonts and artwork in light and dark, using the fake APIs of the widget tests. Ru
       what is cleared. Ride details (31, 65) is a full-bleed `Poster` with the sheet over its foot; tabs, formation,
       route and action bar unchanged. Start Ride (32) uses SheetTitle and InfoRows. `Poster` keeps its buttons, signs
       and title as separate screen-reader nodes; `RoundIcon` is its own node. Past cards already matched page 24
-- [ ] 6. Live ride, SOS, PTT, chat
+- [x] 6. Live ride, SOS, PTT, chat: "We do not guess" (38) replaces "About these numbers", with icon rows and Got it,
+      and opens from a tap on a blank figure as well. Leave (43), End (44), Resolve (54), Discard (42) and Stop sending
+      are confirm sheets with their existing labels; Resolve and Stop sending keep the not-an-emergency line, Discard
+      quotes the message. PTT off (48) is an InfoSheet with the slashed-mic disc and the code's own reason, with "Open ride
+      chat" only while chat is open to the rider. SOS unavailable is a sheet. SOS not sent (50): deep red, a still dashed
+      ring, "Not sent yet", "Trying again on its own." only while it is, the white "Do not wait for this…" card and Try
+      now / Stop sending under it. "SOS on this ride" (53): white cards with the red disc, name, time and "with a
+      location", an Active sign, outlined Show on map and soft-red Resolve, the not-an-emergency line. Chat already took
+      the dark tokens in step 1 (69)
 - [ ] 7. Profile and Settings
 - [ ] 8. Sign in
 - [ ] 9. Motion
 - [ ] Final: full analyze and test, report
 
-Last finished step: **5**.
+Last finished step: **6**.
 
 ### Notes for the next session
 
@@ -75,6 +83,20 @@ Last finished step: **5**.
 - Rides, page 31: Ride details keeps v1's Overview, Participants and Route tabs on the sheet.
 - Rides, page 32: the sheet keeps v1's wording ("live for your community"), not "for all 18 riders", since the app
   cannot say who will see it.
+- Live, page 38: the PDF's "Covered is blank because Groupify does not measure your distance yet" is not true of this
+  app, so the sheet says Covered is blank until the rider shares their location on this screen, and keeps the code's
+  lines on road and straight-line distances and on ETA.
+- Live, pages 43 and 44: the sheets keep v1's messages, which say what happens to SOS and unsent chat messages.
+- SOS, page 54: the sheet keeps "Resolve this SOS?" / "Resolve your SOS?" with Resolve and Keep active (the labels tests
+  find), not "Is Sana K. safe?" with "Resolve SOS" and "Keep it active", and adds the not-an-emergency line.
+- SOS, page 53: no Resolved rows, since the app keeps no resolved history; "Check again" shows only when a check
+  failed, as before, so nothing new calls the server.
+- SOS, page 50: the status card stays under the buttons, with the retry interval and what was saved; Close stays.
+  Refused and not-saved keep their own titles ("Not accepted", "Not sent") and never say it is trying on its own.
+- PTT, page 48: the message is the code's real reason (no voice service chosen yet, or the ride is closed); "Ride chat
+  reaches everyone who joined." and "Open ride chat" show only while chat is open.
+- Chat, page 42: the message quotes the draft (up to 120 characters) and keeps "Keep" as the cancel label, not
+  "Keep it".
 - Groups, page 18: the search and + buttons keep their v1 behaviour (search filters My Communities; there is no
   community search for Discover to use).
 
@@ -106,6 +128,12 @@ Last finished step: **5**.
   refused, next week, the system picker, "When the group is ready", small phone with 1.6× text in both themes);
   Ride details poster (under the status bar, Back not read as a header, title is); Start Ride sheet pieces and Not yet.
 - `home_test`: the poster test also checks the bell is not read as a header and the name is its own node.
+- `live_ride_test`: the SOS list title is now "SOS on this ride" (page 53), and the test also checks the
+  not-an-emergency line there. Everything else in the SOS flow is unchanged.
+- New `live_v2_test.dart`: the not-sent SOS screen (copy, the white card, Try now and Stop sending, deep red, no
+  pulse, the Stop sending sheet with the emergency note, small phone at 1.6×); a tap on the blank ETA opens "We do
+  not guess" with truthful lines; PTT off on a closed ride offers no chat and never mentions sound; Leave and Resolve
+  are confirm sheets, Resolve with the not-an-emergency line; the sheets fit a small phone at 1.6×.
 - `layout_test`: new case for Rides search, Ride details (live and planned) and the whole Create Ride form with
   "Who is riding?" at 320×568 with 1.6× text in light and dark. It found two overflows in Create Ride ("Use a saved
   route" beside the Route label, and the dashed Add Breakpoint label); both labels now wrap.
