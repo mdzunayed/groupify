@@ -2,8 +2,11 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../api/api_client.dart';
 import '../api/models.dart';
+import '../main.dart';
 import '../theme.dart';
+import 'ride_art.dart';
 
 // ---------- Formatting ----------
 
@@ -47,6 +50,9 @@ String monthYear(DateTime month) => '${_months[month.month - 1]} ${month.year}';
 
 String shortDate(DateTime time) => '${_months[time.month - 1]} ${time.day}';
 
+/// "Sun, Jan 17" in the device timezone.
+String fullDay(DateTime time) => '${_days[time.weekday - 1]}, ${shortDate(time)}';
+
 /// "Jan 14, 2027 at 7:05 PM" in the device timezone, for deadlines.
 String fullDateTime(DateTime time) {
   final hour = time.hour % 12 == 0 ? 12 : time.hour % 12;
@@ -78,10 +84,7 @@ String greeting([DateTime? now]) {
 
 // ---------- Artwork ----------
 
-const _communityArt = ['thumb-mountain.jpg', 'thumb-city.jpg', 'thumb-hills.jpg', 'thumb-crew.jpg'];
-const _rideArt = ['ride-lake.jpg', 'ride-sunset.jpg', 'ride-cycle.jpg'];
-
-/// Decorative illustration for a community or ride, picked stably from its id.
+/// Decorative art for a ride (an illustrated road) or a community (its club patch), picked stably from the id.
 class Artwork extends StatelessWidget {
   const Artwork({super.key, required this.seed, this.ride = false, this.width = 64, this.height = 64, this.radius = Radii.lg});
   final String seed;
@@ -89,15 +92,9 @@ class Artwork extends StatelessWidget {
   final double width, height, radius;
 
   @override
-  Widget build(BuildContext context) {
-    var hash = 0;
-    for (final unit in seed.codeUnits) {
-      hash = (hash * 31 + unit) & 0x7fffffff;
-    }
-    final list = ride ? _rideArt : _communityArt;
-    return ExcludeSemantics(child: ClipRRect(borderRadius: BorderRadius.circular(radius),
-      child: Image.asset('assets/images/${list[hash % list.length]}', width: width, height: height, fit: BoxFit.cover)));
-  }
+  Widget build(BuildContext context) => ride
+      ? RideArt(seed: seed, width: width, height: height, radius: radius)
+      : SizedBox(width: width, height: height, child: Center(child: ClubPatch(id: seed, size: math.min(width, height))));
 }
 
 // ---------- Layout ----------
@@ -111,15 +108,16 @@ class ScreenTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(height: 56, child: Row(children: [
+    return ConstrainedBox(constraints: const BoxConstraints(minHeight: 56), child: Row(children: [
       if (onBack != null) Padding(padding: const EdgeInsets.only(right: Space.xs),
         child: IconButton(onPressed: onBack, tooltip: 'Back', icon: const Icon(Icons.arrow_back), style: IconButton.styleFrom(padding: EdgeInsets.zero))),
-      Expanded(child: Semantics(header: true, child: Text(title, style: onBack == null ? AppText.display : AppText.display.copyWith(fontSize: 26)))),
-      ...actions,
+      Expanded(child: Semantics(header: true, child: Text(title, style: onBack == null ? AppText.name : AppText.section.copyWith(fontSize: 26)))),
+      for (final action in actions) Padding(padding: const EdgeInsets.only(left: Space.sm), child: action),
     ]));
   }
 }
 
+/// A round header button on a pale disc (design pages 16 and 20).
 class HeaderIcon extends StatelessWidget {
   const HeaderIcon({super.key, required this.icon, required this.label, required this.onPressed});
   final IconData icon;
@@ -127,11 +125,13 @@ class HeaderIcon extends StatelessWidget {
   final VoidCallback? onPressed;
 
   @override
-  Widget build(BuildContext context) =>
-      IconButton(onPressed: onPressed, tooltip: label, iconSize: 28, color: AppColors.text, icon: Icon(icon, semanticLabel: label));
+  Widget build(BuildContext context) => IconButton(onPressed: onPressed, tooltip: label, iconSize: 22, color: AppColors.text,
+    style: IconButton.styleFrom(backgroundColor: AppColors.surfaceMuted, disabledBackgroundColor: AppColors.surfaceMuted,
+      disabledForegroundColor: AppColors.iconMuted, fixedSize: const Size(44, 44), minimumSize: const Size(44, 44)),
+    icon: Icon(icon, semanticLabel: label));
 }
 
-/// Pill-in-track switcher ("My Communities · Discover", "Upcoming · My Rides · Past").
+/// Pill-in-track switcher ("My Communities · Discover", "Upcoming · My Rides · Past"). The selected tab is ink.
 class SegmentTabs<T> extends StatelessWidget {
   const SegmentTabs({super.key, required this.options, required this.value, required this.onChanged});
   final List<(T, String)> options;
@@ -142,20 +142,21 @@ class SegmentTabs<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(Space.xs),
-      decoration: BoxDecoration(color: AppColors.surfaceMuted, borderRadius: BorderRadius.circular(Radii.lg)),
+      decoration: BoxDecoration(color: AppColors.surfaceMuted, borderRadius: BorderRadius.circular(Radii.field)),
       child: Row(children: [
         for (final (option, label) in options)
           Expanded(child: Semantics(selected: option == value, button: true, child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
             onTap: () { if (option != value) onChanged(option); },
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 180),
-              height: 44,
+              constraints: const BoxConstraints(minHeight: 44),
               alignment: Alignment.center,
-              decoration: BoxDecoration(color: option == value ? AppColors.brand : Colors.transparent, borderRadius: BorderRadius.circular(Radii.md)),
+              decoration: BoxDecoration(color: option == value ? AppColors.ink : Colors.transparent, borderRadius: BorderRadius.circular(Radii.field - 4)),
               // A label too long for its third, such as "Participants (18)", is made a little smaller rather than cut off.
-              padding: const EdgeInsets.symmetric(horizontal: Space.xs),
-              child: FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1, style: TextStyle(fontFamily: 'Montserrat', fontSize: 15,
-                fontWeight: option == value ? FontWeight.w700 : FontWeight.w600, color: option == value ? AppColors.onBrand : AppColors.textMuted))),
+              padding: const EdgeInsets.symmetric(horizontal: Space.xs, vertical: Space.sm),
+              child: FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1, style: TextStyle(fontFamily: AppText.sans, fontSize: 14,
+                fontWeight: FontWeight.w700, color: option == value ? Colors.white : AppColors.textMuted))),
             ),
           ))),
       ]),
@@ -165,56 +166,90 @@ class SegmentTabs<T> extends StatelessWidget {
 
 /// Bordered white card with the design's 20 radius.
 class OutlineCard extends StatelessWidget {
-  const OutlineCard({super.key, required this.child, this.onTap, this.padding = const EdgeInsets.all(Space.md), this.semanticLabel});
+  const OutlineCard({super.key, required this.child, this.onTap, this.padding = const EdgeInsets.all(Space.md), this.semanticLabel,
+    this.color = AppColors.surface, this.borderColor = AppColors.border});
   final Widget child;
   final VoidCallback? onTap;
   final EdgeInsets padding;
   final String? semanticLabel;
+  final Color color, borderColor;
 
   @override
   Widget build(BuildContext context) {
-    final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.xl), side: const BorderSide(color: AppColors.border));
-    return Semantics(label: semanticLabel, button: onTap != null, child: Material(color: AppColors.surface, shape: shape, clipBehavior: Clip.antiAlias,
+    final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.card), side: BorderSide(color: borderColor));
+    return Semantics(container: true, label: semanticLabel, button: onTap != null, child: Material(color: color, shape: shape, clipBehavior: Clip.antiAlias,
       child: InkWell(onTap: onTap, child: Padding(padding: padding, child: child))));
   }
 }
 
-enum StateKind { loading, empty, error }
+/// loading is grey, empty is blue, error (a failed load) is amber and sessionEnded is amber with a sign-in action
+/// (design page 49).
+enum StateKind { loading, empty, error, sessionEnded }
 
 /// A quiet state that sits inside a section, so the page keeps the design's layout around it.
+///
+/// Pass the [failure] of a failed load: when the server refused the session (401), the state says the session ended and
+/// offers "Sign in again" in place of a Retry that could never work.
 class InlineState extends StatelessWidget {
-  const InlineState({super.key, this.kind = StateKind.empty, this.icon, required this.title, this.message, this.actionLabel, this.onAction});
+  const InlineState({super.key, this.kind = StateKind.empty, this.icon, required this.title, this.message, this.actionLabel,
+    this.onAction, this.failure});
+
+  /// A failed load: amber with Retry, or the ended session when [error] is a 401.
+  const InlineState.forError(ApiException error, {super.key, required this.title, VoidCallback? onRetry, this.icon})
+      : kind = StateKind.error, message = null, actionLabel = 'Retry', onAction = onRetry, failure = error;
+
   final StateKind kind;
   final IconData? icon;
   final String title;
   final String? message;
   final String? actionLabel;
   final VoidCallback? onAction;
+  final ApiException? failure;
+
+  bool get _sessionEnded => kind == StateKind.sessionEnded || failure?.kind == ApiFailure.authentication;
 
   @override
   Widget build(BuildContext context) {
-    final error = kind == StateKind.error;
-    return OutlineCard(padding: const EdgeInsets.all(Space.lg), child: Row(children: [
-      Container(width: 44, height: 44, alignment: Alignment.center,
-        decoration: BoxDecoration(color: error ? AppColors.dangerBackground : AppColors.accentSoft, borderRadius: BorderRadius.circular(Radii.md)),
-        child: kind == StateKind.loading
-            ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.4, color: AppColors.brand))
-            : Icon(icon ?? (error ? Icons.warning_amber_rounded : Icons.route), size: 22, color: error ? AppColors.danger : AppColors.brand)),
-      const SizedBox(width: Space.md),
-      Expanded(child: Semantics(liveRegion: error, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(title, style: AppText.label),
-        if (message != null) Padding(padding: const EdgeInsets.only(top: 2), child: Text(message!, style: AppText.caption.copyWith(fontWeight: FontWeight.w400, height: 1.4))),
-      ]))),
-      if (actionLabel != null && onAction != null) ...[
-        const SizedBox(width: Space.sm),
-        TextButton(onPressed: onAction, style: TextButton.styleFrom(backgroundColor: AppColors.accentSoft, minimumSize: const Size(48, 40),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.md))), child: Text(actionLabel!)),
-      ],
-    ]));
+    final ended = _sessionEnded;
+    final kind = ended ? StateKind.sessionEnded : this.kind;
+    final (background, foreground, iconColor, defaultIcon) = switch (kind) {
+      StateKind.loading => (AppColors.surfaceMuted, AppColors.text, AppColors.textMuted, Icons.schedule),
+      StateKind.empty => (AppColors.accentSoft, AppColors.brandText, AppColors.brand, Icons.route),
+      StateKind.error => (AppColors.noticeBackground, AppColors.noticeText, AppColors.noticeText, Icons.wifi_off_rounded),
+      StateKind.sessionEnded => (AppColors.noticeBackground, AppColors.noticeText, AppColors.noticeText, Icons.lock_outline),
+    };
+    final title = ended ? 'Your session ended' : this.title;
+    final message = ended ? 'Sign in again to carry on. Nothing you saved is lost.' : this.message ?? failure?.message;
+    final actionLabel = ended ? 'Sign in again' : this.actionLabel;
+    final onAction = ended ? () {
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      context.getInheritedWidgetOfExactType<AuthScope>()?.notifier?.endSession();
+    } : this.onAction;
+    return Container(
+      padding: const EdgeInsets.all(Space.lg),
+      decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(Radii.button)),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(padding: const EdgeInsets.only(top: 1), child: kind == StateKind.loading
+            ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.4, color: AppColors.textMuted))
+            : Icon(ended ? Icons.lock_outline : icon ?? defaultIcon, size: 20, color: iconColor)),
+        const SizedBox(width: Space.md),
+        Expanded(child: Semantics(liveRegion: kind == StateKind.error || ended, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(title, style: AppText.label.copyWith(fontSize: 14, color: kind == StateKind.loading ? AppColors.text : foreground)),
+          if (message != null) Padding(padding: const EdgeInsets.only(top: 2),
+            child: Text(message, style: AppText.muted.copyWith(color: AppColors.text))),
+        ]))),
+        if (actionLabel != null && onAction != null) ...[
+          const SizedBox(width: Space.sm),
+          TextButton(onPressed: onAction, style: TextButton.styleFrom(foregroundColor: foreground, minimumSize: const Size(48, 44),
+            padding: const EdgeInsets.symmetric(horizontal: Space.sm), textStyle: AppText.title.copyWith(fontSize: 14)),
+            child: Text(actionLabel)),
+        ],
+      ]),
+    );
   }
 }
 
-/// Standard scrollable tab page body: 24 px side padding, centred and capped at 560 wide.
+/// Standard scrollable tab page body: 20 px side padding, centred and capped at 560 wide.
 class PageBody extends StatelessWidget {
   const PageBody({super.key, required this.children, this.onRefresh, this.gap = Space.lg});
   final List<Widget> children;
@@ -224,7 +259,7 @@ class PageBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final list = ListView.separated(
-      padding: EdgeInsets.fromLTRB(Space.xl, MediaQuery.paddingOf(context).top + Space.lg, Space.xl, Space.xxl),
+      padding: EdgeInsets.fromLTRB(Space.lgPlus, MediaQuery.paddingOf(context).top + Space.lg, Space.lgPlus, Space.xxl),
       physics: const AlwaysScrollableScrollPhysics(),
       itemCount: children.length,
       separatorBuilder: (_, _) => SizedBox(height: gap),
@@ -236,59 +271,63 @@ class PageBody extends StatelessWidget {
 
 // ---------- Detail pages ----------
 
-const _heroArt = ['hero-mountain.jpg', 'hero-lake.jpg', 'hero-sunset.jpg', 'hero-hills.jpg'];
-
-int _stableHash(String seed) {
-  var hash = 0;
-  for (final unit in seed.codeUnits) {
-    hash = (hash * 31 + unit) & 0x7fffffff;
-  }
-  return hash;
-}
-
-/// Full-bleed landscape at the top of Community and Ride details, with back and "more" over it.
+/// Full-bleed road scene at the top of Community and Ride details, with back and "more" over it, and an optional
+/// [overlay] (the sign and title) on a dark fade at the bottom.
 class HeroHeader extends StatelessWidget {
-  const HeroHeader({super.key, required this.seed, this.height = 240, this.onBack, this.menu});
+  const HeroHeader({super.key, required this.seed, this.height = 240, this.onBack, this.menu, this.overlay});
   final String seed;
   final double height;
   final VoidCallback? onBack;
   final Widget? menu;
+  final Widget? overlay;
 
   @override
   Widget build(BuildContext context) {
     final top = MediaQuery.paddingOf(context).top;
-    return SizedBox(height: height + top, child: Stack(fit: StackFit.expand, children: [
-      ExcludeSemantics(child: Image.asset('assets/images/${_heroArt[_stableHash(seed) % _heroArt.length]}', fit: BoxFit.cover,
-        alignment: Alignment.bottomCenter)),
+    // Below the buttons, so a long title or large text grows the header instead of running under them.
+    const buttons = 64.0;
+    return Stack(children: [
+      Positioned.fill(child: RideArt(seed: seed, alignment: Alignment.bottomCenter)),
+      if (overlay == null) SizedBox(height: height + top, width: double.infinity)
+      else ...[
+        const Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter,
+          end: Alignment.bottomCenter, colors: [Colors.transparent, AppColors.shadow, AppColors.nightGlass], stops: [0.3, 0.6, 1])))),
+        Padding(padding: EdgeInsets.fromLTRB(Space.lgPlus, top + buttons, Space.lgPlus, Space.lg), child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: height - buttons - Space.lg, minWidth: double.infinity),
+          child: Align(alignment: Alignment.bottomLeft, child: overlay))),
+      ],
       Positioned(top: top + Space.sm, left: Space.md, child: onBack == null ? const SizedBox()
           : RoundIcon(icon: Icons.arrow_back, label: 'Back', onPressed: onBack, translucent: true)),
       if (menu != null) Positioned(top: top + Space.sm, right: Space.md, child: menu!),
-    ]));
+    ]);
   }
 }
 
-/// A circular icon button: outlined on white pages, translucent white over artwork.
+/// A circular icon button: outlined on white pages, white over artwork, and raised on the night screens.
 class RoundIcon extends StatelessWidget {
-  const RoundIcon({super.key, required this.icon, required this.label, required this.onPressed, this.translucent = false, this.size = 48});
+  const RoundIcon({super.key, required this.icon, required this.label, required this.onPressed, this.translucent = false,
+    this.night = false, this.size = 44});
   final IconData icon;
   final String label;
   final VoidCallback? onPressed;
   final bool translucent;
+  final bool night;
   final double size;
 
   @override
   Widget build(BuildContext context) {
+    final background = night ? AppColors.nightRaised : translucent ? Colors.white.withValues(alpha: 0.92) : AppColors.surface;
+    final foreground = onPressed == null ? (night ? AppColors.nightMuted : AppColors.iconMuted) : night ? Colors.white : AppColors.text;
     return Semantics(button: true, label: label, excludeSemantics: true, child: Material(
-      color: translucent ? Colors.white.withValues(alpha: 0.85) : AppColors.surface,
-      shape: CircleBorder(side: translucent ? BorderSide.none : const BorderSide(color: AppColors.border)),
+      color: background,
+      shape: CircleBorder(side: translucent ? BorderSide.none : BorderSide(color: night ? AppColors.nightBorder : AppColors.border)),
       clipBehavior: Clip.antiAlias,
-      child: InkWell(onTap: onPressed, child: SizedBox(width: size, height: size,
-        child: Icon(icon, size: 24, color: onPressed == null ? AppColors.iconMuted : AppColors.text))),
+      child: InkWell(onTap: onPressed, child: SizedBox(width: size, height: size, child: Icon(icon, size: 22, color: foreground))),
     ));
   }
 }
 
-/// The design's scrollable pill chips ("Overview · Members (248) · Announcements").
+/// The design's scrollable pill chips ("Overview · Members (248) · Rides (6)"): the selected one is ink, the others outlined.
 class ChipTabs<T> extends StatelessWidget {
   const ChipTabs({super.key, required this.options, required this.value, required this.onChanged});
   final List<(T, String)> options;
@@ -301,13 +340,15 @@ class ChipTabs<T> extends StatelessWidget {
       for (final (option, label) in options) Padding(padding: const EdgeInsets.only(right: Space.sm), child: Semantics(
         selected: option == value, button: true, excludeSemantics: true, label: label,
         child: Material(
-          color: option == value ? AppColors.brand : AppColors.surfaceMuted,
-          shape: const StadiumBorder(),
+          color: option == value ? AppColors.ink : AppColors.surface,
+          shape: StadiumBorder(side: BorderSide(color: option == value ? AppColors.ink : AppColors.border)),
           clipBehavior: Clip.antiAlias,
-          child: InkWell(onTap: () { if (option != value) onChanged(option); }, child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Space.xl, vertical: Space.md),
-            child: Text(label, style: TextStyle(fontFamily: 'Montserrat', fontSize: 15, fontWeight: option == value ? FontWeight.w700 : FontWeight.w600,
-              color: option == value ? AppColors.onBrand : AppColors.text)),
+          child: InkWell(onTap: () { if (option != value) onChanged(option); }, child: Container(
+            constraints: const BoxConstraints(minHeight: 44),
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: Space.lg),
+            child: Text(label, style: TextStyle(fontFamily: AppText.sans, fontSize: 14, fontWeight: FontWeight.w700,
+              color: option == value ? Colors.white : AppColors.text)),
           )),
         ),
       )),
@@ -315,18 +356,94 @@ class ChipTabs<T> extends StatelessWidget {
   }
 }
 
-/// "Ride Leader", "Route", "Breakpoints (2)" headings on the detail pages.
+/// "The formation", "The route", "Next out" headings on the detail pages, in Barlow.
 class SubHeading extends StatelessWidget {
   const SubHeading(this.text, {super.key, this.trailing});
   final String text;
   final Widget? trailing;
 
   @override
-  Widget build(BuildContext context) => Row(children: [
-    Expanded(child: Semantics(header: true, child: Text(text, style: AppText.title))),
-    ?trailing,
-  ]);
+  Widget build(BuildContext context) {
+    final heading = Semantics(header: true, child: Text(text, style: AppText.section));
+    if (trailing == null) return SizedBox(width: double.infinity, child: heading);
+    // The action moves under the heading when both do not fit, as on a small phone with large text.
+    return SizedBox(width: double.infinity, child: Wrap(alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center, children: [heading, trailing!]));
+  }
 }
+
+/// A dashed rounded outline, for locked tiles, unsent messages and "Add Breakpoint".
+class DashedBorder extends CustomPainter {
+  const DashedBorder({this.color = AppColors.iconMuted, this.radius = Radii.card, this.dash = 4, this.gap = 3, this.width = 1.2});
+  final Color color;
+  final double radius, dash, gap, width;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = color..style = PaintingStyle.stroke..strokeWidth = width;
+    final path = Path()..addRRect(RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(radius)).deflate(width / 2));
+    for (final metric in path.computeMetrics()) {
+      for (var d = 0.0; d < metric.length; d += dash + gap) {
+        canvas.drawPath(metric.extractPath(d, math.min(d + dash, metric.length)), paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(DashedBorder oldDelegate) => oldDelegate.color != color || oldDelegate.radius != radius;
+}
+
+enum QuickTone { plain, ptt, sos }
+
+/// A Home quick action (design pages 10–12 and 49). A locked one keeps its full-contrast label, gets a dashed edge and a
+/// lock badge, and still answers a tap with [onTap], which explains why it is locked. It is never faded.
+class QuickAction extends StatelessWidget {
+  const QuickAction({super.key, required this.icon, required this.label, required this.onTap, this.locked = false,
+    this.tone = QuickTone.plain, this.lockedHint = 'Locked. Turns on during a live ride.'});
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool locked;
+  final QuickTone tone;
+  final String lockedHint;
+
+  @override
+  Widget build(BuildContext context) {
+    final (background, foreground, iconColor, border) = locked
+        ? (AppColors.surfaceMuted, AppColors.text, AppColors.text, null)
+        : switch (tone) {
+            QuickTone.plain => (AppColors.surface, AppColors.text, AppColors.brand, AppColors.border),
+            QuickTone.ptt => (AppColors.brand, Colors.white, Colors.white, AppColors.brand),
+            QuickTone.sos => (AppColors.sos, Colors.white, Colors.white, AppColors.sos),
+          };
+    final tile = Material(
+      color: background,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.card),
+        side: border == null ? BorderSide.none : BorderSide(color: border)),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(onTap: onTap, child: CustomPaint(
+        foregroundPainter: locked ? const DashedBorder() : null,
+        child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 76), child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Space.xs, vertical: Space.md),
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Icon(icon, size: 24, color: iconColor),
+            const SizedBox(height: Space.sm),
+            FittedBox(child: Text(label, maxLines: 1, style: TextStyle(fontFamily: AppText.sans, fontSize: 12, fontWeight: FontWeight.w700,
+              color: foreground))),
+          ]))),
+      )),
+    );
+    return Semantics(container: true, button: true, label: label, hint: locked ? lockedHint : null, excludeSemantics: true, child: Stack(
+      clipBehavior: Clip.none, fit: StackFit.passthrough, children: [
+        tile,
+        if (locked) Positioned(top: -8, right: -6, child: Container(width: 24, height: 24, alignment: Alignment.center,
+          decoration: BoxDecoration(color: AppColors.surface, shape: BoxShape.circle, border: Border.all(color: AppColors.iconMuted)),
+          child: const Icon(Icons.lock_outline, size: 13, color: AppColors.text))),
+      ]));
+  }
+}
+
+// ---------- Distance and menus ----------
 
 /// Straight-line (great-circle) distance in kilometres. This is not a road distance.
 double directKm(double lat1, double lon1, double lat2, double lon2) {
@@ -353,7 +470,7 @@ String kmTotal(int metres) {
   return grouped.toString();
 }
 
-/// A full-width menu row with an icon, a label and a chevron (Profile design 13). Without [onTap] it shows [detail] instead.
+/// A full-width menu row with an icon, a label and a chevron (Profile, design page 42). Without [onTap] it shows [detail] instead.
 class MenuRow extends StatelessWidget {
   const MenuRow({super.key, required this.icon, required this.label, this.onTap, this.detail, this.danger = false});
   final IconData icon;
@@ -361,7 +478,7 @@ class MenuRow extends StatelessWidget {
   final VoidCallback? onTap;
   final String? detail;
 
-  /// Red icon and label, for actions that close the account.
+  /// Danger-red icon and label, for actions that close the account.
   final bool danger;
 
   @override
@@ -370,13 +487,12 @@ class MenuRow extends StatelessWidget {
     return Semantics(button: true, enabled: enabled, label: detail == null ? label : '$label, $detail', excludeSemantics: true, child: InkWell(
       onTap: onTap,
       child: Container(
-        constraints: const BoxConstraints(minHeight: 64),
+        constraints: const BoxConstraints(minHeight: 56),
         decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: AppColors.border))),
         child: Row(children: [
-          Icon(icon, size: 26, color: !enabled ? AppColors.iconMuted : danger ? AppColors.dangerText : AppColors.text),
+          Icon(icon, size: 22, color: !enabled ? AppColors.textMuted : danger ? AppColors.dangerText : AppColors.text),
           const SizedBox(width: Space.lg),
-          Expanded(child: Text(label, style: TextStyle(fontFamily: 'Montserrat', fontSize: 17, fontWeight: FontWeight.w600,
-            color: !enabled ? AppColors.textMuted : danger ? AppColors.dangerText : AppColors.text))),
+          Expanded(child: Text(label, style: AppText.title.copyWith(color: !enabled ? AppColors.textMuted : danger ? AppColors.dangerText : AppColors.text))),
           if (detail != null) Text(detail!, style: AppText.muted) else const Icon(Icons.chevron_right, color: AppColors.iconMuted),
         ]),
       ),

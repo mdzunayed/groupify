@@ -5,7 +5,9 @@ import '../auth/auth_controller.dart';
 import '../config.dart';
 import '../main.dart';
 import '../theme.dart';
+import '../widgets/code_cells.dart';
 import '../widgets/common.dart';
+import '../widgets/ride_art.dart';
 
 /// Development sign-in against the existing backend: username + password, then the test OTP (222222). On development
 /// servers it also recovers a deactivated account.
@@ -75,7 +77,7 @@ class _SignInScreenState extends State<SignInScreen> {
           setState(() { _mode = _Mode.login; _restored = true; });
         }
       } else {
-        await _askCode(_OtpSheet(title: 'Enter OTP', sentTo: username, action: 'Verify & Continue',
+        await _askCode(_OtpSheet(title: 'Enter your code', sentTo: username, action: 'Verify & Continue',
           submit: (code) => auth.verify(challenge, code)));
       }
     } on ApiException catch (error) {
@@ -120,62 +122,96 @@ class _SignInScreenState extends State<SignInScreen> {
     if (!_started) {
       return _Welcome(onStart: (register) => setState(() { _started = true; _mode = register ? _Mode.register : _Mode.login; }));
     }
+    // Design pages 6 to 8. The PDF asks for a phone number; this app signs in with a username and password, so the
+    // fields and the subtitles say that instead.
     final (title, subtitle) = switch (_mode) {
-      _Mode.register => ('Create your account', 'Pick a username and password. We will confirm with a code.'),
-      _Mode.login => ('Log in to Groupify', 'Enter your username and password. We will confirm with a code.'),
-      _Mode.recover => ('Recover your account',
+      _Mode.register => ('Join the ride.', 'Pick a username and password. We will confirm with a 6-digit code.'),
+      _Mode.login => ('Good to have you back.', 'Enter your username and password. We will confirm with a 6-digit code.'),
+      _Mode.recover => ('Pick up where you left off.',
         'Enter the username and password of your deactivated account. Recovery works within 30 days of deactivation.'),
     };
-    return Scaffold(
-      body: SafeArea(child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 480), child: ListView(
-        padding: const EdgeInsets.all(Space.xl),
-        children: [
-          Align(alignment: Alignment.centerLeft, child: IconButton(tooltip: 'Back', icon: const Icon(Icons.arrow_back),
-            onPressed: _busy ? null : () => _mode == _Mode.recover ? _switch(_Mode.login) : _back(auth))),
-          const SizedBox(height: Space.lg),
-          Center(child: Image.asset('assets/images/mark-on-light.png', height: 64, semanticLabel: 'Groupify')),
-          const SizedBox(height: Space.xl),
-          Semantics(header: true, child: Text(title, style: AppText.display.copyWith(fontSize: 28))),
-          const SizedBox(height: Space.sm),
-          Text(subtitle, style: AppText.muted),
-          if (notice != null) ...[
-            const SizedBox(height: Space.lg),
-            _Notice(notice: notice, lifecycle: widget.lifecycle),
-          ],
-          if (_restored) ...[
-            const SizedBox(height: Space.lg),
-            const InlineState(icon: Icons.check_circle_outline, title: 'Account restored',
-              message: 'Log in with your password and a new code.'),
-          ],
-          const SizedBox(height: Space.xl),
-          if (_mode == _Mode.register) ...[
-            TextField(controller: _name, enabled: !_busy, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Your name')),
-            const SizedBox(height: Space.md),
-          ],
-          TextField(controller: _username, enabled: !_busy, autocorrect: false, decoration: const InputDecoration(labelText: 'Username'),
-            autofillHints: const [AutofillHints.username]),
-          const SizedBox(height: Space.md),
-          TextField(controller: _password, enabled: !_busy, obscureText: true, decoration: const InputDecoration(labelText: 'Password'),
-            autofillHints: [_mode == _Mode.register ? AutofillHints.newPassword : AutofillHints.password], onSubmitted: (_) => _submit()),
-          if (_error != null) Padding(padding: const EdgeInsets.only(top: Space.md),
-            child: Semantics(liveRegion: true, child: Text(_error!, style: AppText.muted.copyWith(color: AppColors.dangerText)))),
-          const SizedBox(height: Space.xl),
-          FilledButton(onPressed: _busy ? null : _submit, child: _busy
-              ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
-              : Text(_mode == _Mode.recover ? 'Continue recovery' : 'Send OTP')),
-          const SizedBox(height: Space.md),
-          TextButton(onPressed: _busy ? null : () => _switch(_mode == _Mode.login ? _Mode.register : _Mode.login),
-            child: Text(switch (_mode) {
-              _Mode.register => 'Already have an account? Log in',
-              _Mode.login => 'New to Groupify? Create an account',
-              _Mode.recover => 'Back to log in',
-            })),
-          if (widget.lifecycle && _mode == _Mode.login)
-            TextButton(onPressed: _busy ? null : () => _switch(_Mode.recover), child: const Text('Recover a deactivated account')),
-        ],
-      )))),
-    );
+    final media = MediaQuery.of(context);
+    return Scaffold(body: LayoutBuilder(builder: (context, box) {
+      // The road at the bottom is decoration: it gives way to the keyboard, short screens, large text and notices.
+      final road = media.viewInsets.bottom == 0 && box.maxHeight >= 700 && media.textScaler.scale(1) <= 1.3 && notice == null &&
+          !_restored;
+      return Column(children: [
+        Expanded(child: SafeArea(bottom: !road, child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 480),
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(Space.lgPlus, Space.sm, Space.lgPlus, Space.xl),
+            children: [
+              Align(alignment: Alignment.centerLeft, child: IconButton(tooltip: 'Back', icon: const Icon(Icons.arrow_back),
+                onPressed: _busy ? null : () => _mode == _Mode.recover ? _switch(_Mode.login) : _back(auth))),
+              const SizedBox(height: Space.md),
+              const Align(alignment: Alignment.centerLeft,
+                child: BrandArt('assets/art/brand/logo-on-light.svg', width: 48, fit: BoxFit.contain, semanticLabel: 'Groupify')),
+              const SizedBox(height: Space.lg),
+              Semantics(header: true, child: Text(title, style: AppText.display)),
+              const SizedBox(height: Space.sm),
+              Text(subtitle, style: AppText.muted),
+              if (notice != null) ...[
+                const SizedBox(height: Space.lg),
+                _Notice(notice: notice, lifecycle: widget.lifecycle),
+              ],
+              if (_restored) ...[
+                const SizedBox(height: Space.lg),
+                const InlineState(icon: Icons.check_circle_outline, title: 'Account restored',
+                  message: 'Log in with your password and a new code.'),
+              ],
+              const SizedBox(height: Space.xl),
+              if (_mode == _Mode.register) ...[
+                _Field(label: 'Your name', child: TextField(controller: _name, enabled: !_busy, textCapitalization: TextCapitalization.words,
+                  decoration: _Field.decoration('Your name'))),
+                const SizedBox(height: Space.lg),
+              ],
+              _Field(label: 'Username', child: TextField(controller: _username, enabled: !_busy, autocorrect: false,
+                decoration: _Field.decoration('Username'), autofillHints: const [AutofillHints.username])),
+              const SizedBox(height: Space.lg),
+              _Field(label: 'Password', child: TextField(controller: _password, enabled: !_busy, obscureText: true,
+                decoration: _Field.decoration('Password'),
+                autofillHints: [_mode == _Mode.register ? AutofillHints.newPassword : AutofillHints.password], onSubmitted: (_) => _submit())),
+              if (_error != null) Padding(padding: const EdgeInsets.only(top: Space.md),
+                child: Semantics(liveRegion: true, child: Text(_error!, style: AppText.muted.copyWith(color: AppColors.dangerText)))),
+              const SizedBox(height: Space.xl),
+              FilledButton(onPressed: _busy ? null : _submit, child: _busy
+                  ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
+                  : Text(_mode == _Mode.recover ? 'Continue recovery' : 'Send OTP')),
+              const SizedBox(height: Space.md),
+              if (widget.lifecycle && _mode == _Mode.login)
+                TextButton(onPressed: _busy ? null : () => _switch(_Mode.recover),
+                  style: TextButton.styleFrom(foregroundColor: AppColors.textMuted), child: const Text('Recover a deactivated account')),
+              TextButton(onPressed: _busy ? null : () => _switch(_mode == _Mode.login ? _Mode.register : _Mode.login),
+                style: TextButton.styleFrom(foregroundColor: AppColors.brandText),
+                child: Text(switch (_mode) {
+                  _Mode.register => 'Already have an account? Log in',
+                  _Mode.login => 'New to Groupify? Create an account',
+                  _Mode.recover => 'Back to log in',
+                })),
+            ],
+          ))))),
+        if (road) const SizedBox(height: 150, width: double.infinity,
+          child: BrandArt('assets/art/roads/sunrise.svg', alignment: Alignment(0, 0.6))),
+      ]);
+    }));
   }
+}
+
+/// A sign-in field with its label above, as pages 6 to 8 draw it. The field keeps the same words as its own label, shown
+/// inside while it is empty, so screen readers and autofill still name it; the label above is not read twice.
+class _Field extends StatelessWidget {
+  const _Field({required this.label, required this.child});
+  final String label;
+  final Widget child;
+
+  static InputDecoration decoration(String label) =>
+      InputDecoration(labelText: label, floatingLabelBehavior: FloatingLabelBehavior.never);
+
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    ExcludeSemantics(child: Text(label, style: AppText.label)),
+    const SizedBox(height: Space.sm),
+    child,
+  ]);
 }
 
 /// What happened to the account that was just signed out, with the server's recovery deadline.
@@ -201,36 +237,52 @@ class _Notice extends StatelessWidget {
   }
 }
 
+/// Design page 5: one promise and one main button, with log in below it.
 class _Welcome extends StatelessWidget {
   const _Welcome({required this.onStart});
   final ValueChanged<bool> onStart;
 
   @override
   Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    // With large text or a short screen the words can reach the bright sky, so the whole picture is dimmed to keep white
+    // text at 4.5:1 or more.
+    final dim = media.textScaler.scale(1) > 1.3 || media.size.height < 700;
     return Scaffold(
-      backgroundColor: AppColors.ink,
+      backgroundColor: AppColors.night,
       body: Stack(fit: StackFit.expand, children: [
-        Image.asset('assets/images/onboarding-ride.jpg', fit: BoxFit.cover, alignment: Alignment.topCenter),
+        const BrandArt('assets/art/brand/welcome.svg', alignment: Alignment.topCenter),
         const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
-          colors: [Colors.transparent, Color(0xE60B0B0D), AppColors.ink], stops: [0.35, 0.62, 1]))),
-        SafeArea(child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 480), child: Padding(
-          padding: const EdgeInsets.all(Space.xl),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          colors: [Colors.transparent, AppColors.nightGlass, AppColors.night], stops: [0.4, 0.62, 0.8]))),
+        if (dim) ColoredBox(color: AppColors.night.withValues(alpha: 0.6)),
+        // On a short screen or with large text the page scrolls; otherwise the promise sits low over the road.
+        SafeArea(child: LayoutBuilder(builder: (context, box) => SingleChildScrollView(child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: box.maxHeight), child: IntrinsicHeight(child: Center(child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480), child: Padding(
+          padding: const EdgeInsets.fromLTRB(Space.lgPlus, Space.lg, Space.lgPlus, Space.lg),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const Row(children: [
+              BrandArt('assets/art/brand/logo-on-dark.svg', width: 40, fit: BoxFit.contain),
+              SizedBox(width: Space.sm),
+              Flexible(child: Text('Groupify', maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontFamily: 'Montserrat', fontSize: 20, fontWeight: FontWeight.w800, color: Colors.white))),
+            ]),
             const Spacer(),
-            Semantics(header: true, child: const Text('Ride. Explore.\nBelong.', style: TextStyle(fontFamily: 'Montserrat', fontSize: 36,
-              height: 1.15, fontWeight: FontWeight.w800, color: Colors.white))),
+            Semantics(header: true, child: Text('Ride out together.\nGet home together.',
+              style: AppText.display.copyWith(color: Colors.white, height: 1.05))),
             const SizedBox(height: Space.md),
-            const Text('Plan rides with your group, stay connected on the road and keep everyone safe.',
-              style: TextStyle(fontFamily: 'Montserrat', fontSize: 16, height: 1.5, color: Color(0xFFC4C8CF))),
+            const Text('Plan the ride, hold the formation and look out for each other.',
+              style: TextStyle(fontFamily: 'Montserrat', fontSize: 15, height: 1.45, fontWeight: FontWeight.w500, color: Colors.white)),
             const SizedBox(height: Space.xl),
             FilledButton(onPressed: () => onStart(true), child: const Row(mainAxisAlignment: MainAxisAlignment.center,
-              children: [Text('Get Started'), SizedBox(width: Space.sm), Icon(Icons.arrow_forward, size: 20)])),
-            const SizedBox(height: Space.md),
-            Center(child: TextButton(onPressed: () => onStart(false),
-              child: const Text.rich(TextSpan(text: 'Already have an account? ', style: TextStyle(color: Color(0xFFC4C8CF), fontWeight: FontWeight.w500),
-                children: [TextSpan(text: 'Log in', style: TextStyle(color: Color(0xFF7EA2FF), fontWeight: FontWeight.w700))])))),
+              children: [Flexible(child: Text('Get Started')), SizedBox(width: Space.sm), Icon(Icons.arrow_forward, size: 20)])),
+            const SizedBox(height: Space.sm),
+            TextButton(onPressed: () => onStart(false),
+              child: const Text.rich(TextSpan(text: 'Already have an account? ', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+                children: [TextSpan(text: 'Log in', style: TextStyle(color: AppColors.nightBrandText, fontWeight: FontWeight.w700))]),
+                textAlign: TextAlign.center)),
           ]),
-        )))),
+        )))))))),
       ]),
     );
   }
@@ -283,26 +335,38 @@ class _OtpSheetState extends State<_OtpSheet> {
     }
   }
 
+  /// Design page 9.
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, MediaQuery.viewInsetsOf(context).bottom + Space.xl),
-      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Semantics(header: true, child: Text(widget.title, style: AppText.section)),
+    return SingleChildScrollView(child: Padding(
+      padding: EdgeInsets.fromLTRB(Space.lgPlus, 0, Space.lgPlus, MediaQuery.viewInsetsOf(context).bottom + Space.xl),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Expanded(child: Semantics(header: true, child: Text(widget.title, style: AppText.section.copyWith(fontSize: 28)))),
+          IconButton(tooltip: 'Close', onPressed: _busy ? null : () => Navigator.of(context).pop(),
+            style: IconButton.styleFrom(backgroundColor: AppColors.surfaceMuted, minimumSize: const Size(44, 44)),
+            icon: const Icon(Icons.close, color: AppColors.text)),
+        ]),
         const SizedBox(height: Space.xs),
-        Text('Code for ${widget.sentTo}. In development the code is 222222.', style: AppText.muted),
-        const SizedBox(height: Space.xl),
-        TextField(controller: _code, autofocus: true, enabled: !_busy, keyboardType: TextInputType.number, maxLength: 6,
-          textAlign: TextAlign.center, autofillHints: const [AutofillHints.oneTimeCode],
-          style: const TextStyle(fontFamily: 'Montserrat', fontSize: 28, letterSpacing: 16, fontWeight: FontWeight.w700),
-          decoration: const InputDecoration(counterText: '', hintText: '······'), onSubmitted: (_) => _verify()),
+        Text('Code for ${widget.sentTo}', style: AppText.muted),
+        const SizedBox(height: Space.lg),
+        CodeCells(controller: _code, autofocus: true, enabled: !_busy, label: 'Enter the 6-digit code', onSubmitted: (_) => _verify()),
         if (_error != null) Padding(padding: const EdgeInsets.only(top: Space.sm),
           child: Semantics(liveRegion: true, child: Text(_error!, style: AppText.muted.copyWith(color: AppColors.dangerText)))),
-        const SizedBox(height: Space.xl),
+        const SizedBox(height: Space.md),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: Space.md),
+          decoration: BoxDecoration(color: AppColors.surfaceMuted, borderRadius: BorderRadius.circular(Radii.field)),
+          child: const Row(children: [
+            Icon(Icons.info_outline, size: 20, color: AppColors.text),
+            SizedBox(width: Space.md),
+            Expanded(child: Text('In development the code is 222222.', style: AppText.caption)),
+          ])),
+        const SizedBox(height: Space.lg),
         FilledButton(onPressed: _busy ? null : _verify, child: _busy
             ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
             : Text(widget.action)),
       ]),
-    );
+    ));
   }
 }

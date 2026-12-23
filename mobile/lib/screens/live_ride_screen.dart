@@ -23,6 +23,9 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/live_map.dart';
 import '../widgets/member_avatar.dart';
+import '../widgets/ride_art.dart';
+import '../widgets/road_sign.dart';
+import '../widgets/route_line.dart';
 import 'ptt_screen.dart';
 import 'ride_chat_screen.dart';
 import 'sos_screen.dart';
@@ -279,9 +282,10 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
 
   // ---------- Map ----------
 
-  /// Keeps fitted content clear of the top bar and sharing card, the map controls and the PTT row.
+  /// Keeps fitted content, and the labels under markers, clear of the top bar and sharing card, the map controls and the
+  /// PTT row.
   EdgeInsets _fitPadding(BuildContext context) =>
-      EdgeInsets.fromLTRB(40, MediaQuery.paddingOf(context).top + 230, 84, 150);
+      EdgeInsets.fromLTRB(40, MediaQuery.paddingOf(context).top + 230, 84, 180);
 
   List<RiderLocation> get _others => _riders.visible ? _riders.others(_api.appAccountId) : const [];
 
@@ -450,30 +454,27 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
       _ => (Icons.location_off_outlined, 'You are not sharing your location, so the SOS will say "Location unavailable". '
         'You can start sharing from the SOS screen.'),
     };
+    final ride = _ride?.title;
     return showModalBottomSheet<bool>(context: context, isScrollControlled: true, showDragHandle: true,
       builder: (context) => SafeArea(child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.lg),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
-            Container(width: 48, height: 48, decoration: const BoxDecoration(color: AppColors.danger, shape: BoxShape.circle),
-              child: const Icon(Icons.warning_amber_rounded, color: Colors.white, size: 26)),
+            Container(width: 52, height: 52, decoration: const BoxDecoration(color: AppColors.sos, shape: BoxShape.circle),
+              child: const Icon(Icons.warning_amber_rounded, color: Colors.white, size: 28, semanticLabel: 'Warning')),
             const SizedBox(width: Space.md),
-            const Expanded(child: Text('Send an SOS to this ride?', style: AppText.section)),
+            Expanded(child: Semantics(header: true, child: Text('Send SOS to your ride?', style: AppText.name.copyWith(fontSize: 30)))),
           ]),
           const SizedBox(height: Space.lg),
-          const _Bullet(icon: Icons.groups_outlined, text: 'Riders on this ride see it when Groupify is open on their phone. '
+          _Bullet(icon: Icons.groups_outlined, text: 'Riders on ${ride ?? 'this ride'} see it when Groupify is open on their phone. '
             'It stays active until a Leader or Co-leader resolves it.'),
           _Bullet(icon: location.$1, text: location.$2),
-          const _Bullet(icon: Icons.call_outlined, text: 'It is not a call to emergency services. For urgent help, call your local '
-            'emergency number.'),
           if (!_sos.persistent) const _Bullet(icon: Icons.public, text: 'In the web app, keep this page open until the SOS is sent.'),
+          const _NotEmergencyBox(),
           const SizedBox(height: Space.lg),
-          FilledButton.icon(
-            onPressed: () => Navigator.pop(context, true),
-            style: FilledButton.styleFrom(backgroundColor: AppColors.danger, minimumSize: const Size.fromHeight(56)),
-            icon: const Icon(Icons.warning_amber_rounded),
-            label: const Text('Send SOS')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), style: GButtons.sos(), child: const Text('Send SOS')),
           const SizedBox(height: Space.sm),
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(context, false), style: TextButton.styleFrom(foregroundColor: AppColors.text),
+            child: const Text('Cancel')),
         ]))));
   }
 
@@ -491,8 +492,8 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
       content: Text('${mine ? 'Resolve it once you are safe.' : 'Resolve it once the rider is safe or getting help.'} '
           'It closes the SOS for every rider on this ride. The record stays in the ride history.'),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Keep active')),
-        TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Resolve')),
+        TextButton(onPressed: () => Navigator.pop(context, false), style: GButtons.outlinedText(), child: const Text('Keep active')),
+        TextButton(onPressed: () => Navigator.pop(context, true), style: GButtons.dangerText(), child: const Text('Resolve')),
       ]));
     if (confirmed == true) await _sos.resolve(sos.id);
   }
@@ -565,6 +566,8 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
       : TextButton(onPressed: _sos.canResolve(record.id) ? () => _resolveSos(record) : null,
           style: TextButton.styleFrom(foregroundColor: AppColors.dangerText), child: const Text('Resolve'));
 
+  static const _notEmergency = 'Not a call to emergency services. Call your local emergency number if someone needs urgent help.';
+
   /// The red banner at the top of the sheet while any SOS is active or this rider's SOS is on its way.
   Widget? _sosBanner() {
     if (_closed != null) return null;
@@ -572,7 +575,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
     final others = sos.others;
     final more = others.isEmpty ? null : '${others.length} SOS from other ${others.length == 1 ? 'rider' : 'riders'} · tap to see all';
     if (sos.unsent) {
-      return _SosBanner(
+      return _SosBanner(note: _notEmergency,
         title: switch (sos.phase) {
           SosPhase.saving || SosPhase.sending => 'Sending your SOS…',
           SosPhase.waiting => 'Your SOS is not sent yet',
@@ -583,19 +586,29 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
         onTap: others.isEmpty ? _openSosScreen : _showSosList);
     }
     if (sos.myActive) {
-      return _SosBanner(title: 'Your SOS is active', subtitle: more ?? 'Until a Leader or Co-leader resolves it · tap for status',
+      return _SosBanner(note: _notEmergency, title: 'Your SOS is active', subtitle: more ?? 'Until a Leader or Co-leader resolves it · tap for status',
         onTap: others.isEmpty ? _openSosScreen : _showSosList);
     }
     if (others.isNotEmpty) {
       final latest = others.first;
+      final single = others.length == 1;
       return _SosBanner(
-        title: others.length == 1 ? 'SOS from ${_names.name(latest.triggeredBy)}' : '${others.length} riders sent an SOS',
-        subtitle: '${others.length == 1 ? 'Sent' : 'Latest'} ${agoShort(latest.triggeredAt)} · '
+        title: single ? '${_names.name(latest.triggeredBy)} needs help' : '${others.length} riders sent an SOS',
+        subtitle: '${single ? 'Sent' : 'Latest'} ${agoShort(latest.triggeredAt)} · '
             '${latest.location == null ? 'location unavailable' : 'last known point ${accuracy(latest.location!.accuracyM)}'}',
-        onTap: _showSosList);
+        onTap: _showSosList,
+        note: _notEmergency,
+        // One SOS can be handled from the banner; several open the list.
+        actions: single ? [
+          if (latest.location != null) FilledButton(onPressed: () => _showSosOnMap(latest), style: _SosBanner.light,
+            child: const Text('Show on map')),
+          if (_myRole.canManage) OutlinedButton(
+            onPressed: _sos.canResolve(latest.id) && _sos.resolving != latest.id ? () => _resolveSos(latest) : null,
+            style: _SosBanner.outline, child: Text(_sos.resolving == latest.id ? 'Resolving…' : 'Resolve')),
+        ] : const []);
     }
     if (sos.statusError != null) {
-      return _SosBanner(warning: true, title: 'SOS status not checked', subtitle: '${sos.statusError!.message} Tap to try again.',
+      return _SosBanner(note: _notEmergency, warning: true, title: 'SOS status not checked', subtitle: '${sos.statusError!.message} Tap to try again.',
         onTap: sos.refreshStatus);
     }
     return null;
@@ -609,8 +622,9 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
           ? 'Your location sharing stops and you leave the ride. You can join again while it is live.${_sosLeaveNote()}${_chatNote()}'
           : 'Ending the ride stops it for every rider, closes ride chat and adds it to ride history.${_sosEndNote()}${_chatNote()}'),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: Text(leaving ? 'Stay' : 'Keep riding')),
-        TextButton(onPressed: () => Navigator.pop(context, true), style: TextButton.styleFrom(foregroundColor: AppColors.dangerText),
+        TextButton(onPressed: () => Navigator.pop(context, false), style: GButtons.outlinedText(),
+          child: Text(leaving ? 'Stay' : 'Keep riding')),
+        TextButton(onPressed: () => Navigator.pop(context, true), style: GButtons.dangerText(),
           child: Text(leaving ? 'Leave ride' : 'End ride')),
       ]));
     if (confirmed != true || !mounted) return;
@@ -652,88 +666,117 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
       if (_sosOnMap.isNotEmpty) '${_sosOnMap.length} SOS ${_sosOnMap.length == 1 ? 'location' : 'locations'} shown; the SOS banner lists them.',
     ].join(' ');
 
+    // After Groupify left the screen, the sharing card itself says what was cleared (design page 29).
+    final noticeInCard = _notice != null && _closed == null && _ride != null && _sharing.phase == SharingPhase.off;
+    final sosActive = _sos.unsent || _sos.myActive;
     return AnnotatedRegion<SystemUiOverlayStyle>(value: SystemUiOverlayStyle.light, child: Scaffold(
       backgroundColor: LiveMapColors.background,
       body: Column(children: [
-        Expanded(child: Stack(clipBehavior: Clip.none, children: [
-          Positioned(left: 0, right: 0, top: 0, bottom: -28, child: LiveMap(
-            controller: _map, route: route, me: me, trails: _sharing.trails, riders: others, isLive: _riders.isLive,
-            vehicle: _ride?.vehicleType, onRiderTap: _showRider, padding: _fitPadding(context), summary: summary,
-            sos: _sosOnMap, onSosTap: (_) => _showSosList(),
-            // The (i) is centred just above the riders button (60 px, Space.lg + 4 + Space.md up; the map runs 28 px under
-            // the sheet), and the credits open above it, clear of the talk button.
-            creditsPadding: const EdgeInsets.only(left: Space.lg + 8, bottom: 28 + Space.lg + 4 + Space.md + 60 + Space.xs),
-            onGesture: () { if (_follow) setState(() => _follow = false); },
-            onReady: () {
-              _mapReady = true;
-              _fitContent();
-            },
-          )),
-          Positioned(top: 0, left: 0, right: 0, child: SafeArea(bottom: false, child: Padding(
-            padding: const EdgeInsets.fromLTRB(Space.lg, Space.sm, Space.sm, 0),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              _TopBar(
-                // "Live · 18 riders" as in the design: the riders on the ride, whether or not they share their location.
-                subtitle: '${_closed == null ? 'Live' : 'Ended'}${riders == null ? '' : ' · $riders ${riders == 1 ? 'rider' : 'riders'}'}'
-                    '${sharingCount == null ? '' : ' · $sharingCount sharing location'}',
-                live: _closed == null,
-                onBack: () => Navigator.of(context).pop(),
-                menu: _menu(),
-              ),
-              const SizedBox(height: Space.md),
-              Padding(padding: const EdgeInsets.only(right: Space.sm), child: Align(alignment: Alignment.topLeft,
-                child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 460), child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    if (_notice != null) Padding(padding: const EdgeInsets.only(bottom: Space.sm), child: _Notice(
-                      text: _notice!, onClose: () => setState(() => _notice = null))),
-                    if (_closed != null) _ClosedCard(reason: _closed!, deletedMessages: _chat.deletedOnEnd,
-                      onBack: () => Navigator.of(context).pop())
-                    else if (_ride != null) _SharingCard(sharing: _sharing, nextLine: _nextLine(short: true),
-                      basis: _me == null || (_route?.isEmpty ?? true) ? null
-                          : _onRoad != null ? 'Along the road' : 'Straight line'),
-                  ])))),
-            ]),
-          ))),
-          // Above the SOS button; the zoom buttons give way on short screens (pinch zoom still works).
-          Positioned(right: Space.lg, bottom: 116, child: Column(children: [
-            _MapButton(icon: _follow && me != null ? Icons.navigation : Icons.navigation_outlined,
-              label: me != null ? 'Follow my position' : 'Show the whole route', onPressed: _recenter),
-            if (_roomForZoom(context)) ...[
-              const SizedBox(height: Space.md),
-              _ZoomButtons(onZoom: _zoom),
-            ],
-          ])),
-          Positioned(left: Space.lg, right: Space.lg, bottom: Space.lg + 4, child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            Padding(padding: const EdgeInsets.only(bottom: Space.md), child: _MapButton(
-              icon: Icons.group_outlined, size: 60, selected: _riders.visible,
-              label: _riders.visible ? 'Hide rider positions' : 'Show rider positions',
-              badge: _riders.visible && _riders.refreshedAt != null ? '${others.length}' : null,
-              onPressed: _closed == null ? _toggleRiders : null)),
-            const Spacer(),
-            _PttButton(available: pttFloorControl && _closed == null, onPressed: _onPtt),
-            const Spacer(),
-            Padding(padding: const EdgeInsets.only(bottom: Space.sm), child: _SosButton(
-              active: _sos.unsent || _sos.myActive, onPressed: _onSos)),
-          ])),
-        ])),
+        Expanded(child: LayoutBuilder(builder: (context, area) {
+          final tight = !_roomForControls(media, area.maxHeight);
+          final ridersSize = tight ? 52.0 : 60.0;
+          final follow = _MapButton(icon: _follow && me != null ? Icons.navigation : Icons.navigation_outlined,
+            label: me != null ? 'Follow my position' : 'Show the whole route', onPressed: _recenter);
+          final ridersLift = tight ? 0.0 : Space.md;
+          return Stack(clipBehavior: Clip.none, children: [
+            Positioned(left: 0, right: 0, top: 0, bottom: -28, child: LiveMap(
+              controller: _map, route: route, me: me, trails: _sharing.trails, riders: others, isLive: _riders.isLive,
+              vehicle: _ride?.vehicleType, onRiderTap: _showRider, padding: _fitPadding(context), summary: summary,
+              sos: _sosOnMap, onSosTap: (_) => _showSosList(), describe: _describe,
+              sosName: (record) => _names.name(record.triggeredBy),
+              // The (i) is centred just above the riders button (the map runs 28 px under the sheet), and the credits open
+              // above it, clear of the talk button.
+              creditsPadding: EdgeInsets.only(left: Space.lg + ridersSize / 2 - 22,
+                bottom: 28 + Space.lg + 4 + ridersLift + ridersSize + Space.xs),
+              onGesture: () { if (_follow) setState(() => _follow = false); },
+              onReady: () {
+                _mapReady = true;
+                _fitContent();
+              },
+            )),
+            Positioned(top: 0, left: 0, right: 0, child: DecoratedBox(
+              decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
+                colors: [AppColors.night, AppColors.nightGlass, Colors.transparent], stops: [0, 0.5, 1])),
+              child: SafeArea(bottom: false, child: Padding(
+                padding: const EdgeInsets.fromLTRB(Space.lg, Space.sm, Space.lg, Space.md),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  _TopBar(
+                    title: _ride?.title ?? 'Live ride',
+                    // "Live · 18 riders" as in the design: the riders on the ride, whether or not they share their location.
+                    subtitle: '${_closed == null ? 'Live' : 'Ended'}${riders == null ? '' : ' · $riders ${riders == 1 ? 'rider' : 'riders'}'}'
+                        '${sharingCount == null ? '' : ' · $sharingCount sharing location'}',
+                    live: _closed == null,
+                    onBack: () => Navigator.of(context).pop(),
+                    // With no room for the SOS button over the map, SOS moves up here: same guards, same confirmation (4.8).
+                    sos: tight ? _SosPill(active: sosActive, onPressed: _onSos) : null,
+                    menu: _menu(),
+                  ),
+                  const SizedBox(height: Space.md),
+                  Align(alignment: Alignment.topLeft, child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 460),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      if (_notice != null && !noticeInCard) Padding(padding: const EdgeInsets.only(bottom: Space.sm), child: _Notice(
+                        text: _notice!, onClose: () => setState(() => _notice = null))),
+                      if (_closed != null) _ClosedCard(reason: _closed!, deletedMessages: _chat.deletedOnEnd,
+                        onBack: () => Navigator.of(context).pop())
+                      else if (_ride != null) _SharingCard(sharing: _sharing, nextLine: _nextLine(short: true),
+                        notice: noticeInCard ? _notice : null, compact: tight,
+                        basis: _me == null || (_route?.isEmpty ?? true) ? null
+                            : _onRoad != null ? 'Along the road' : 'Straight line'),
+                    ]))),
+                ]),
+              )))),
+            // Above the SOS button; the zoom buttons give way on short screens (pinch zoom still works), and with no room
+            // at all the follow button joins the bottom row.
+            if (!tight) Positioned(right: Space.lg, bottom: 116, child: Column(children: [
+              follow,
+              if (_roomForZoom(media, area.maxHeight)) ...[
+                const SizedBox(height: Space.md),
+                _ZoomButtons(onZoom: _zoom),
+              ],
+            ])),
+            Positioned(left: Space.lg, right: Space.lg, bottom: Space.lg + 4, child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Padding(padding: EdgeInsets.only(bottom: ridersLift), child: _MapButton(
+                icon: Icons.group_outlined, size: ridersSize, selected: _riders.visible,
+                label: _riders.visible ? 'Hide rider positions' : 'Show rider positions',
+                badge: _riders.visible && _riders.refreshedAt != null ? '${others.length}' : null,
+                onPressed: _closed == null ? _toggleRiders : null)),
+              const Spacer(),
+              _PttButton(available: pttFloorControl && _closed == null, compact: tight, onPressed: _onPtt),
+              const Spacer(),
+              if (tight) follow
+              else Padding(padding: const EdgeInsets.only(bottom: Space.sm), child: _SosButton(active: sosActive, onPressed: _onSos)),
+            ])),
+          ]);
+        })),
         _sheet(context, media),
       ]),
     ));
   }
 
-  /// Whether the map area is tall enough for the zoom buttons below the sharing card.
-  bool _roomForZoom(BuildContext context) {
-    final media = MediaQuery.of(context);
-    final mapHeight = media.size.height - _sheetHeight(media);
-    return mapHeight - 116 - 169 >= media.padding.top + 180;
-  }
+  /// What a rider's marker says: their initials when they have a name, and whether their point is live.
+  ({String? initials, String label}) _describe(RiderLocation rider) => (
+    initials: memberInitials(_names.member(rider.accountId)?.displayName),
+    label: _riders.isLive(rider) ? 'Live' : 'Last seen ${agoShort(rider.capturedAt)}',
+  );
 
-  /// The sheet's height, estimated before layout from its maximum share of the screen.
-  double _sheetHeight(MediaQueryData media) => math.min(media.size.height * (_expanded ? 0.45 : 0.3),
-      (_expanded ? 300 : 170) + (_sosBanner() == null ? 0 : 76));
+  /// The top bar and the sharing card, estimated before layout; the card grows with the text size.
+  double _topUsed(MediaQueryData media) =>
+      media.padding.top + Space.sm + 52 + Space.md + 76 * (media.textScaler.scale(16) / 16).clamp(1.0, 2.0) + Space.sm;
+
+  /// Whether the map area has room for the talk and SOS buttons below the top bar and sharing card. Without it (a short
+  /// screen, large text or the expanded panel), SOS moves to the top bar and the talk button gets smaller.
+  bool _roomForControls(MediaQueryData media, double mapHeight) => mapHeight - (Space.lg + 4 + 112) >= _topUsed(media);
+
+  /// Whether the map area is tall enough for the zoom buttons below the sharing card.
+  bool _roomForZoom(MediaQueryData media, double mapHeight) => mapHeight - 116 - 169 >= _topUsed(media);
+
+  /// The sheet's largest share of the screen; a little less on short phones, so the map keeps some room.
+  double _sheetShare(MediaQueryData media) => _expanded ? (media.size.height < 700 ? 0.4 : 0.45) : 0.3;
 
   Widget _menu() => PopupMenuButton<String>(
     tooltip: 'More',
+    style: IconButton.styleFrom(backgroundColor: AppColors.nightRaised, fixedSize: const Size(44, 44),
+      side: const BorderSide(color: AppColors.nightBorder)),
     icon: const Icon(Icons.more_vert, color: Colors.white),
     onSelected: (value) => switch (value) {
       'chat' => _openChat(),
@@ -770,12 +813,14 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
     final ride = _ride;
     final banner = _sosBanner();
     return Container(
-      constraints: BoxConstraints(maxHeight: media.size.height * (_expanded ? 0.45 : 0.3)),
+      constraints: BoxConstraints(maxHeight: media.size.height * _sheetShare(media)),
       decoration: const BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-        boxShadow: [BoxShadow(color: Color(0x40000000), blurRadius: 24, offset: Offset(0, -4))]),
+        boxShadow: [BoxShadow(color: AppColors.shadow, blurRadius: 24, offset: Offset(0, -4))]),
       child: SafeArea(top: false, child: Column(mainAxisSize: MainAxisSize.min, children: [
+        // The banner stays in view, and scrolls inside itself when large text makes it taller than its share of the sheet.
         if (banner != null) Padding(padding: const EdgeInsets.fromLTRB(Space.lg, Space.md, Space.lg, 0),
-          child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 592), child: banner))),
+          child: Center(child: ConstrainedBox(constraints: BoxConstraints(maxWidth: 592,
+            maxHeight: media.size.height * _sheetShare(media) * 0.6), child: SingleChildScrollView(child: banner)))),
         Flexible(child: SingleChildScrollView(
         padding: EdgeInsets.fromLTRB(Space.xl, banner == null ? Space.lg + 4 : Space.md, Space.xl, Space.lg),
         child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560), child: Column(
@@ -806,40 +851,22 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
     );
   }
 
+  /// The sheet's first row (design page 28): the ride's state, where it goes, and the button that folds the sheet.
   Widget _header(Ride ride) {
     final open = _closed == null;
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Semantics(header: true, child: Text(ride.title, style: AppText.section.copyWith(fontSize: 22, fontWeight: FontWeight.w800),
-            maxLines: 1, overflow: TextOverflow.ellipsis)),
-          // As in the design ("To Lakeview Point") when the destination has a name.
-          Text(switch (_route?.destination?.name) { final name? => 'To $name', null => widget.community.name },
-            style: AppText.muted.copyWith(fontSize: 15), maxLines: 1, overflow: TextOverflow.ellipsis),
-        ])),
-        IconButton(
-          tooltip: _expanded ? 'Show less' : 'Show more',
-          onPressed: () => setState(() => _expanded = !_expanded),
-          icon: AnimatedRotation(turns: _expanded ? 0.25 : -0.25, duration: const Duration(milliseconds: 180),
-            child: const Icon(Icons.chevron_right, size: 30, color: AppColors.text)),
-        ),
-      ]),
-      const SizedBox(height: Space.sm + 2),
-      Row(children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: 6),
-          decoration: BoxDecoration(color: open ? AppColors.successBackground : AppColors.surfaceMuted, borderRadius: BorderRadius.circular(999)),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Container(width: 8, height: 8, decoration: BoxDecoration(color: open ? const Color(0xFF22C55E) : AppColors.iconMuted,
-              shape: BoxShape.circle)),
-            const SizedBox(width: Space.sm),
-            Text(open ? 'In Progress' : 'Ended', style: AppText.label.copyWith(color: open ? AppColors.successText : AppColors.textMuted)),
-          ]),
-        ),
-        const SizedBox(width: Space.lg),
-        if (ride.startedAt != null) Flexible(child: Text('Started ${timeAgo(ride.startedAt!)}', style: AppText.label.copyWith(fontSize: 16),
-          maxLines: 1, overflow: TextOverflow.ellipsis)),
-      ]),
+    return Row(children: [
+      Flexible(child: StatusChip(label: open ? 'In Progress' : 'Ended', tone: open ? ChipTone.live : ChipTone.neutral, dot: true)),
+      const SizedBox(width: Space.sm),
+      // As in the design ("To Lakeview Point") when the destination has a name.
+      Expanded(child: Text(switch (_route?.destination?.name) { final name? => 'To $name', null => widget.community.name },
+        style: AppText.muted.copyWith(color: AppColors.text), maxLines: 1, overflow: TextOverflow.ellipsis)),
+      const SizedBox(width: Space.sm),
+      IconButton(
+        tooltip: _expanded ? 'Show less' : 'Show more',
+        onPressed: () => setState(() => _expanded = !_expanded),
+        style: IconButton.styleFrom(backgroundColor: AppColors.surfaceMuted, fixedSize: const Size(44, 44)),
+        icon: Icon(_expanded ? Icons.expand_more : Icons.expand_less, color: AppColors.text),
+      ),
     ]);
   }
 
@@ -904,16 +931,22 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
     final others = _others;
     final error = _riders.error;
     return [
-      Row(children: [
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Show rider positions', style: AppText.label),
-          Text(!_riders.visible ? 'Off' : _riders.refreshedAt == null ? (error == null ? 'Loading…' : 'Not loaded')
-              : 'Updated ${agoShort(_riders.refreshedAt!)} · every 15 s', style: AppText.muted),
+      // Off until the rider turns it on (design page 30).
+      Container(
+        padding: const EdgeInsets.fromLTRB(Space.md, Space.sm, Space.sm, Space.sm),
+        decoration: BoxDecoration(color: AppColors.surfaceMuted, borderRadius: BorderRadius.circular(Radii.card)),
+        child: Row(children: [
+          const Icon(Icons.visibility_outlined, color: AppColors.text, size: 22),
+          const SizedBox(width: Space.md),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Show rider positions', style: AppText.label),
+            Text(!_riders.visible ? 'Off' : _riders.refreshedAt == null ? (error == null ? 'Loading…' : 'Not loaded')
+                : 'Updated ${agoShort(_riders.refreshedAt!)} · every 15 s', style: AppText.muted),
+          ])),
+          Switch(value: _riders.visible, onChanged: _closed == null ? (_) => _toggleRiders() : null),
         ])),
-        Switch(value: _riders.visible, onChanged: _closed == null ? (_) => _toggleRiders() : null),
-      ]),
-      const SizedBox(height: Space.md),
-      _RiderRow(icon: Icons.navigation, highlight: true, title: 'You', subtitle: _sharingLine()),
+      const SizedBox(height: Space.sm),
+      _RiderRow(you: true, title: 'You', subtitle: _sharingLine()),
       if (!_riders.visible) Padding(padding: const EdgeInsets.only(top: Space.md), child: Text(
         'Positions are loaded only while this is on and this screen is open. Riders appear only if they share their location on this ride.',
         style: AppText.caption.copyWith(fontWeight: FontWeight.w400, height: 1.4)))
@@ -925,15 +958,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
       else if (others.isEmpty) Padding(padding: const EdgeInsets.only(top: Space.md), child: Text(
         'No other rider is sharing their location right now.', style: AppText.muted))
       else ...[
-        for (final rider in others) _RiderRow(
-          icon: _ride?.vehicleType == RiderType.bicycle ? Icons.pedal_bike : Icons.two_wheeler,
-          live: _riders.isLive(rider),
-          title: _names.name(rider.accountId),
-          subtitle: _riders.isLive(rider)
-              ? 'Live · ${agoShort(rider.capturedAt)} · ${accuracy(rider.accuracyM)}'
-              : 'Last seen ${agoShort(rider.capturedAt)}',
-          trailing: me == null ? null : km(directKm(me.latitude, me.longitude, rider.point.latitude, rider.point.longitude)),
-          onTap: () => _showRider(rider)),
+        for (final rider in others) _riderRow(rider, me),
         const SizedBox(height: Space.sm),
         Text('Points older than 15 minutes are not shown.', style: AppText.caption.copyWith(fontWeight: FontWeight.w400, height: 1.4)),
       ],
@@ -957,6 +982,27 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
     ];
   }
 
+  /// Another rider who shares their location: initials, role, and "Live" or "Last seen …" in words beside the colour.
+  Widget _riderRow(RiderLocation rider, Fix? me) {
+    final member = _names.member(rider.accountId);
+    final live = _riders.isLive(rider);
+    final seen = agoShort(rider.capturedAt);
+    return _RiderRow(
+      icon: _ride?.vehicleType == RiderType.bicycle ? Icons.pedal_bike : Icons.two_wheeler,
+      initials: memberInitials(member?.displayName),
+      color: AppColors.avatars[stableHash(rider.accountId) % AppColors.avatars.length],
+      leader: member?.role == CommunityRole.leader,
+      title: _names.name(rider.accountId),
+      subtitle: [
+        ?member?.role.label,
+        if (live) seen,
+        accuracy(rider.accuracyM),
+        if (me != null) '${km(directKm(me.latitude, me.longitude, rider.point.latitude, rider.point.longitude))} away',
+      ].join(' · '),
+      status: StatusChip(label: live ? 'Live' : 'Last seen $seen', tone: live ? ChipTone.live : ChipTone.neutral, dot: true),
+      onTap: () => _showRider(rider));
+  }
+
   String _sharingLine() => switch (_sharing.phase) {
     SharingPhase.sharing => 'Sharing · server received ${agoShort(_sharing.lastReceivedAt!)}',
     SharingPhase.paused => 'Sharing paused · ${locationCount(_sharing.waiting)} to send',
@@ -966,6 +1012,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
     _ => 'Not sharing your location',
   };
 
+  /// Ride Info (design page 31): the route as a line, the ride's facts in one line, then chat, leave and end.
   List<Widget> _info(Ride ride) {
     final route = _route;
     final stops = route?.stops ?? const <RidePoint>[];
@@ -973,8 +1020,8 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
     for (var i = 1; i < stops.length; i++) {
       total += directKm(stops[i - 1].latitude, stops[i - 1].longitude, stops[i].latitude, stops[i].longitude);
     }
-    final routeText = route == null ? (_routeUnavailable ? 'Could not be loaded' : 'Loading…')
-        : route.isEmpty ? 'No route set'
+    final routeText = route == null ? (_routeUnavailable ? 'The route could not be loaded.' : 'Loading the route…')
+        : route.isEmpty ? 'No route was set for this ride.'
         : [
             '${route.breakpoints.length} ${route.breakpoints.length == 1 ? 'breakpoint' : 'breakpoints'}'
                 '${route.destination == null ? '' : ' and a destination'}',
@@ -982,14 +1029,26 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
           ].join(' · ');
     final open = _closed == null;
     return [
-      _InfoRow(icon: Icons.groups_outlined, label: 'Community', value: widget.community.name),
-      _InfoRow(icon: ride.vehicleType == RiderType.bicycle ? Icons.pedal_bike : Icons.two_wheeler, label: 'Ride type',
-        value: ride.vehicleType?.label ?? 'Not set'),
-      _InfoRow(icon: Icons.play_circle_outline, label: 'Started', value: ride.startedAt == null ? '—' : rideWhen(ride.startedAt!)),
-      _InfoRow(icon: Icons.route_outlined, label: 'Route', value: routeText),
-      if (route?.destination?.name case final name?) _InfoRow(icon: Icons.flag_outlined, label: 'Destination', value: name),
-      _InfoRow(icon: Icons.badge_outlined, label: 'Your role', value: _myRole.label),
-      const SizedBox(height: Space.md),
+      if (route != null && !route.isEmpty) ...[
+        RouteLine(stops: [
+          for (var i = 0; i < stops.length; i++)
+            if (route.destination != null && i == stops.length - 1)
+              RouteStopItem(name: stops[i].name ?? 'Destination', kind: StopKind.destination, detail: 'Destination')
+            else
+              RouteStopItem(name: stops[i].name ?? 'Stop ${i + 1}', kind: i == 0 ? StopKind.start : StopKind.breakpoint,
+                detail: 'Breakpoint ${i + 1}'),
+        ]),
+        const SizedBox(height: Space.xs),
+      ],
+      Text(routeText, style: AppText.muted),
+      const SizedBox(height: Space.xs),
+      Text([
+        widget.community.name,
+        ?ride.vehicleType?.label,
+        if (ride.startedAt != null) 'Started ${rideWhen(ride.startedAt!)}',
+        'Your role: ${_myRole.label}',
+      ].join(' · '), style: AppText.caption),
+      const SizedBox(height: Space.lg),
       OutlinedButton.icon(onPressed: open ? _openChat : null, icon: const Icon(Icons.chat_bubble_outline),
         label: Text(_chatLabel('Open ride chat'))),
       const SizedBox(height: Space.md),
@@ -998,7 +1057,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
         if (_myRole.canManage) ...[
           const SizedBox(width: Space.md),
           Expanded(child: FilledButton(onPressed: open && !_busy ? () => _command('end') : null,
-            style: FilledButton.styleFrom(backgroundColor: AppColors.danger, minimumSize: const Size.fromHeight(52)),
+            style: GButtons.danger(),
             child: const Text('End ride'))),
         ],
       ]),
@@ -1008,30 +1067,41 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
 
 // ---------- Pieces ----------
 
+/// The ride's name over the map (design page 28), with "Live · 18 riders", and SOS when it moves up here.
 class _TopBar extends StatelessWidget {
-  const _TopBar({required this.subtitle, required this.live, required this.onBack, required this.menu});
+  const _TopBar({required this.title, required this.subtitle, required this.live, required this.onBack, required this.menu,
+    this.sos});
+  final String title;
   final String subtitle;
   final bool live;
   final VoidCallback onBack;
   final Widget menu;
+  final Widget? sos;
 
   @override
-  Widget build(BuildContext context) => Row(children: [
-    _MapButton(icon: Icons.arrow_back, label: 'Back', size: 52, onPressed: onBack),
-    const SizedBox(width: Space.md),
-    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-      Semantics(header: true, child: const Text('Active Ride', style: TextStyle(fontFamily: 'Montserrat', fontSize: 24,
-        fontWeight: FontWeight.w800, color: Colors.white))),
-      Row(children: [
-        Container(width: 9, height: 9, decoration: BoxDecoration(color: live ? const Color(0xFF22C55E) : LiveMapColors.stale,
-          shape: BoxShape.circle)),
-        const SizedBox(width: Space.sm),
-        Flexible(child: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontFamily: 'Montserrat', fontSize: 15, fontWeight: FontWeight.w500, color: Color(0xE6FFFFFF)))),
-      ]),
-    ])),
-    menu,
-  ]);
+  Widget build(BuildContext context) {
+    // With large text, SOS moves down beside "Live · 18 riders", so the ride's name keeps its room.
+    final low = sos != null && MediaQuery.textScalerOf(context).scale(16) / 16 > 1.2;
+    return Row(children: [
+      RoundIcon(icon: Icons.arrow_back, label: 'Back', onPressed: onBack, night: true),
+      const SizedBox(width: Space.md),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        Semantics(header: true, child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
+          style: AppText.section.copyWith(color: Colors.white, height: 1.15))),
+        Row(children: [
+          Container(width: 8, height: 8, decoration: BoxDecoration(color: live ? AppColors.live : LiveMapColors.stale,
+            shape: BoxShape.circle)),
+          const SizedBox(width: 6),
+          Expanded(child: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontFamily: AppText.sans, fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.nightMuted))),
+          if (low) ...[const SizedBox(width: Space.sm), sos!],
+        ]),
+      ])),
+      if (sos != null && !low) ...[const SizedBox(width: Space.sm), sos!],
+      const SizedBox(width: Space.sm),
+      menu,
+    ]);
+  }
 }
 
 /// A round dark control over the map.
@@ -1094,34 +1164,46 @@ class _ZoomButtons extends StatelessWidget {
   }
 }
 
+/// The talk button. When push-to-talk cannot open it looks off (design page 29): a dashed dark disc, a slashed mic and
+/// "PTT off". A tap still explains why (4.5).
 class _PttButton extends StatelessWidget {
-  const _PttButton({required this.onPressed, required this.available});
+  const _PttButton({required this.onPressed, required this.available, this.compact = false});
   final VoidCallback onPressed;
 
   /// Whether the PTT screen opens; otherwise a tap explains why not.
   final bool available;
 
+  /// Smaller, when the map area is short.
+  final bool compact;
+
   @override
-  Widget build(BuildContext context) => Semantics(button: true,
-    label: available ? 'Push to talk, floor control only' : 'Push to talk, not available', excludeSemantics: true,
-    child: Container(
-      width: 112, height: 112, alignment: Alignment.center,
-      decoration: BoxDecoration(color: AppColors.brand.withValues(alpha: 0.22), shape: BoxShape.circle),
-      child: Material(
-        color: AppColors.brand,
-        shape: const CircleBorder(side: BorderSide(color: Colors.white, width: 4)),
-        elevation: 6,
-        shadowColor: Colors.black54,
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(onTap: onPressed, child: const SizedBox(width: 88, height: 88, child: Column(
-          mainAxisAlignment: MainAxisAlignment.center, children: [
-            Icon(Icons.mic_none_rounded, color: Colors.white, size: 32),
-            Text('PTT', style: TextStyle(fontFamily: 'Montserrat', fontSize: 15, fontWeight: FontWeight.w800, color: Colors.white)),
-          ]))),
-      ),
-    ));
+  Widget build(BuildContext context) {
+    final disc = compact ? 64.0 : 92.0;
+    final face = Padding(padding: const EdgeInsets.all(Space.sm), child: FittedBox(fit: BoxFit.scaleDown, child: Column(
+      mainAxisSize: MainAxisSize.min, children: [
+        Icon(available ? Icons.mic_none_rounded : Icons.mic_off_outlined, color: Colors.white, size: compact ? 22 : 30),
+        Text(available ? 'PTT' : 'PTT off', maxLines: 1, style: TextStyle(fontFamily: AppText.barlow, fontSize: compact ? 15 : 20,
+          height: 1.1, fontWeight: FontWeight.w700, color: Colors.white)),
+      ])));
+    return Semantics(button: true,
+      label: available ? 'Push to talk, floor control only' : 'Push to talk, off. Tap to hear why', excludeSemantics: true,
+      child: Container(
+        width: disc + (compact ? 12 : 20), height: disc + (compact ? 12 : 20), alignment: Alignment.center,
+        decoration: BoxDecoration(color: available ? AppColors.brand.withValues(alpha: 0.25) : Colors.transparent, shape: BoxShape.circle),
+        child: available
+            ? Material(color: AppColors.brand, shape: const CircleBorder(), elevation: 6, shadowColor: AppColors.shadowStrong,
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(onTap: onPressed, child: SizedBox(width: disc, height: disc, child: face)))
+            : CustomPaint(
+                foregroundPainter: DashedBorder(color: AppColors.nightMuted, radius: disc / 2, width: 1.5, dash: 5, gap: 4),
+                child: Material(color: AppColors.nightCard, shape: const CircleBorder(), elevation: 4, shadowColor: AppColors.shadowStrong,
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(onTap: onPressed, child: SizedBox(width: disc, height: disc, child: face)))),
+      ));
+  }
 }
 
+/// The SOS button over the map: red, with a warning sign, under the thumb.
 class _SosButton extends StatelessWidget {
   const _SosButton({required this.onPressed, required this.active});
   final VoidCallback onPressed;
@@ -1133,29 +1215,59 @@ class _SosButton extends StatelessWidget {
   Widget build(BuildContext context) => Semantics(button: true, label: active ? 'SOS status' : 'Send SOS', excludeSemantics: true,
     child: Container(
       width: 80, height: 80, alignment: Alignment.center,
-      decoration: BoxDecoration(color: AppColors.danger.withValues(alpha: active ? 0.5 : 0.25), shape: BoxShape.circle,
+      decoration: BoxDecoration(color: AppColors.sos.withValues(alpha: active ? 0.5 : 0.28), shape: BoxShape.circle,
         border: active ? Border.all(color: Colors.white, width: 2) : null),
       child: Material(
-        color: const Color(0xFFEF4444),
+        color: AppColors.sos,
         shape: const CircleBorder(),
         elevation: 6,
-        shadowColor: Colors.black54,
+        shadowColor: AppColors.shadowStrong,
         clipBehavior: Clip.antiAlias,
-        child: InkWell(onTap: onPressed, child: const SizedBox(width: 66, height: 66, child: Column(
-          mainAxisAlignment: MainAxisAlignment.center, children: [
-            Icon(Icons.warning_amber_rounded, color: Colors.white, size: 26),
-            Text('SOS', style: TextStyle(fontFamily: 'Montserrat', fontSize: 14, fontWeight: FontWeight.w800, color: Colors.white)),
-          ]))),
+        // The word scales down inside the disc with large text; the button's label says it in full.
+        child: InkWell(onTap: onPressed, child: const SizedBox(width: 64, height: 64, child: Padding(padding: EdgeInsets.all(Space.sm),
+          child: FittedBox(fit: BoxFit.scaleDown, child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.warning_amber_rounded, color: Colors.white, size: 24),
+            Text('SOS', style: TextStyle(fontFamily: AppText.barlow, fontSize: 17, height: 1.1, fontWeight: FontWeight.w700,
+              color: Colors.white)),
+          ]))))),
       ),
+    ));
+}
+
+/// SOS in the top bar (design pages 30 and 31), for when the SOS button has no room over the map.
+class _SosPill extends StatelessWidget {
+  const _SosPill({required this.onPressed, required this.active});
+  final VoidCallback onPressed;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) => Semantics(button: true, label: active ? 'SOS status' : 'Send SOS', excludeSemantics: true,
+    child: Material(
+      color: AppColors.sos,
+      shape: StadiumBorder(side: active ? const BorderSide(color: Colors.white, width: 2) : BorderSide.none),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(onTap: onPressed, child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 44, minWidth: 64),
+        child: const Padding(padding: EdgeInsets.symmetric(horizontal: Space.md), child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(Icons.warning_amber_rounded, color: Colors.white, size: 18),
+          SizedBox(width: 6),
+          Text('SOS', style: TextStyle(fontFamily: AppText.barlow, fontSize: 18, height: 1.1, fontWeight: FontWeight.w700,
+            color: Colors.white)),
+        ])))),
     ));
 }
 
 /// The space the design gives to turn-by-turn instructions. Without them it shows location sharing and the distance to
 /// the next stop, along the planned road or in a straight line, instead.
 class _SharingCard extends StatelessWidget {
-  const _SharingCard({required this.sharing, required this.nextLine, this.basis});
+  const _SharingCard({required this.sharing, required this.nextLine, this.basis, this.notice, this.compact = false});
   final LocationSharing sharing;
   final String nextLine;
+
+  /// What was cleared when Groupify left the screen. Shown in the card, in amber, until the rider shares again.
+  final String? notice;
+
+  /// For a short map area: routine details give way. Problems, waiting points and what was cleared are always shown.
+  final bool compact;
 
   /// How [nextLine]'s distance is measured, such as "Along the road", when it is a distance.
   final String? basis;
@@ -1167,7 +1279,9 @@ class _SharingCard extends StatelessWidget {
     final paused = phase == SharingPhase.paused;
     final busy = phase == SharingPhase.starting || phase == SharingPhase.stopping;
     final waiting = sharing.waiting;
+    final cleared = phase == SharingPhase.off && notice != null;
     final (title, detail) = switch (phase) {
+      SharingPhase.off when cleared => (notice!.startsWith('Location sharing') ? 'Sharing stopped' : 'Share your location', notice!),
       SharingPhase.off => ('Share your location', 'Riders on this ride see you only while this screen is open.'),
       SharingPhase.starting => ('Starting to share…', 'Asking for location permission and your consent for this ride.'),
       SharingPhase.denied => ('Location not shared', sharing.problem ?? ''),
@@ -1192,45 +1306,51 @@ class _SharingCard extends StatelessWidget {
       SharingPhase.revokeUncertain => [('Retry', sharing.confirmStop)],
       SharingPhase.starting || SharingPhase.stopping => <(String, Future<void> Function())>[],
     };
-    const amber = Color(0xFFFCD34D);
-    return Semantics(container: true, liveRegion: problem || paused, child: Container(
-      padding: const EdgeInsets.fromLTRB(Space.lg, Space.md, Space.md, Space.md),
-      decoration: BoxDecoration(color: const Color(0xF2202631), borderRadius: BorderRadius.circular(Radii.xl),
-        border: Border.all(color: problem ? const Color(0xFFF87171) : paused ? amber : LiveMapColors.controlBorder)),
-      child: Row(children: [
-        Container(width: 44, height: 44, alignment: Alignment.center,
-          decoration: BoxDecoration(shape: BoxShape.circle,
-            color: problem ? const Color(0x33EF4444) : paused ? const Color(0x33F59E0B) : const Color(0x332563FF)),
-          child: busy
-              ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white))
-              : Icon(problem ? Icons.location_off_outlined : paused ? Icons.cloud_off_outlined
-                    : phase == SharingPhase.sharing ? Icons.my_location : Icons.location_searching,
-                  color: problem ? const Color(0xFFFCA5A5) : paused ? amber : const Color(0xFF93C5FD))),
-        const SizedBox(width: Space.md),
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-          Text(title, maxLines: 2, overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontFamily: 'Montserrat', fontSize: 17, fontWeight: FontWeight.w700, color: Colors.white)),
-          if (detail.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text(detail,
-            style: const TextStyle(fontFamily: 'Montserrat', fontSize: 13, height: 1.35, color: Color(0xD9FFFFFF)))),
-        ])),
-        if (actions.isNotEmpty) ...[
-          const SizedBox(width: Space.sm),
-          // Two actions share one width.
-          IntrinsicWidth(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            for (final (i, (label, action)) in actions.indexed) ...[
-              if (i > 0) const SizedBox(height: Space.xs),
-              TextButton(
-                onPressed: action,
-                style: TextButton.styleFrom(
-                  foregroundColor: phase == SharingPhase.off ? Colors.white : const Color(0xFF93C5FD),
-                  backgroundColor: phase == SharingPhase.off ? AppColors.brand : const Color(0x1FFFFFFF),
-                  minimumSize: const Size(64, 44),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.md))),
-                child: Text(label),
-              ),
-            ],
-          ])),
+    final amber = paused || cleared;
+    final shownDetail = compact && !problem && !amber && phase != SharingPhase.revokeUncertain ? '' : detail;
+    final children = [
+        for (final (i, (label, action)) in actions.indexed) ...[
+          if (i > 0) const SizedBox(width: Space.xs, height: Space.xs),
+          TextButton(
+            onPressed: action,
+            style: TextButton.styleFrom(
+              foregroundColor: Colors.white,
+              backgroundColor: phase == SharingPhase.off ? AppColors.brand : AppColors.nightRaised,
+              minimumSize: const Size(64, 44),
+              textStyle: const TextStyle(fontFamily: AppText.sans, fontSize: 14, fontWeight: FontWeight.w700),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.field))),
+            child: Text(label),
+          ),
         ],
+      ];
+    // Two actions share one width.
+    final buttons = actions.isEmpty ? null
+        : IntrinsicWidth(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: children));
+    final text = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+      Text(title, maxLines: 2, overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontFamily: AppText.sans, fontSize: 15, height: 1.3, fontWeight: FontWeight.w700, color: Colors.white)),
+      if (shownDetail.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text(shownDetail,
+        style: TextStyle(fontFamily: AppText.sans, fontSize: 13, height: 1.35, fontWeight: FontWeight.w500,
+          color: amber ? AppColors.nightNoticeText : AppColors.nightMuted))),
+    ]);
+    return Semantics(container: true, liveRegion: problem || amber, child: Container(
+      padding: const EdgeInsets.fromLTRB(Space.md, Space.md, Space.md, Space.md),
+      decoration: BoxDecoration(color: amber ? AppColors.nightNotice : AppColors.nightGlass, borderRadius: BorderRadius.circular(Radii.card),
+        border: Border.all(color: problem ? AppColors.dangerBorder : amber ? AppColors.notice : LiveMapColors.controlBorder)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
+        Row(children: [
+          Container(width: 40, height: 40, alignment: Alignment.center,
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(Radii.sign + 2),
+              color: problem ? AppColors.sosFill : amber ? AppColors.notice : AppColors.brand),
+            child: busy
+                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white))
+                : Icon(problem || cleared ? Icons.location_off_outlined : paused ? Icons.cloud_off_outlined
+                      : phase == SharingPhase.sharing ? Icons.my_location : Icons.location_on_outlined,
+                    color: problem ? AppColors.dangerBorder : amber ? AppColors.text : Colors.white, size: 22)),
+          const SizedBox(width: Space.md),
+          Expanded(child: text),
+          if (buttons != null) ...[const SizedBox(width: Space.sm), buttons],
+        ]),
       ]),
     ));
   }
@@ -1250,7 +1370,7 @@ class _ClosedCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Semantics(liveRegion: true, child: Container(
     padding: const EdgeInsets.fromLTRB(Space.lg, Space.md, Space.md, Space.md),
-    decoration: BoxDecoration(color: const Color(0xF2202631), borderRadius: BorderRadius.circular(Radii.xl),
+    decoration: BoxDecoration(color: AppColors.nightGlass, borderRadius: BorderRadius.circular(Radii.xl),
       border: Border.all(color: LiveMapColors.controlBorder)),
     child: Row(children: [
       const Icon(Icons.flag_outlined, color: Colors.white),
@@ -1258,7 +1378,7 @@ class _ClosedCard extends StatelessWidget {
       Expanded(child: Text('$reason Location sharing, rider positions and chat are off.${deletedMessages == 0 ? ''
           : ' $deletedMessages unsent chat ${deletedMessages == 1 ? 'message was' : 'messages were'} deleted.'}',
         style: const TextStyle(fontFamily: 'Montserrat', fontSize: 14, height: 1.35, color: Colors.white))),
-      TextButton(onPressed: onBack, style: TextButton.styleFrom(foregroundColor: const Color(0xFF93C5FD)), child: const Text('Back')),
+      TextButton(onPressed: onBack, style: TextButton.styleFrom(foregroundColor: AppColors.nightBrandText), child: const Text('Back')),
     ]),
   ));
 }
@@ -1270,19 +1390,25 @@ class _Notice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Semantics(liveRegion: true, child: Container(
-    padding: const EdgeInsets.fromLTRB(Space.lg, Space.xs, Space.xs, Space.xs),
-    decoration: BoxDecoration(color: const Color(0xF2332A12), borderRadius: BorderRadius.circular(Radii.lg),
-      border: Border.all(color: const Color(0xFFF59E0B))),
+    padding: const EdgeInsets.fromLTRB(Space.md, Space.xs, Space.xs, Space.xs),
+    decoration: BoxDecoration(color: AppColors.nightNotice, borderRadius: BorderRadius.circular(Radii.field),
+      border: Border.all(color: AppColors.notice)),
     child: Row(children: [
-      Expanded(child: Text(text, style: const TextStyle(fontFamily: 'Montserrat', fontSize: 13, height: 1.35, color: Colors.white))),
-      IconButton(onPressed: onClose, tooltip: 'Dismiss', icon: const Icon(Icons.close, color: Colors.white, size: 20)),
+      const Icon(Icons.info_outline, color: AppColors.nightNoticeText, size: 20),
+      const SizedBox(width: Space.sm),
+      Expanded(child: Text(text, style: const TextStyle(fontFamily: AppText.sans, fontSize: 13, height: 1.35,
+        fontWeight: FontWeight.w500, color: AppColors.nightNoticeText))),
+      IconButton(onPressed: onClose, tooltip: 'Dismiss', icon: const Icon(Icons.close, color: AppColors.nightNoticeText, size: 20)),
     ]),
   ));
 }
 
+/// The live figures in Barlow (design page 28). An unknown figure is "—", and screen readers hear "not available".
 class _Stats extends StatelessWidget {
   const _Stats({required this.items});
   final List<(String, String)> items;
+
+  static final _unit = RegExp(r'^([\d.,]+) (\S+)$');
 
   @override
   Widget build(BuildContext context) => IntrinsicHeight(child: Row(children: [
@@ -1290,58 +1416,58 @@ class _Stats extends StatelessWidget {
       if (i > 0) const VerticalDivider(width: Space.lg, thickness: 1, color: AppColors.border),
       Expanded(child: Semantics(label: '${items[i].$2}: ${items[i].$1 == '—' ? 'not available' : items[i].$1}', excludeSemantics: true,
         child: Column(children: [
-          FittedBox(child: Text(items[i].$1, style: const TextStyle(fontFamily: 'Montserrat', fontSize: 24, fontWeight: FontWeight.w800,
-            color: AppColors.text))),
+          FittedBox(child: switch (_unit.firstMatch(items[i].$1)) {
+            final m? => Text.rich(TextSpan(children: [
+              TextSpan(text: m[1], style: AppText.figure.copyWith(fontSize: 30)),
+              TextSpan(text: ' ${m[2]}', style: AppText.caption.copyWith(fontSize: 13, color: AppColors.text)),
+            ])),
+            null => Text(items[i].$1, style: AppText.figure.copyWith(fontSize: 30)),
+          }),
           const SizedBox(height: 2),
-          Text(items[i].$2, textAlign: TextAlign.center, style: AppText.muted),
+          Text(items[i].$2, textAlign: TextAlign.center, style: AppText.caption),
         ]))),
     ],
   ]));
 }
 
+/// A rider on the Participants tab: you first, then riders who share, with Live or Last seen in words.
 class _RiderRow extends StatelessWidget {
-  const _RiderRow({required this.icon, required this.title, required this.subtitle, this.trailing, this.onTap, this.live = true,
-    this.highlight = false});
-  final IconData icon;
+  const _RiderRow({required this.title, required this.subtitle, this.icon = Icons.navigation, this.initials, this.color,
+    this.status, this.onTap, this.you = false, this.leader = false});
   final String title;
   final String subtitle;
-  final String? trailing;
-  final VoidCallback? onTap;
-  final bool live;
-  final bool highlight;
-
-  @override
-  Widget build(BuildContext context) => InkWell(
-    onTap: onTap,
-    borderRadius: BorderRadius.circular(Radii.md),
-    child: Padding(padding: const EdgeInsets.symmetric(vertical: Space.sm), child: Row(children: [
-      Container(width: 44, height: 44,
-        decoration: BoxDecoration(color: highlight ? AppColors.brand : live ? AppColors.accentSoft : AppColors.surfaceMuted, shape: BoxShape.circle),
-        child: Icon(icon, size: 22, color: highlight ? Colors.white : live ? AppColors.brand : AppColors.iconMuted)),
-      const SizedBox(width: Space.md),
-      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(title, style: AppText.label),
-        Text(subtitle, style: AppText.muted, maxLines: 2, overflow: TextOverflow.ellipsis),
-      ])),
-      if (trailing != null) Text(trailing!, style: AppText.label),
-    ])),
-  );
-}
-
-class _InfoRow extends StatelessWidget {
-  const _InfoRow({required this.icon, required this.label, required this.value});
   final IconData icon;
-  final String label;
-  final String value;
+  final String? initials;
+  final Color? color;
+  final Widget? status;
+  final VoidCallback? onTap;
+  final bool you;
+  final bool leader;
 
   @override
-  Widget build(BuildContext context) => Padding(padding: const EdgeInsets.symmetric(vertical: Space.sm), child: Row(
-    crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Icon(icon, color: AppColors.brand, size: 22),
-      const SizedBox(width: Space.md),
-      SizedBox(width: 96, child: Text(label, style: AppText.muted)),
-      Expanded(child: Text(value, style: AppText.label)),
-    ]));
+  Widget build(BuildContext context) {
+    final disc = Container(width: 44, height: 44, alignment: Alignment.center,
+      decoration: BoxDecoration(color: you ? AppColors.brand : color ?? AppColors.surfaceMuted, shape: BoxShape.circle),
+      child: initials != null && !you
+          ? Text(initials!, style: const TextStyle(fontFamily: AppText.barlow, fontSize: 17, fontWeight: FontWeight.w700, color: Colors.white))
+          : Icon(icon, size: 22, color: you || color != null ? Colors.white : AppColors.iconMuted));
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(Radii.field),
+      child: Padding(padding: const EdgeInsets.symmetric(vertical: Space.sm), child: Row(children: [
+        if (leader) Stack(clipBehavior: Clip.none, children: [
+          disc,
+          const Positioned(top: -9, right: -5, child: Crown(size: 18, semanticLabel: 'Leader')),
+        ]) else disc,
+        const SizedBox(width: Space.md),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(title, style: AppText.label, maxLines: 1, overflow: TextOverflow.ellipsis),
+          Text(subtitle, style: AppText.muted, maxLines: 2, overflow: TextOverflow.ellipsis),
+        ])),
+        if (status != null) ...[const SizedBox(width: Space.sm), Flexible(flex: 0, child: status!)],
+      ])),
+    );
+  }
 }
 
 class _Bullet extends StatelessWidget {
@@ -1352,41 +1478,82 @@ class _Bullet extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(padding: const EdgeInsets.only(bottom: Space.md), child: Row(
     crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Icon(icon, size: 22, color: AppColors.textMuted),
+      Icon(icon, size: 22, color: AppColors.text),
       const SizedBox(width: Space.md),
-      Expanded(child: Text(text, style: AppText.body.copyWith(fontSize: 15, height: 1.4))),
+      Expanded(child: Text(text, style: AppText.body)),
     ]));
 }
 
-/// A red bar for active SOS, or an amber one when the SOS status could not be checked.
+/// The line every SOS surface keeps, in the soft-red box of design page 38.
+class _NotEmergencyBox extends StatelessWidget {
+  const _NotEmergencyBox();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(Space.md),
+    decoration: BoxDecoration(color: AppColors.dangerBackground, borderRadius: BorderRadius.circular(Radii.field)),
+    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Icon(Icons.info_outline, color: AppColors.dangerText, size: 20),
+      const SizedBox(width: Space.sm),
+      Expanded(child: Text('This is not a call to emergency services. Call your local emergency number if you need them.',
+        style: AppText.muted.copyWith(color: AppColors.dangerText, fontWeight: FontWeight.w700))),
+    ]),
+  );
+}
+
+/// A red card for active SOS (design page 40), or an amber one when the SOS status could not be checked. Tapping its
+/// title opens the full list; one SOS from another rider can also be shown on the map or resolved from here.
 class _SosBanner extends StatelessWidget {
-  const _SosBanner({required this.title, required this.subtitle, required this.onTap, this.warning = false});
+  const _SosBanner({required this.title, required this.subtitle, required this.onTap, required this.note, this.warning = false,
+    this.actions = const []});
   final String title;
   final String subtitle;
   final VoidCallback onTap;
+  final String note;
   final bool warning;
+  final List<Widget> actions;
+
+  /// "Show on map": white on the red card.
+  static final light = FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: AppColors.dangerText,
+    minimumSize: const Size.fromHeight(44), textStyle: AppText.title,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.field)));
+
+  /// "Resolve": outlined white on the red card.
+  static final outline = OutlinedButton.styleFrom(foregroundColor: Colors.white, minimumSize: const Size.fromHeight(44),
+    side: const BorderSide(color: Colors.white, width: 1.5), textStyle: AppText.title,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.field)));
 
   @override
   Widget build(BuildContext context) {
-    final foreground = warning ? const Color(0xFF7C2D12) : Colors.white;
-    return Semantics(button: true, liveRegion: true, label: '$title. $subtitle', excludeSemantics: true, child: Material(
-      color: warning ? const Color(0xFFFFF4E5) : AppColors.danger,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.lg),
-        side: warning ? const BorderSide(color: Color(0xFFF59E0B)) : BorderSide.none),
+    final foreground = warning ? AppColors.noticeText : Colors.white;
+    return Semantics(container: true, liveRegion: true, child: Material(
+      color: warning ? AppColors.noticeBackground : AppColors.sos,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.card),
+        side: warning ? const BorderSide(color: AppColors.notice) : BorderSide.none),
       clipBehavior: Clip.antiAlias,
-      child: InkWell(onTap: onTap, child: Padding(padding: const EdgeInsets.fromLTRB(Space.md, Space.sm + 2, Space.sm, Space.sm + 2),
-        child: Row(children: [
-          Container(width: 38, height: 38, decoration: BoxDecoration(color: foreground.withValues(alpha: 0.16), shape: BoxShape.circle),
-            child: Icon(warning ? Icons.sync_problem : Icons.warning_amber_rounded, color: foreground, size: 22)),
-          const SizedBox(width: Space.md),
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-            Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: 'Montserrat', fontSize: 15,
-              fontWeight: FontWeight.w700, color: foreground)),
-            Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: 'Montserrat', fontSize: 12.5,
-              height: 1.3, color: foreground.withValues(alpha: 0.9))),
-          ])),
-          Icon(Icons.chevron_right, color: foreground),
-        ]))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        InkWell(onTap: onTap, child: Semantics(button: true, label: '$title. $subtitle', excludeSemantics: true, child: Padding(
+          padding: const EdgeInsets.fromLTRB(Space.lg, Space.md, Space.sm, Space.xs),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Padding(padding: const EdgeInsets.only(top: 2), child: Icon(warning ? Icons.sync_problem : Icons.warning_amber_rounded,
+              color: foreground, size: 22)),
+            const SizedBox(width: Space.sm),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: AppText.section.copyWith(fontSize: 22, color: foreground)),
+              Text(subtitle, maxLines: 3, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: AppText.sans, fontSize: 13,
+                height: 1.35, fontWeight: FontWeight.w600, color: foreground)),
+            ])),
+            Icon(Icons.chevron_right, color: foreground),
+          ])))),
+        if (actions.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(Space.lg, Space.sm, Space.lg, 0), child: Row(children: [
+          for (final (i, action) in actions.indexed) ...[
+            if (i > 0) const SizedBox(width: Space.sm),
+            Expanded(child: action),
+          ],
+        ])),
+        Padding(padding: const EdgeInsets.fromLTRB(Space.lg, Space.sm, Space.lg, Space.md), child: Text(note,
+          style: TextStyle(fontFamily: AppText.sans, fontSize: 12, height: 1.4, fontWeight: FontWeight.w600, color: foreground))),
+      ]),
     ));
   }
 }
@@ -1405,7 +1572,7 @@ class _SosItem extends StatelessWidget {
       border: Border.all(color: AppColors.dangerBorder)),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
-        const Icon(Icons.warning_amber_rounded, color: AppColors.danger, size: 22),
+        const Icon(Icons.warning_amber_rounded, color: AppColors.sos, size: 22),
         const SizedBox(width: Space.sm),
         Expanded(child: Text(title, style: AppText.label)),
       ]),

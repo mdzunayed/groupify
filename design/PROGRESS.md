@@ -1,0 +1,205 @@
+# Design restyle progress
+
+Restyling the Flutter app (`mobile/`) to `design/groupify-master-design-pages.pdf`, page by page, as one system.
+Branch: `design/pdf-restyle` (from `feature/TEST-TO-TEST`). One commit per step. Nothing is pushed.
+
+Source order: (1) the safety, privacy and accessibility rules in the task, (2) what the code and backend do today, (3) the
+PDF for layout, colour, type, spacing and copy.
+
+## How to see the PDF pages
+
+The Read tool cannot render this PDF on this machine (no poppler). The pages were rendered with the installed Chrome over the
+DevTools protocol: a small Node script opens a blank tab per page, navigates it once to `file:///…pdf#page=N&view=Fit`,
+waits 5 s and captures a 1100×915 screenshot. Re-create it in a scratch folder if needed; it writes nothing to the repo.
+
+## Steps
+
+- [x] 1. Tokens and theme (`theme.dart`, Barlow Condensed, hardcoded colours moved onto tokens, explicit live state in
+      Ride details, theme_test with the 12 page-47 pairs)
+- [x] 2. Shared pieces (flutter_svg, ride art, club patch, plate and sign, formation strip, route line, InlineState kinds,
+      buttons, locked quick action). Sign-out order (4.1) and `AuthController.endSession()` for 401s (4.2) are in here too,
+      because the shared session-ended state needs them.
+- [x] 3. Home and tab bar (poster, locked quick actions that explain, static map card, Leaders-plan sheet, session-ended card)
+- [x] 4. Groups (patch cards, role chip only where the rider leads, Start a community sheet with the amber retry notice,
+      Community details with the overlapping patch, Joined label, Next out road-sign rows, crowned member avatars)
+- [x] 5. Rides (Rides tab, Create Ride, route planner, Ride details, action bar, Start Ride sheet)
+- [x] 6. Live ride, SOS, PTT, chat (night top bar with the ride's name, sharing card with the cleared notice, labelled
+      markers, PTT off, SOS in the top bar, SOS confirm, active screen and banner, soft-red Resolve, PTT channel, chat)
+- [x] 7. Profile and Settings (art hero with the avatar over it, Barlow stats, "Your patches"; labelled Settings fields
+  with the conflict kept on the page; Saved Routes cards; Delete account headline with code boxes and "Keep my account")
+- [x] 8. Sign in (night splash with the failed-check card, Welcome over the sunset road, "Join the ride." / "Good to have
+  you back." / "Pick up where you left off." with labels above the fields and the road strip, code sheet with six boxes)
+- [x] Final: full `flutter analyze` (no issues) + `flutter test` (251 passed), no backend changes on the branch, report
+
+Last finished step: **Final**.
+
+## Where the app differs from the PDF, and why
+
+- **Sign-in fields** (pp. 6–9): the PDF shows a country code and phone number and says a code is texted. The app signs in
+  with username + password (+ name on register) and a development code, so those fields stay; layout, headlines and buttons
+  follow the PDF, and the subtitles do not claim an SMS.
+- **Home map during a live ride** (p. 12): the PDF puts the rider's avatar on the map. Home's map stays a static illustration
+  with no pins or avatars (safety rule), so the avatar and the old decorative dot are left out.
+- **Ride details** (pp. 23–26): the PDF has no Overview / Participants / Route tabs. The app keeps them (every control
+  stays) and puts the formation strip and the route line in Overview.
+- **Live "Covered"** (p. 28): the PDF shows it always blank. The app shows it only when this screen measured the rider's own
+  shared points, and "—" ("not available" to screen readers) otherwise. Kept as the code does it.
+- **Not built** because the app has no such feature: the Rides search button (p. 20) and the dark theme (p. 13, reference only).
+- **OTP boxes** (pp. 9, 45): drawn as six cells over a single text field, so autofill and existing tests keep working.
+- **Leave, End and Resolve** (pp. 33, 34, 41): drawn as sheets in the PDF; they stay dialogs with their `TextButton`s, styled
+  with the soft-red confirm and an outlined cancel.
+- **Home activity rows** (p. 11): the PDF titles each row with the ride name and puts "Planned in Mountain Riders" under it.
+  The app keeps its existing activity line ("Ride started: Riverside Cycle", which never invents a name for an untitled
+  ride) as the title and the community name under it.
+- **Home name line**: the waving-hand emoji is gone, as in the PDF.
+- **Create Ride with no community at all**: the page-14 sheet is written for Members; a rider in no community gets the same
+  sheet with "Rides are planned inside a community, and you are not in one yet."
+- **Community details** (p. 18): the PDF shows "248 members" without "Private community", so the app drops it. The
+  Overview keeps the existing "Ride Activity" list under "Next out", restyled; "Next out" shows live and planned rides first,
+  then the latest finished ones, up to three, as the PDF does.
+- **Club patches**: the artwork has four reference patches. Every community gets its own from a stable hash of its id:
+  one of the four shapes, one of eight field/trim palettes (the first four are the reference ones) and one of six symbols,
+  built as SVG in code, so patches are not limited to four.
+- **Avatars without a picture** (p. 19): two initials from the rider's own name on one of seven dark discs picked by account
+  id, all ≥ 4.5:1 with white. A rider with no name gets the person icon, not invented initials.
+- **Ride details hero** (pp. 23, 25): the PDF adds the vehicle type to the hero line; the app shows "when · community" and
+  keeps the type out of the hero, because untitled rides already use it as their name.
+- **Ride Leader section**: the separate Leader card is gone; the formation caption says who leads ("Rohan M. leads this
+  ride." / "You lead this ride." / "N riders joined. X is leading.") and the crown marks the Leader in the strip.
+- **Route line** (pp. 21, 23): the PDF starts with a "Start" point. The backend stores only breakpoints and a destination,
+  so the first stop is "Breakpoint 1" with the start marker, and no start place is invented.
+- **Finished ride** (pp. 26, 27 differ): page 26 shows a note and no buttons, page 27 a disabled bar. The app uses page 26:
+  the "This ride has finished" note at the top of Overview, and no action bar.
+- **Rides cards** (p. 20): the rider count stays on the detail line ("18 joined · Mountain Riders") rather than beside the
+  time, so the time line never wraps on small phones.
+- **Start Ride sheet** (p. 24): "all 18 riders" becomes "live for your community", because the app does not know how many
+  riders will see it; the facts list only what has loaded (going count, saved route, location note).
+- **Route planner** (pp. 21–22): restyled (ink chips, numbered pins, Barlow figure), with its existing strings and controls
+  kept, since tests and riders rely on them.
+- **Section headings** with an action ("The route" / "Edit the route") put the action under the heading when both do not
+  fit, as on a 320 px phone with large text.
+- **Live map controls** (pp. 28–31): the riders button stays at the bottom left and the talk button sits just above the
+  panel (the PDF puts riders in the right column and lets PTT overlap the panel's edge), so the map credits, scale bar
+  and panel stay clear. On a short screen or with large text the talk button gets smaller and the follow button joins
+  its row.
+- **SOS in the top bar** (4.8, pp. 30–31): in this app the panel never covers the map; the map gets shorter instead. So
+  SOS moves to the top bar whenever the map area has no room for the SOS and talk buttons under the top bar and sharing
+  card (a short phone, large text, or the panel with an SOS banner). It calls the same SOS action, so every guard and the
+  confirmation sheet stay. With large text it sits beside "Live · N riders" so the ride's name keeps its room.
+- **Sharing card** (p. 28): keeps the app's lines (distance to the next stop, when the server last received a point)
+  instead of "Your ride can see you", which the app cannot confirm. After Groupify left the screen, the card itself turns
+  amber with "Sharing stopped" and the full notice (p. 29); a notice about rider positions only stays as its own amber card.
+- **Live figures** (p. 28): "Covered", "Remaining" (or "To destination") and "ETA", as the code measures them, not
+  "Route"; unknown figures stay "—" and read as "not available".
+- **Participants** (p. 30): riders who share get initials, role and a Live or Last seen chip; riders who do not share stay
+  in the existing list below ("Not sharing their location" / "On this ride").
+- **Ride Info** (p. 31): the route line starts at "Breakpoint 1" (no start point is stored) with no start time per stop;
+  one line keeps community, ride type, start time and the rider's role.
+- **Map pins**: breakpoints keep their numbers (white with a route-blue ring) so riders can match them to the stop list.
+- **SOS confirm** (p. 38): "Riders on <ride> see it when Groupify is open on their phone…" instead of "All riders … will
+  see it", and the location line says what is really attached (or that it is unavailable) instead of "Your current
+  location goes with it".
+- **SOS active** (p. 39): the subtitle stays the server-recorded line; "Shown on 12 of 17 riders' apps" stays a check
+  row with when it was checked. Sending, retry, stop and share-location actions are unchanged.
+- **SOS banner** (p. 40): "<name> needs help" with Show on map and Resolve when one other rider's SOS is active (Resolve
+  only for Leaders and Co-leaders, as before); several show a count and open the list.
+- **Resolve** (p. 41): stays the dialog "Resolve this SOS?" with "Resolve" (the PDF says "Is Sana K. safe?" / "Resolve
+  SOS"), now with the soft-red confirm (4.7) and an outlined "Keep active".
+- **PTT** (pp. 35–37): the open channel reads "The channel is open" as in the PDF. While the rider holds the floor the
+  button stays "Tap to stop" (the PDF says "Release") because the floor is tap to talk, tap to stop, not hold; the
+  holder card with role and time is kept under the text.
+- **Chat** (p. 32): announcements read "Announcement from <name> · time"; the composer hint is "Message your ride".
+- **Profile** (p. 42): the rider line stays "Motorcycle rider · Joined Jan 2024" (the PDF says "Rider since Jan 2024"),
+  which the existing tests check. Unknown stats stay "—" and read "not available", with the caption saying why.
+- **Settings** (p. 43): "Add picture" stays until there is a picture. The picture help line, the counters and the vehicle
+  field are kept. A save refused because the details changed on another device used to be a snackbar; it is now the
+  page-43 amber notice with Reload, which reloads the details (the same request as Retry). Other save errors stay
+  snackbars.
+- **Saved Routes** (p. 44): each card keeps the drawing of its real stops, full width under the name, instead of a small
+  road picture, because the road's OpenStreetMap credit must stay readable. The count line keeps "Only you see these".
+- **Delete account** (p. 45): the password step and the four points about what happens are kept above the code; the code
+  is six boxes over one field. "Deactivate account" gets the headline "Taking a break from riding?".
+- **Splash** (pp. 3–4): the logo, "Groupify" and "Move Together." are drawn over `splash.svg` instead of the old photo and
+  lockup image. While checking, the spinner reads "Checking your session". The failed-check card keeps "Try again".
+- **Sign in** (pp. 5–9): each field keeps its name inside it while empty, as well as the label above, so screen readers and
+  autofill name it (the label above is not read twice). The road strip under the form hides with the keyboard, on screens
+  under 700 px, with large text and while a notice shows. The code sheet says "Code for <username>" (nothing is texted)
+  and "In development the code is 222222."; Verify stays enabled and asks for all six digits instead of waiting for them,
+  as before. Welcome dims its picture with large text or on short screens so the white words keep 4.5:1.
+- **Artwork** was already unzipped at `design/groupify-artwork/groupify-artwork/` (no zip file). `desert.svg` is "Canyon".
+
+## Tests changed and why
+
+- `theme_test.dart`: the `canvas` token was removed (fields are white now, per page 49), so its two pairs went. Added the 12
+  page-47 pairs (each ≥ 4.5 and within 0.1 of the stated ratio), more token pairs, a type-scale check and a check that the
+  theme takes its colours from the tokens.
+- `names_test.dart`: avatars without a picture now show up to two initials (page 19), so "Tania A." shows "TA", not "T".
+  The check that only the Leader has a picture is unchanged.
+- New `shared_pieces_test.dart`: sign out clears the token and session before the logout request and still signs out on a
+  401, a network error or a 503; `endSession` forgets the session and the account's rows and leaves the session-ended note;
+  a 401 load shows "Sign in again" (not Retry) and signs out; other failures keep Retry on amber; every SVG asset parses;
+  ride art and patches are stable; plates say the state and date in words and fit at 320 px and 1.6× text; initials; the
+  locked quick action is not faded and explains on tap; selected tabs are ink and keep their selected state.
+- `theme_test.dart`: white on every avatar disc ≥ 4.5:1.
+- `counts_test.dart`: the Home map card now reads "Your live map" with the ride name and "Open the live map" (page 12) in
+  place of "Live · Riverside Cycle" / "Tap to see riders on the live map". The test checks the new copy and the card's
+  screen-reader label "Open the live map of Riverside Cycle".
+- New `home_test.dart`: a Member's Create Ride and Plan open the Leaders-plan sheet and do not switch tabs (4.3); its two
+  buttons go to Groups and open "Start a community"; locked PTT and SOS explain on tap and send nothing, with no fading
+  (4.6); a live ride turns the poster live, unlocks PTT and SOS and keeps the map free of pins and avatars; a 401 shows
+  "Your session ended." with "Sign in again", locks all four actions and drops Retry (4.2); the tab bar's selected state.
+- `counts_test.dart`: Community details now reads "248 members" with a "Joined" label (page 18), not "Private community ·
+  248 members"; the test checks both.
+- New `groups_test.dart`: the role chip shows only where the rider leads; a lost create keeps the name, shows the amber
+  notice and Cancel, and Retry sends the same idempotency key and name; "Joined" is a label, not a button (4.10); the
+  community patch is labelled; Members keep My Rides and do not see Plan Ride.
+- `shared_pieces_test.dart`: UUIDs that differ in a few characters get different patches and roads (the hash now mixes its
+  bits; before, two such communities got the same patch).
+- `counts_test.dart`: Ride details no longer prints " · 18 participants" in the header; the count is in the formation
+  caption ("18 riders joined.") and the Participants tab ("Participants (18)"). A planned ride with nobody going reads
+  "Nobody is going yet." under "Starts when the group is ready · Mountain Riders".
+- `going_test.dart`: the going count is read from the formation caption ("1 going." / "2 going.") instead of the old
+  header line. No going test tapped Start Ride, so the new confirm step (4.4) is covered in `ride_details_test.dart`.
+- `names_test.dart`: the Leader's name moves from the old Leader card into the caption ("3 riders joined. Rohan M. is
+  leading."); the formation strip's label starts with the Leader and the crown is inside it; a finished ride says "3 riders
+  joined." and never calls anyone leading; the rider's own planned ride says "You lead this ride."
+- `road_test.dart` and `stop_names_test.dart`: route stops now read "Lakeview Point, Destination · 18 km by road from stop 1"
+  and "Breakpoint 2 · N km from stop 1" (page 23 route line) in place of the old one-line labels. The checks still require
+  the stop names, the order and the by-road wording.
+- New `ride_details_test.dart`: Start Ride asks first, "Not yet" sends nothing and confirming sends one start (4.4); a
+  manager's "I'm going" is the quiet FilledButton style (4.4); "This ride has finished" is a label, not a button, and a
+  finished ride has no action bar (4.10).
+- New `layout_test.dart`: Home, Ride details (live, planned, finished) and the Start Ride sheet render at 320×568 with text
+  at 1.6× without overflow. Live ride and SOS confirm get the same check in step 6.
+- `live_ride_test.dart`: the live screen's title is now the ride's name (page 28), so "Active Ride" checks became a header
+  check on the ride's name and "In Progress" for "still on the screen". After Groupify comes back, the sharing card reads
+  "Sharing stopped" with Share beside the full cleared notice (page 29), in place of "Share your location". The SOS
+  confirm is "Send SOS to your ride?" with the not-an-emergency box (page 38); the active screen is "SOS is active"
+  (page 39); another rider's SOS reads "Rider ·abcd needs help" (page 40), and its map marker now says "SOS · Rider ·abcd",
+  so "SOS" alone is only the button. PTT reads "Group channel" and "Voice not connected" (page 35); announcements read
+  "Announcement from …" (page 32). Every other check is unchanged.
+- `ptt_test.dart`: the same PTT header and voice pill; the free floor reads "The channel is open" (page 35).
+- New `live_restyle_test.dart`: PTT off on a closed ride shows "PTT off" and a tap explains (4.5); SOS moves to the top bar
+  on a 320×568 phone at 1.6× text, sends nothing before confirming and keeps the not-an-emergency line (4.8), and stays over
+  the map when there is room; the Resolve, End and Leave confirms use dangerBackground (4.7); the banner's Resolve opens the
+  same dialog; markers and rows say Live or Last seen with initials; SOS markers are named and no rider marker shows while
+  positions are off; chat discard asks first and Keep keeps the message (4.9); announcements are ink cards with the crown.
+- `layout_test.dart`: the live ride (every tab), the SOS confirm and the SOS screen render at 320×568 with 1.6× text.
+- `theme_test.dart`: pairs for the new SOS card colour and the step-6 text on SOS red, white and night.
+- `account_test.dart`: Delete account now has the page-45 headline, so in the test font the page runs past the window and
+  the test scrolls to "Request deletion" before tapping it. The rest of the flow and its checks are unchanged.
+- New `profile_restyle_test.dart`: Profile's settings button is on the art; the avatar shows initials; unknown distance
+  reads "Distance: not available"; one labelled patch per group and none without groups; Settings labels are read with
+  their fields; a conflict stays on the page until Reload, which loads the details again; Saved Routes names are Barlow and
+  delete is 44 px with a soft-red confirm; "Keep my account" leaves and sends nothing; the code boxes sit over one field
+  with one-time-code autofill and show each digit.
+- `layout_test.dart`: Profile, Settings, Saved Routes and Delete account render at 320×568 with 1.6× text.
+- `account_test.dart`: the log in and recover titles are now "Good to have you back." and "Pick up where you left off."
+  (pages 7 and 8) in place of "Log in to Groupify" and "Recover your account". The flow and every other check are unchanged.
+- New `sign_in_restyle_test.dart`: the failed session check says the rider is still signed in and Try again retries; the
+  checking splash is labelled; Welcome's promise is a header and its two buttons open "Join the ride." and the log in
+  form; each field's name is read once; the road strip shows on a tall phone and hides on a short one; the code sheet has
+  six boxes over one field, a 44 px Close that sends nothing, and still asks for all six digits before verifying.
+- `layout_test.dart`: Welcome, log in, the code sheet and the failed session check render at 320×568 with 1.6× text
+  (this found Welcome and the splash overflowing, now scrollable).
+- `theme_test.dart`: white on the dimmed Welcome picture passes 4.5:1 over each of its sky colours.

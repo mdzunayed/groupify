@@ -4,6 +4,7 @@ import '../api/api_client.dart';
 import '../api/models.dart';
 import '../main.dart';
 import '../theme.dart';
+import '../widgets/common.dart';
 import '../widgets/road_planner.dart';
 import '../widgets/route_editor.dart';
 
@@ -63,22 +64,19 @@ class _RouteEditScreenState extends State<RouteEditScreen> {
   Widget build(BuildContext context) {
     final top = MediaQuery.paddingOf(context).top;
     return Scaffold(
-      body: ListView(padding: EdgeInsets.fromLTRB(Space.xl, top + Space.md, Space.xl, Space.xxl), children: [
+      body: ListView(padding: EdgeInsets.fromLTRB(Space.lgPlus, top + Space.sm, Space.lgPlus, Space.xxl), children: [
         Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560), child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Row(children: [
-              IconButton(onPressed: () => Navigator.of(context).maybePop(), tooltip: 'Back', iconSize: 28,
-                icon: const Icon(Icons.arrow_back, color: AppColors.text)),
-              const SizedBox(width: Space.sm),
-              Expanded(child: Semantics(header: true, child: Text('Edit Route', style: AppText.display.copyWith(fontSize: 30)))),
-            ]),
-            const SizedBox(height: Space.xl),
+            ScreenTitle('Edit Route', onBack: () => Navigator.of(context).maybePop()),
+            const SizedBox(height: Space.md),
             RoutePlanner(draft: _draft, road: _road, enabled: !_busy, offerSavedRoutes: true),
           ],
         ))),
       ]),
-      bottomNavigationBar: SafeArea(top: false, child: Padding(
-        padding: const EdgeInsets.fromLTRB(Space.xl, Space.sm, Space.xl, Space.lg),
+      bottomNavigationBar: DecoratedBox(
+        decoration: const BoxDecoration(color: AppColors.surface, border: Border(top: BorderSide(color: AppColors.border))),
+        child: SafeArea(top: false, child: Padding(
+        padding: const EdgeInsets.fromLTRB(Space.lgPlus, Space.md, Space.lgPlus, Space.md),
         child: Center(heightFactor: 1, child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560), child: Column(
           mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             if (_error != null) Padding(padding: const EdgeInsets.only(bottom: Space.sm), child: Semantics(liveRegion: true,
@@ -88,7 +86,7 @@ class _RouteEditScreenState extends State<RouteEditScreen> {
               child: Text(_busy ? 'Saving…' : 'Save Route'))),
           ],
         ))),
-      )),
+      ))),
     );
   }
 }

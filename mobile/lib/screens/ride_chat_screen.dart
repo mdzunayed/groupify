@@ -8,6 +8,8 @@ import '../api/ride_names.dart';
 import '../live/ride_chat.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/member_avatar.dart';
+import '../widgets/ride_art.dart';
 
 /// Ride chat for an active ride. Messages load when the rider opens it, refresh while it stays open in the foreground,
 /// and are cleared when it closes. Delivery and read counts are acknowledgements from riders' apps, nothing more.
@@ -90,6 +92,19 @@ class _RideChatScreenState extends State<RideChatScreen> {
     await _chat.send(text, announcement: widget.canAnnounce && _announcement);
   }
 
+  /// Discarding cannot be undone, so it asks first (4.9).
+  Future<void> _discard(PendingMessage draft) async {
+    final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      title: const Text('Discard this message?'),
+      content: Text('It is deleted from this ${_chat.persistent ? 'phone' : 'page'} and not sent.'
+          '${draft.unclear ? ' If an earlier try already arrived, discarding does not unsend it.' : ''}'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), style: GButtons.outlinedText(), child: const Text('Keep')),
+        TextButton(onPressed: () => Navigator.pop(context, true), style: GButtons.dangerText(), child: const Text('Discard')),
+      ]));
+    if (confirmed == true && mounted) _chat.discard(draft);
+  }
+
   Future<void> _showReceipts(ChatMessage message) async {
     await showModalBottomSheet<void>(context: context, showDragHandle: true, builder: (context) => _ReceiptSheet(chat: _chat, message: message));
   }
@@ -101,8 +116,10 @@ class _RideChatScreenState extends State<RideChatScreen> {
     final messages = chat.messages;
     final items = <Widget>[
       for (final (i, draft) in drafts.indexed.toList().reversed) _PendingBubble(pending: draft, oldest: i == 0,
-        onRetry: chat.retry, onDiscard: () => chat.discard(draft)),
+        onRetry: chat.retry, onDiscard: () => _discard(draft)),
       for (final message in messages.reversed) _Bubble(message: message, sender: _names.name(message.senderAccountId),
+        initials: memberInitials(_names.member(message.senderAccountId)?.displayName),
+        leader: _names.member(message.senderAccountId)?.role == CommunityRole.leader,
         onTap: message.relation == ChatRelation.sender ? () => _showReceipts(message) : null),
     ];
     final ended = chat.ended;
@@ -112,11 +129,14 @@ class _RideChatScreenState extends State<RideChatScreen> {
         surfaceTintColor: Colors.transparent,
         titleSpacing: 0,
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Ride chat', style: AppText.title),
+          Text('Ride chat', style: AppText.section.copyWith(height: 1.1)),
           Text(widget.rideTitle, style: AppText.caption, maxLines: 1, overflow: TextOverflow.ellipsis),
         ]),
         actions: [
-          IconButton(tooltip: 'Refresh', onPressed: chat.open ? chat.refresh : null, icon: const Icon(Icons.refresh)),
+          Padding(padding: const EdgeInsets.only(right: Space.md), child: IconButton(tooltip: 'Refresh',
+            onPressed: chat.open ? chat.refresh : null,
+            style: IconButton.styleFrom(backgroundColor: AppColors.surfaceMuted, fixedSize: const Size(44, 44)),
+            icon: const Icon(Icons.refresh, color: AppColors.text))),
         ],
       ),
       body: SafeArea(top: false, child: Column(children: [
@@ -167,46 +187,82 @@ String _clock(DateTime time) {
 }
 
 class _Bubble extends StatelessWidget {
-  const _Bubble({required this.message, required this.sender, this.onTap});
+  const _Bubble({required this.message, required this.sender, this.initials, this.leader = false, this.onTap});
   final ChatMessage message;
   final String sender;
+  final String? initials;
+  final bool leader;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final mine = message.relation == ChatRelation.sender;
-    final announcement = message.announcement;
-    final background = announcement ? const Color(0xFFFFF7E6) : mine ? AppColors.brand : AppColors.surfaceMuted;
-    final foreground = mine && !announcement ? Colors.white : AppColors.text;
     final who = mine ? 'You' : sender;
+    // Plain text only: message bodies are never interpreted as markup or links.
+    if (message.announcement) return _announcement(who);
+    final bubble = Material(
+      color: mine ? AppColors.brand : AppColors.surfaceMuted,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.button)),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(onTap: onTap, child: Padding(padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: Space.sm + 2),
+        child: Text(message.body, style: AppText.body.copyWith(color: mine ? Colors.white : AppColors.text, height: 1.45)))),
+    );
+    final column = Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, children: [
+      Padding(padding: const EdgeInsets.only(bottom: 2, left: 4, right: 4), child: Text('$who · ${_clock(message.createdAt)}',
+        style: AppText.caption)),
+      bubble,
+      if (mine) Padding(padding: const EdgeInsets.only(top: 2, right: 4), child: Text('Sent to the server · tap for acknowledgements',
+        style: AppText.caption.copyWith(fontWeight: FontWeight.w500))),
+    ]);
     return Align(alignment: mine ? Alignment.centerRight : Alignment.centerLeft, child: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 420),
-      child: Padding(padding: const EdgeInsets.only(bottom: Space.md), child: Column(
-        crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, children: [
-          Padding(padding: const EdgeInsets.only(bottom: 2, left: 4, right: 4), child: Text(
-            '${announcement ? 'Announcement · ' : ''}$who · ${_clock(message.createdAt)}', style: AppText.caption)),
-          Material(
-            color: background,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.lg),
-              side: announcement ? const BorderSide(color: Color(0xFFF59E0B)) : BorderSide.none),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(onTap: onTap, child: Padding(padding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.md),
-              child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                if (announcement) const Padding(padding: EdgeInsets.only(right: Space.sm, top: 2),
-                  child: Icon(Icons.campaign_outlined, size: 18, color: Color(0xFFB45309))),
-                // Plain text only: message bodies are never interpreted as markup or links.
-                Flexible(child: Text(message.body, style: AppText.body.copyWith(color: foreground))),
-              ]))),
-          ),
-          if (mine) Padding(padding: const EdgeInsets.only(top: 2, right: 4), child: Text('Sent to the server · tap for acknowledgements',
-            style: AppText.caption.copyWith(fontWeight: FontWeight.w400))),
+      child: Padding(padding: const EdgeInsets.only(bottom: Space.md), child: mine ? column : Row(
+        crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          Padding(padding: const EdgeInsets.only(top: 2), child: _Initials(id: message.senderAccountId, initials: initials)),
+          const SizedBox(width: Space.sm),
+          Flexible(child: column),
         ])),
     ));
   }
+
+  /// An announcement (design page 32): an ink card across the chat, with who sent it and the crown when they lead.
+  Widget _announcement(String who) => Padding(padding: const EdgeInsets.only(bottom: Space.md), child: Semantics(container: true,
+    child: Material(
+      color: AppColors.ink,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.card)),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(onTap: onTap, child: Padding(padding: const EdgeInsets.fromLTRB(Space.lg, Space.md, Space.lg, Space.md),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            const Icon(Icons.campaign_outlined, size: 18, color: Colors.white),
+            const SizedBox(width: Space.sm),
+            Flexible(child: Text('Announcement from $who · ${_clock(message.createdAt)}', maxLines: 2, overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontFamily: AppText.sans, fontSize: 12, height: 1.3, fontWeight: FontWeight.w700, color: Colors.white))),
+            if (leader) const Padding(padding: EdgeInsets.only(left: 6), child: Crown(size: 16, semanticLabel: 'Leader')),
+          ]),
+          const SizedBox(height: Space.xs),
+          Text(message.body, style: AppText.section.copyWith(fontSize: 21, color: Colors.white)),
+          if (message.relation == ChatRelation.sender) Padding(padding: const EdgeInsets.only(top: Space.xs),
+            child: Text('Sent to the server · tap for acknowledgements', style: AppText.caption.copyWith(color: AppColors.nightMuted))),
+        ]))),
+    )));
 }
 
-/// A message written on this phone that the server has not confirmed yet. Only the oldest one is sent; the others wait
-/// behind it, so the group sees them in the order they were written.
+/// A rider's initials on their own colour, or the person icon when they have not saved a name.
+class _Initials extends StatelessWidget {
+  const _Initials({required this.id, required this.initials});
+  final String id;
+  final String? initials;
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(child: CircleAvatar(radius: 16,
+    backgroundColor: AppColors.avatars[stableHash(id) % AppColors.avatars.length],
+    child: initials == null ? const Icon(Icons.person, size: 18, color: Colors.white)
+        : Text(initials!, style: const TextStyle(fontFamily: AppText.barlow, fontSize: 14, fontWeight: FontWeight.w700, color: Colors.white))));
+}
+
+/// A message written on this phone that the server has not confirmed yet (design page 32: a dashed edge). Only the
+/// oldest one is sent; the others wait behind it, so the group sees them in the order they were written.
 class _PendingBubble extends StatelessWidget {
   const _PendingBubble({required this.pending, required this.oldest, required this.onRetry, required this.onDiscard});
   final PendingMessage pending;
@@ -226,17 +282,20 @@ class _PendingBubble extends StatelessWidget {
       child: Padding(padding: const EdgeInsets.only(bottom: Space.md), child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
         if (pending.announcement) const Padding(padding: EdgeInsets.only(bottom: 2, right: 4),
           child: Text('Announcement · not sent yet', style: AppText.caption)),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.md),
-          decoration: BoxDecoration(color: AppColors.brand.withValues(alpha: 0.55), borderRadius: BorderRadius.circular(Radii.lg)),
-          child: Text(pending.text, style: AppText.body.copyWith(color: Colors.white)),
-        ),
+        CustomPaint(
+          foregroundPainter: const DashedBorder(color: AppColors.brand, radius: Radii.button),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: Space.sm + 2),
+            decoration: BoxDecoration(color: AppColors.accentSoft, borderRadius: BorderRadius.circular(Radii.button)),
+            child: Text(pending.text, style: AppText.body.copyWith(height: 1.45)),
+          )),
         Semantics(liveRegion: problem != null, child: Padding(padding: const EdgeInsets.only(top: 2), child: Column(
           crossAxisAlignment: CrossAxisAlignment.end, children: [
             Text(status, textAlign: TextAlign.right,
-              style: AppText.caption.copyWith(color: problem != null ? AppColors.dangerText : null)),
+              style: AppText.caption.copyWith(color: problem != null ? AppColors.dangerText : AppColors.noticeText)),
             if (!pending.sending) Row(mainAxisSize: MainAxisSize.min, children: [
-              TextButton(onPressed: onDiscard, child: const Text('Discard')),
+              TextButton(onPressed: onDiscard, style: TextButton.styleFrom(foregroundColor: AppColors.dangerText),
+                child: const Text('Discard')),
               if (oldest) TextButton(onPressed: onRetry, child: Text(problem == null ? 'Send now' : 'Retry')),
             ]),
             if (oldest && pending.unclear && !pending.sending)
@@ -262,15 +321,21 @@ class _Composer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.fromLTRB(Space.lg, Space.sm, Space.sm, Space.sm),
+    padding: const EdgeInsets.fromLTRB(Space.lg, Space.sm, Space.lg, Space.sm),
     decoration: const BoxDecoration(color: AppColors.surface, border: Border(top: BorderSide(color: AppColors.border))),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-      if (canAnnounce) Padding(padding: const EdgeInsets.only(bottom: Space.xs), child: FilterChip(
-        selected: announcement,
-        onSelected: enabled ? onAnnouncement : null,
-        avatar: const Icon(Icons.campaign_outlined, size: 18),
-        label: const Text('Send as announcement'),
-      )),
+      // Leader only, as before: the server checks the role again on every post.
+      if (canAnnounce) Padding(padding: const EdgeInsets.only(bottom: Space.sm), child: Wrap(spacing: Space.sm,
+        crossAxisAlignment: WrapCrossAlignment.center, children: [
+          FilterChip(
+            selected: announcement,
+            onSelected: enabled ? onAnnouncement : null,
+            avatar: Icon(Icons.campaign_outlined, size: 18, color: announcement ? Colors.white : AppColors.text),
+            showCheckmark: false,
+            label: const Text('Send as announcement'),
+          ),
+          const Text('Leader only', style: AppText.caption),
+        ])),
       Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
         Expanded(child: TextField(
           controller: controller,
@@ -280,15 +345,19 @@ class _Composer extends StatelessWidget {
           textCapitalization: TextCapitalization.sentences,
           onChanged: (_) => onChanged(),
           decoration: InputDecoration(
-            hintText: announcement ? 'Announcement to the ride' : 'Message the ride',
+            hintText: announcement ? 'Announcement to your ride' : 'Message your ride',
             errorText: problem,
             errorMaxLines: 3,
+            filled: true,
+            fillColor: AppColors.surfaceMuted,
+            border: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(Radii.button)), borderSide: BorderSide.none),
+            enabledBorder: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(Radii.button)), borderSide: BorderSide.none),
             contentPadding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.md),
           ),
         )),
-        const SizedBox(width: Space.xs),
+        const SizedBox(width: Space.sm),
         IconButton.filled(onPressed: enabled ? onSend : null, tooltip: 'Send', icon: const Icon(Icons.send_rounded),
-          style: IconButton.styleFrom(minimumSize: const Size(52, 52), backgroundColor: AppColors.brand)),
+          style: IconButton.styleFrom(minimumSize: const Size(48, 48), backgroundColor: AppColors.brand, foregroundColor: Colors.white)),
       ]),
     ]),
   );

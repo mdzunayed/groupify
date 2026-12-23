@@ -6,12 +6,14 @@ import '../api/overview.dart';
 import '../main.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/ride_art.dart';
+import '../widgets/road_sign.dart';
 import 'ride_screen.dart';
 import 'shell.dart';
 
 enum RidesFilter { upcoming, mine, past }
 
-/// 07 · Rides: Upcoming / My Rides / Past across the rider's communities.
+/// Rides (design page 20): Upcoming / My Rides / Past across the rider's communities.
 class RidesScreen extends StatefulWidget {
   const RidesScreen({super.key, this.initialFilter = RidesFilter.upcoming});
   final RidesFilter initialFilter;
@@ -44,15 +46,21 @@ class _RidesScreenState extends State<RidesScreen> {
     }
   }
 
+  /// The plate shows the day, so the card says the time: "Riding since 8:00 AM", "7:00 AM", or when it starts.
+  static String _when(Ride ride) => switch (ride.state) {
+    RideState.active => ride.startedAt == null ? 'Live now' : 'Riding since ${clockTime(ride.startedAt!)}',
+    _ => ride.scheduledFor == null ? 'Starts when the group is ready' : clockTime(ride.scheduledFor!),
+  };
+
   @override
   Widget build(BuildContext context) {
     final overview = _overview;
     final cards = <({Ride ride, Community community, String when, String detail})>[
       if (overview != null && _filter == RidesFilter.upcoming)
-        for (final r in overview.upcoming) (ride: r.ride, community: r.community, when: rideWhen(r.ride.instant), detail: r.community.name),
+        for (final r in overview.upcoming) (ride: r.ride, community: r.community, when: _when(r.ride), detail: r.community.name),
       if (overview != null && _filter == RidesFilter.mine)
         for (final r in overview.upcoming.where((r) => r.ride.yours))
-          (ride: r.ride, community: r.community, when: rideWhen(r.ride.instant), detail: r.community.name),
+          (ride: r.ride, community: r.community, when: _when(r.ride), detail: r.community.name),
       if (overview != null && _filter == RidesFilter.past)
         // A finished ride's day, how long it took and, when it was recorded, how far the rider went (ADR-077).
         for (final h in overview.history) (ride: h.entry.ride, community: h.community,
@@ -80,8 +88,7 @@ class _RidesScreenState extends State<RidesScreen> {
       if (_searching) TextField(autofocus: true, onChanged: (value) => setState(() => _query = value),
         decoration: const InputDecoration(hintText: 'Search by ride or community', prefixIcon: Icon(Icons.search))),
       if (_loading && overview == null) const InlineState(kind: StateKind.loading, title: 'Loading your rides…'),
-      if (_error != null && overview == null)
-        InlineState(kind: StateKind.error, title: 'Rides could not be loaded', message: _error!.message, actionLabel: 'Retry', onAction: _load),
+      if (_error != null && overview == null) InlineState.forError(_error!, title: 'Rides could not be loaded', onRetry: _load),
       if (overview?.partial ?? false)
         InlineState(kind: StateKind.error, title: 'Some communities did not load', message: 'Rides from those communities are missing.',
           actionLabel: 'Retry', onAction: _load),
@@ -102,6 +109,7 @@ class _RidesScreenState extends State<RidesScreen> {
   }
 }
 
+/// A ride card (design page 20): the date plate (or NOW LIVE), the name, its time, who is going and its road scene.
 class _RideCard extends StatelessWidget {
   const _RideCard({required this.ride, required this.when, required this.detail, required this.onTap});
   final Ride ride;
@@ -111,29 +119,23 @@ class _RideCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return OutlineCard(onTap: onTap, semanticLabel: '${ride.title}, $when, ${ride.joined ? 'you joined, ' : ride.going ? "you're going, " : ''}$detail',
-        padding: const EdgeInsets.all(Space.md), child: Row(children: [
-      Artwork(seed: ride.id, ride: true, width: 96, height: 88),
-      const SizedBox(width: Space.lg),
+    return OutlineCard(onTap: onTap, semanticLabel: '${ride.title}, ${plateLabel(ride)}, $when, '
+        '${ride.joined ? 'you joined, ' : ride.going ? "you're going, " : ''}$detail',
+        padding: const EdgeInsets.all(Space.sm + 2), child: Row(children: [
+      RidePlate(ride: ride, size: 52),
+      const SizedBox(width: Space.md),
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Flexible(child: Text(ride.title, style: AppText.title, maxLines: 1, overflow: TextOverflow.ellipsis)),
-          if (ride.state == RideState.active) Container(
-            margin: const EdgeInsets.only(left: Space.sm),
-            padding: const EdgeInsets.symmetric(horizontal: Space.sm, vertical: 2),
-            decoration: BoxDecoration(color: AppColors.successBackground, borderRadius: BorderRadius.circular(999)),
-            child: const Text('Live', style: TextStyle(fontFamily: 'Montserrat', fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.successText))),
-        ]),
+        Text(ride.title, style: AppText.section.copyWith(fontSize: 21, height: 1.1), maxLines: 2, overflow: TextOverflow.ellipsis),
         const SizedBox(height: 2),
-        Text(when, style: AppText.muted, maxLines: 1, overflow: TextOverflow.ellipsis),
-        const SizedBox(height: Space.xs),
+        Text(when, style: AppText.label.copyWith(fontSize: 13), maxLines: 2, overflow: TextOverflow.ellipsis),
+        const SizedBox(height: 2),
         Row(children: [
-          Icon(ride.yours ? Icons.check_circle : Icons.person_outline, size: 16, color: ride.yours ? AppColors.successText : AppColors.iconMuted),
-          const SizedBox(width: Space.sm),
-          Expanded(child: Text(detail, style: AppText.muted, maxLines: 1, overflow: TextOverflow.ellipsis)),
+          if (ride.yours) const Padding(padding: EdgeInsets.only(right: Space.xs), child: Icon(Icons.check, size: 16, color: AppColors.successText)),
+          Expanded(child: Text(detail, style: AppText.muted.copyWith(fontSize: 12), maxLines: 2, overflow: TextOverflow.ellipsis)),
         ]),
       ])),
-      const Icon(Icons.chevron_right, color: AppColors.iconMuted),
+      const SizedBox(width: Space.sm),
+      RideArt(seed: ride.id, width: 64, height: 72, radius: Radii.field),
     ]));
   }
 }

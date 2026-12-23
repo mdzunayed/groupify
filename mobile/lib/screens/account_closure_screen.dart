@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/api_client.dart';
 import '../main.dart';
 import '../theme.dart';
+import '../widgets/code_cells.dart';
 import '../widgets/common.dart';
 
 enum AccountClosure { deactivate, delete }
@@ -104,8 +105,16 @@ class _AccountClosureScreenState extends State<AccountClosureScreen> {
     final username = AuthScope.of(context).account?.username;
     final codeStep = _challengeId != null;
     // While a request is out, leaving would hide its result, so back waits for it.
+    // Design page 45.
     return PopScope(canPop: !_busy, child: Scaffold(body: PageBody(children: [
       ScreenTitle(_deletion ? 'Delete account' : 'Deactivate account', onBack: () => Navigator.of(context).maybePop()),
+      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Semantics(header: true, child: Text(_deletion ? 'Leaving the group for good?' : 'Taking a break from riding?', style: AppText.name)),
+        const SizedBox(height: Space.sm),
+        Text(codeStep
+            ? 'Confirm with your code to ${_deletion ? 'request deletion' : 'deactivate'}. Nothing changes until you do.'
+            : 'Confirm with your password, then a code. Nothing changes until you do.', style: AppText.muted),
+      ]),
       OutlineCard(padding: const EdgeInsets.all(Space.lg), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         _Point(icon: Icons.logout, text: _deletion
             ? 'You are signed out on every device now, and nobody can use the account.'
@@ -124,21 +133,24 @@ class _AccountClosureScreenState extends State<AccountClosureScreen> {
           decoration: const InputDecoration(labelText: 'Confirm your password'), onSubmitted: (_) => _busy ? null : _start()),
         if (_error != null) _ErrorText(_error!),
         FilledButton(onPressed: _busy ? null : _start, child: _busy ? const _Spinner() : const Text('Continue')),
+        _keep(),
       ] else ...[
         Text('Enter the code for ${username ?? 'your account'}. In development the code is 222222.', style: AppText.muted),
-        TextField(controller: _code, autofocus: true, enabled: !_busy, keyboardType: TextInputType.number, maxLength: 6,
-          textAlign: TextAlign.center, autofillHints: const [AutofillHints.oneTimeCode],
-          style: const TextStyle(fontFamily: 'Montserrat', fontSize: 28, letterSpacing: 16, fontWeight: FontWeight.w700),
-          decoration: const InputDecoration(counterText: '', hintText: '······', labelText: 'Code'),
+        CodeCells(controller: _code, autofocus: true, enabled: !_busy, label: 'Enter the 6-digit code',
           onSubmitted: (_) => _busy ? null : _confirm()),
         if (_error != null) _ErrorText(_error!),
         FilledButton(onPressed: _busy ? null : _confirm,
-          style: FilledButton.styleFrom(backgroundColor: AppColors.danger, foregroundColor: Colors.white),
-          child: _busy ? const _Spinner() : Text(_deletion ? 'Request deletion' : 'Deactivate account')),
-        TextButton(onPressed: _busy ? null : _startAgain, child: const Text('Start again')),
+          style: GButtons.danger(),
+          child: _busy ? const _Spinner(color: AppColors.dangerText) : Text(_deletion ? 'Request deletion' : 'Deactivate account')),
+        _keep(),
+        TextButton(onPressed: _busy ? null : _startAgain, style: TextButton.styleFrom(foregroundColor: AppColors.textMuted),
+          child: const Text('Start again')),
       ],
     ])));
   }
+
+  /// Leaves without changing anything.
+  Widget _keep() => OutlinedButton(onPressed: _busy ? null : () => Navigator.of(context).maybePop(), child: const Text('Keep my account'));
 }
 
 class _Point extends StatelessWidget {
@@ -165,9 +177,10 @@ class _ErrorText extends StatelessWidget {
 }
 
 class _Spinner extends StatelessWidget {
-  const _Spinner();
+  const _Spinner({this.color = Colors.white});
+  final Color color;
 
   @override
   Widget build(BuildContext context) =>
-      const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white));
+      SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: color));
 }

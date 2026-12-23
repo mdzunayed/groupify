@@ -130,8 +130,12 @@ void main() {
       home: RideScreen(community: Community(id: c, name: 'Mountain Riders', role: CommunityRole.leader), rideId: r))));
     await tester.pumpAndSettle();
     expect(find.textContaining('To Lakeview Point'), findsOneWidget);
-    expect(find.text('1. Riverside Cafe'), findsOneWidget);
-    expect(find.textContaining(RegExp(r'^2\. Stop 2 \(\d+ km from stop 1\)$')), findsOneWidget);
-    expect(find.textContaining(RegExp(r'^Destination: Lakeview Point \(\d+ km from stop 2\)$')), findsOneWidget);
+    // The route line names each stop, with its number and the distance from the stop before (design page 23).
+    expect(find.text('Riverside Cafe'), findsOneWidget);
+    expect(find.text('Breakpoint 1'), findsOneWidget);
+    expect(find.text('Stop 2'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^Breakpoint 2 · \d+ km from stop 1$')), findsOneWidget);
+    expect(find.text('Lakeview Point'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^Destination · \d+ km from stop 2$')), findsOneWidget);
   });
 }

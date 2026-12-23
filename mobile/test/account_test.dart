@@ -265,6 +265,9 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Continue'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), '222222');
+      // With design page 45's headline the page runs past this window in the test font's wide letters, so it scrolls to the button.
+      await tester.scrollUntilVisible(find.widgetWithText(FilledButton, 'Request deletion'), 200,
+        scrollable: find.descendant(of: find.byType(AccountClosureScreen), matching: find.byType(Scrollable)).first);
       await tester.tap(find.widgetWithText(FilledButton, 'Request deletion'));
       await tester.pumpAndSettle();
       expect(server.requests.last.url.path, '/v1/auth/deletion/confirm');
@@ -299,11 +302,11 @@ void main() {
         ..notice = SignedOutNotice(SignedOutReason.deactivated, DateTime.parse(recoveryUntil).toLocal());
       await tester.pumpWidget(AuthScope(auth: auth, child: MaterialApp(theme: buildTheme(), home: const SignInScreen(lifecycle: true))));
       // Straight after deactivation the log in form opens with the deadline, not the welcome page.
-      expect(find.text('Log in to Groupify'), findsOneWidget);
+      expect(find.text('Good to have you back.'), findsOneWidget);
       expect(find.text('Account deactivated'), findsOneWidget);
       await tester.tap(find.text('Recover a deactivated account'));
       await tester.pumpAndSettle();
-      expect(find.text('Recover your account'), findsOneWidget);
+      expect(find.text('Pick up where you left off.'), findsOneWidget);
 
       await tester.enterText(find.widgetWithText(TextField, 'Username'), 'zunayed');
       await tester.enterText(find.widgetWithText(TextField, 'Password'), 'wrong-password-1');
@@ -323,7 +326,7 @@ void main() {
       expect(find.text('Account restored'), findsOneWidget);
       expect(find.text('Account deactivated'), findsNothing);
       expect(auth.notice, isNull);
-      expect(find.text('Log in to Groupify'), findsOneWidget);
+      expect(find.text('Good to have you back.'), findsOneWidget);
       expect(tester.widget<TextField>(find.widgetWithText(TextField, 'Password')).controller!.text, isEmpty);
       expect(auth.status, isNot(AuthStatus.signedIn));
       expect(server.requests.map((r) => r.url.path), isNot(contains('/v1/auth/verify')));

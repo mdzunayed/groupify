@@ -5,6 +5,9 @@ import '../api/models.dart';
 import '../main.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/ride_art.dart';
+import '../widgets/road_sign.dart';
+import '../widgets/route_line.dart';
 import '../widgets/map_imagery.dart';
 import '../widgets/road_planner.dart';
 import '../widgets/route_editor.dart';
@@ -15,7 +18,7 @@ enum _CreateTab { details, route }
 /// The ride [CreateRideScreen] created and the community it belongs to.
 typedef CreatedRide = ({Community community, String rideId});
 
-/// 08 · Create Ride, with route planning. Only Leaders and Co-leaders reach it. Pops with a [CreatedRide].
+/// Create Ride (design page 21), with route planning. Only Leaders and Co-leaders reach it. Pops with a [CreatedRide].
 class CreateRideScreen extends StatefulWidget {
   const CreateRideScreen({super.key, required this.communities, required this.initial});
 
@@ -109,7 +112,7 @@ class _CreateRideScreenState extends State<CreateRideScreen> {
       isScrollControlled: true, builder: (context) => SafeArea(child: ListView(shrinkWrap: true, children: [
         const Padding(padding: EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.sm), child: Text('Plan the ride in', style: AppText.title)),
         for (final community in widget.communities) ListTile(
-          leading: ClipRRect(borderRadius: BorderRadius.circular(Radii.sm), child: Artwork(seed: community.id, width: 40, height: 40, radius: 0)),
+          leading: ClubPatch(id: community.id, size: 40),
           title: Text(community.name, maxLines: 1, overflow: TextOverflow.ellipsis),
           subtitle: Text('You are the ${community.role.label}'),
           trailing: community.id == _community.id ? const Icon(Icons.check, color: AppColors.brand) : null,
@@ -190,25 +193,22 @@ class _CreateRideScreenState extends State<CreateRideScreen> {
   Widget build(BuildContext context) {
     final top = MediaQuery.paddingOf(context).top;
     return Scaffold(
-      body: ListView(padding: EdgeInsets.fromLTRB(Space.xl, top + Space.md, Space.xl, Space.xxl), children: [
+      body: ListView(padding: EdgeInsets.fromLTRB(Space.lgPlus, top + Space.sm, Space.lgPlus, Space.xxl), children: [
         Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560), child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Row(children: [
-              IconButton(onPressed: () => Navigator.of(context).maybePop(), tooltip: 'Back', iconSize: 28,
-                icon: const Icon(Icons.arrow_back, color: AppColors.text)),
-              const SizedBox(width: Space.sm),
-              Expanded(child: Semantics(header: true, child: Text('Create Ride', style: AppText.display.copyWith(fontSize: 30)))),
-            ]),
-            const SizedBox(height: Space.xl),
+            ScreenTitle('Create Ride', onBack: () => Navigator.of(context).maybePop()),
+            const SizedBox(height: Space.md),
             SegmentTabs<_CreateTab>(value: _tab, onChanged: (tab) => setState(() => _tab = tab),
               options: const [(_CreateTab.details, 'Ride Details'), (_CreateTab.route, 'Route')]),
-            const SizedBox(height: Space.xl),
+            const SizedBox(height: Space.lg),
             if (_tab == _CreateTab.details) ..._details() else RoutePlanner(key: _planner, draft: _draft, road: _road, enabled: !_busy, offerSavedRoutes: true),
           ],
         ))),
       ]),
-      bottomNavigationBar: SafeArea(top: false, child: Padding(
-        padding: const EdgeInsets.fromLTRB(Space.xl, Space.sm, Space.xl, Space.lg),
+      bottomNavigationBar: DecoratedBox(
+        decoration: const BoxDecoration(color: AppColors.surface, border: Border(top: BorderSide(color: AppColors.border))),
+        child: SafeArea(top: false, child: Padding(
+        padding: const EdgeInsets.fromLTRB(Space.lgPlus, Space.md, Space.lgPlus, Space.md),
         child: Center(heightFactor: 1, child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560), child: Column(
           mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             if (_error != null) Padding(padding: const EdgeInsets.only(bottom: Space.sm), child: Semantics(liveRegion: true,
@@ -219,30 +219,43 @@ class _CreateRideScreenState extends State<CreateRideScreen> {
               child: const Text('Open the ride without a route')),
           ],
         ))),
-      )),
+      ))),
     );
   }
+
+  /// What the poster shows while the form is filled in: the ride as it would be created, not yet saved.
+  Ride get _preview => Ride(id: 'preview', communityId: _community.id, scheduled: !_startNow && _when != null,
+    scheduledFor: _startNow ? null : _when, name: _title.text.trim().isEmpty ? null : _title.text.trim(), state: RideState.draft,
+    createdAt: DateTime.now(), startedAt: null, endedAt: null, joined: false);
 
   List<Widget> _details() {
     final hasRoute = !_draft.isEmpty;
     final breakpoints = _draft.breakpoints;
+    final title = _title.text.trim();
     return [
-      if (widget.communities.length > 1) ...[
-        const _Label('Community'),
-        _FieldButton(icon: Icons.groups_outlined, text: _community.name, onTap: _locked ? null : _chooseCommunity, trailing: Icons.expand_more),
-        const SizedBox(height: Space.xl),
-      ],
-      const _Label('Ride Title'),
+      // The poster follows the title and date as they are filled in (design page 21). It repeats the fields, so screen
+      // readers skip it.
+      ExcludeSemantics(child: ClipRRect(borderRadius: BorderRadius.circular(Radii.card), child: SizedBox(height: 96, child: Stack(children: [
+        Positioned.fill(child: RideArt(seed: _community.id)),
+        const Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter,
+          end: Alignment.bottomCenter, colors: [Colors.transparent, AppColors.nightGlass])))),
+        Positioned(left: Space.md, top: Space.sm, child: RidePlate(ride: _preview, size: 40)),
+        Positioned(left: Space.md, right: Space.md, bottom: Space.sm, child: Text(title.isEmpty ? 'Your ride' : title, maxLines: 1,
+          overflow: TextOverflow.ellipsis, style: AppText.section.copyWith(fontSize: 22, color: Colors.white))),
+      ])))),
+      const SizedBox(height: Space.lg),
+      const _Label('Community'),
+      _FieldButton(icon: Icons.people_outline, text: _community.name, detail: 'You are ${_community.role == CommunityRole.leader ? 'a' : 'the'} ${_community.role.label}',
+        onTap: widget.communities.length > 1 && !_locked ? _chooseCommunity : null,
+        trailing: widget.communities.length > 1 ? Icons.chevron_right : null),
+      const SizedBox(height: Space.lg),
+      const _Label('Ride title'),
       TextField(controller: _title, enabled: !_locked, textCapitalization: TextCapitalization.words, textInputAction: TextInputAction.done,
-        style: AppText.body.copyWith(fontSize: 17),
-        decoration: InputDecoration(hintText: 'e.g. Valley Explorer Ride', errorText: _titleError, fillColor: AppColors.surface,
-          contentPadding: const EdgeInsets.symmetric(horizontal: Space.xl, vertical: 20),
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(Radii.xl), borderSide: const BorderSide(color: AppColors.border)),
-          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(Radii.xl), borderSide: const BorderSide(color: AppColors.border)),
-          disabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(Radii.xl), borderSide: const BorderSide(color: AppColors.border)),
-          focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(Radii.xl), borderSide: const BorderSide(color: AppColors.brand, width: 2)))),
-      const SizedBox(height: Space.xl),
-      const _Label('Ride Type'),
+        onChanged: (_) => setState(() {}),
+        decoration: InputDecoration(hintText: 'e.g. Valley Explorer Ride', errorText: _titleError,
+          prefixIcon: const Icon(Icons.edit_outlined, size: 20))),
+      const SizedBox(height: Space.lg),
+      const _Label('Ride type'),
       Row(children: [
         for (final (type, icon) in [(RiderType.motorcycle, Icons.two_wheeler), (RiderType.bicycle, Icons.pedal_bike)]) ...[
           if (type == RiderType.bicycle) const SizedBox(width: Space.md),
@@ -250,45 +263,59 @@ class _CreateRideScreenState extends State<CreateRideScreen> {
             onTap: _locked ? null : () { setState(() => _type = type); _road.mode = RoadMode.of(type); _changed(); })),
         ],
       ]),
-      const SizedBox(height: Space.xl),
-      const _Label('Date & Time'),
-      _FieldButton(icon: Icons.calendar_today_outlined, onTap: _locked ? null : _chooseTime,
+      const SizedBox(height: Space.lg),
+      const _Label('Rolls out'),
+      _FieldButton(icon: Icons.calendar_today_outlined, onTap: _locked ? null : _chooseTime, trailing: Icons.chevron_right,
         text: _startNow ? 'When the group is ready' : _when == null ? 'Choose date & time' : rideWhen(_when!), placeholder: !_startNow && _when == null),
-      if (_timeError != null) Padding(padding: const EdgeInsets.only(top: Space.sm, left: Space.xl),
+      if (_timeError != null) Padding(padding: const EdgeInsets.only(top: Space.sm, left: Space.md),
         child: Text(_timeError!, style: AppText.caption.copyWith(color: AppColors.dangerText))),
-      const SizedBox(height: Space.xl),
-      const _Label('Route'),
-      _FieldButton(icon: Icons.location_on_outlined, trailing: Icons.chevron_right, onTap: () => _openRoute(),
-        text: !hasRoute ? (mapImagery != null ? 'Set Route on Map' : 'Set Route')
-            : [
+      const SizedBox(height: Space.lg),
+      Row(children: [
+        const Expanded(child: _Label('Route')),
+        Padding(padding: const EdgeInsets.only(bottom: Space.sm), child: TextButton(onPressed: _busy ? null : () async {
+          await useSavedRoute(context, _draft, _road);
+          if (mounted) setState(() {});
+        }, child: const Text('Use a saved route'))),
+      ]),
+      Container(
+        padding: const EdgeInsets.all(Space.md),
+        decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(Radii.card),
+          border: Border.all(color: AppColors.border)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (!hasRoute) _FieldButton(icon: Icons.location_on_outlined, trailing: Icons.chevron_right, onTap: () => _openRoute(),
+            text: mapImagery != null ? 'Set Route on Map' : 'Set Route')
+          else ...[
+            Row(children: [
+              Expanded(child: Text([
                 switch (_draft.destination) {
                   null => 'No destination yet', RidePoint(name: final name?) => 'To $name', _ => 'Destination set' },
                 if (breakpoints.isNotEmpty) '${breakpoints.length} breakpoint${breakpoints.length == 1 ? '' : 's'}',
-              ].join(' · '),
-        detail: _draft.stops.length <= 1 ? null : switch (_road.road) {
-          final road? => '${km(road.km)} by road',
-          null => '${km(_draft.directKmTotal)} in straight lines between stops',
-        }),
-      Align(alignment: Alignment.centerLeft, child: TextButton.icon(onPressed: _busy ? null : () async {
-        await useSavedRoute(context, _draft, _road);
-        if (mounted) setState(() {});
-      }, icon: const Icon(Icons.bookmark_border), label: const Text('Use a saved route'))),
-      const SizedBox(height: Space.xl),
-      Text.rich(const TextSpan(text: 'Breakpoints ', style: AppText.title, children: [
-        TextSpan(text: '(Optional)', style: TextStyle(fontWeight: FontWeight.w400, color: AppColors.textMuted)),
-      ])),
-      const SizedBox(height: Space.md),
-      for (var i = 0; i < breakpoints.length; i++) Padding(padding: const EdgeInsets.only(bottom: Space.sm), child: Row(children: [
-        Container(width: 28, height: 28, alignment: Alignment.center, decoration: const BoxDecoration(color: AppColors.brand, shape: BoxShape.circle),
-          child: Text('${i + 1}', style: const TextStyle(fontFamily: 'Montserrat', fontWeight: FontWeight.w700, color: Colors.white))),
-        const SizedBox(width: Space.md),
-        Expanded(child: Text(breakpoints[i].name ?? 'Breakpoint ${i + 1} · ${coordinates(breakpoints[i])}', style: AppText.body,
-          maxLines: 2, overflow: TextOverflow.ellipsis)),
-        IconButton(tooltip: 'Remove breakpoint ${i + 1}', onPressed: _busy ? null : () => setState(() => _draft.removeBreakpoint(i)),
-          icon: const Icon(Icons.close, color: AppColors.iconMuted)),
-      ])),
-      if (_draft.canAddBreakpoint) _DashedButton(label: 'Add Breakpoint', onTap: _busy ? null
-          : () => _openRoute(target: RouteTarget.breakpoint, enterCoordinates: mapImagery == null)),
+              ].join(' · '), style: AppText.label.copyWith(fontSize: 14))),
+              TextButton(onPressed: () => _openRoute(), child: const Text('Edit')),
+            ]),
+            if (_draft.stops.length > 1) Text(switch (_road.road) {
+              final road? => '${km(road.km)} by road',
+              null => '${km(_draft.directKmTotal)} in straight lines between stops',
+            }, style: AppText.muted.copyWith(fontSize: 12)),
+            const SizedBox(height: Space.md),
+            RouteLine(dense: true, stops: [
+              for (var i = 0; i < breakpoints.length; i++)
+                RouteStopItem(name: breakpoints[i].name ?? coordinates(breakpoints[i]), detail: 'Breakpoint ${i + 1}',
+                  kind: i == 0 ? StopKind.start : StopKind.breakpoint,
+                  trailing: IconButton(tooltip: 'Remove breakpoint ${i + 1}', visualDensity: VisualDensity.compact,
+                    onPressed: _busy ? null : () => setState(() => _draft.removeBreakpoint(i)),
+                    icon: const Icon(Icons.close, size: 20, color: AppColors.iconMuted))),
+              if (_draft.destination case final destination?)
+                RouteStopItem(name: destination.name ?? coordinates(destination), detail: 'Destination', kind: StopKind.destination),
+            ]),
+          ],
+          if (_draft.canAddBreakpoint) ...[
+            const SizedBox(height: Space.md),
+            _DashedButton(label: 'Add Breakpoint', onTap: _busy ? null
+                : () => _openRoute(target: RouteTarget.breakpoint, enterCoordinates: mapImagery == null)),
+          ],
+        ]),
+      ),
     ];
   }
 }
@@ -298,10 +325,11 @@ class _Label extends StatelessWidget {
   final String text;
 
   @override
-  Widget build(BuildContext context) => Padding(padding: const EdgeInsets.only(bottom: Space.md), child: Text(text, style: AppText.title));
+  Widget build(BuildContext context) => Padding(padding: const EdgeInsets.only(bottom: Space.sm),
+    child: Text(text, style: AppText.label.copyWith(fontSize: 13)));
 }
 
-/// A white, bordered, field-shaped button (Date & Time, Set Route on Map).
+/// A white, bordered, field-shaped button (Community, Rolls out, Set Route on Map).
 class _FieldButton extends StatelessWidget {
   const _FieldButton({required this.icon, required this.text, required this.onTap, this.trailing, this.placeholder = false, this.detail});
   final IconData icon;
@@ -312,18 +340,18 @@ class _FieldButton extends StatelessWidget {
   final bool placeholder;
 
   @override
-  Widget build(BuildContext context) => Semantics(button: true, enabled: onTap != null, child: Material(
+  Widget build(BuildContext context) => Semantics(button: onTap != null, enabled: onTap != null, child: Material(
     color: AppColors.surface,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.xl), side: const BorderSide(color: AppColors.border)),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.field), side: const BorderSide(color: AppColors.iconMuted)),
     clipBehavior: Clip.antiAlias,
-    child: InkWell(onTap: onTap, child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 64), child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: Space.xl, vertical: Space.md),
+    child: InkWell(onTap: onTap, child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 56), child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: Space.sm),
       child: Row(children: [
-        Icon(icon, color: AppColors.brand),
-        const SizedBox(width: Space.lg),
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(text, style: AppText.body.copyWith(fontSize: 17, color: placeholder ? AppColors.textMuted : AppColors.text)),
-          if (detail != null) Text(detail!, style: AppText.caption),
+        Icon(icon, size: 20, color: AppColors.text),
+        const SizedBox(width: Space.md),
+        Expanded(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(text, style: AppText.body.copyWith(color: placeholder ? AppColors.textMuted : AppColors.text)),
+          if (detail != null) Text(detail!, style: AppText.muted.copyWith(fontSize: 12)),
         ])),
         if (trailing != null) Icon(trailing, color: AppColors.iconMuted),
       ]),
@@ -340,18 +368,18 @@ class _TypeCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = selected ? AppColors.brand : AppColors.text;
+    final color = selected ? AppColors.brandText : AppColors.text;
     return Semantics(selected: selected, button: true, child: Material(
       color: selected ? AppColors.accentSoft : AppColors.surface,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.xl),
-        side: BorderSide(color: selected ? AppColors.brand : AppColors.border, width: selected ? 2 : 1)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.field),
+        side: BorderSide(color: selected ? AppColors.brand : AppColors.iconMuted, width: selected ? 2 : 1)),
       clipBehavior: Clip.antiAlias,
-      child: InkWell(onTap: onTap, child: SizedBox(height: 64, child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-        Icon(icon, color: color),
-        const SizedBox(width: Space.sm),
-        Flexible(child: Text(label, overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontFamily: 'Montserrat', fontSize: 17, fontWeight: FontWeight.w600, color: color))),
-      ]))),
+      child: InkWell(onTap: onTap, child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 56), child: Row(
+        mainAxisAlignment: MainAxisAlignment.center, children: [
+          Icon(icon, color: color),
+          const SizedBox(width: Space.sm),
+          Flexible(child: Text(label, overflow: TextOverflow.ellipsis, style: AppText.label.copyWith(fontSize: 14, color: color))),
+        ]))),
     ));
   }
 }
@@ -363,29 +391,15 @@ class _DashedButton extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => Semantics(button: true, label: label, excludeSemantics: true, child: CustomPaint(
-    painter: _DashedBorder(),
-    child: Material(color: AppColors.accentSoft.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(Radii.xl), clipBehavior: Clip.antiAlias,
-      child: InkWell(onTap: onTap, child: SizedBox(height: 64, child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-        const Icon(Icons.add, color: AppColors.brand),
+  Widget build(BuildContext context) => Semantics(button: true, label: label, excludeSemantics: true, child: Material(
+    color: AppColors.accentSoft, borderRadius: BorderRadius.circular(Radii.button), clipBehavior: Clip.antiAlias,
+    child: InkWell(onTap: onTap, child: CustomPaint(
+      foregroundPainter: const DashedBorder(color: AppColors.brand, radius: Radii.button),
+      child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 48), child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+        const Icon(Icons.add, size: 20, color: AppColors.brandText),
         const SizedBox(width: Space.sm),
-        Text(label, style: const TextStyle(fontFamily: 'Montserrat', fontSize: 17, fontWeight: FontWeight.w700, color: AppColors.brand)),
-      ])))),
+        Text(label, style: AppText.label.copyWith(fontSize: 14, color: AppColors.brandText)),
+      ])),
+    )),
   ));
-}
-
-class _DashedBorder extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()..color = AppColors.brand..strokeWidth = 1.5..style = PaintingStyle.stroke;
-    final path = Path()..addRRect(RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(Radii.xl)));
-    for (final metric in path.computeMetrics()) {
-      for (double d = 0; d < metric.length; d += 10) {
-        canvas.drawPath(metric.extractPath(d, d + 5), paint);
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(_DashedBorder oldDelegate) => false;
 }
