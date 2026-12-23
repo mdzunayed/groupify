@@ -29,8 +29,10 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/
-    # Design artwork (design/groupify-artwork): road scenes, brand, Home map and the four reference patches.
+    # Design artwork (design/groupify-artwork-v2): road scenes, tall posters, brand, the Home map for both themes and the
+    # four reference patches.
     - assets/art/roads/
+    - assets/art/posters/
     - assets/art/brand/
     - assets/art/maps/
     - assets/art/patches/

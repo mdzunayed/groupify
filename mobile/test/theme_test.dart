@@ -1,7 +1,10 @@
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:groupify/theme.dart';
+import 'package:groupify/widgets/common.dart';
+import 'package:groupify/widgets/ride_art.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// WCAG 2 relative luminance.
@@ -200,5 +203,20 @@ void main() {
       })));
     expect(page, GColors.dark);
     expect(live, GColors.light);
+  });
+
+  test('white words on a poster pass 4.5:1 over every colour in every poster scene', () {
+    for (final scene in roadScenes) {
+      final svg = File(RideArt.poster(scene)).readAsStringSync();
+      final colors = RegExp(r'#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{3})\b').allMatches(svg).map((m) {
+        final hex = m.group(1)!.length == 3 ? m.group(1)!.split('').map((c) => '$c$c').join() : m.group(1)!;
+        return Color(int.parse('FF$hex', radix: 16));
+      }).toSet();
+      expect(colors, isNotEmpty);
+      for (final color in colors) {
+        final dimmed = Color.alphaBlend(AppColors.night.withValues(alpha: posterScrim), color);
+        expect(contrast(Colors.white, dimmed), greaterThanOrEqualTo(4.5), reason: '$scene: $color');
+      }
+    }
   });
 }

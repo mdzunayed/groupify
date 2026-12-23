@@ -18,12 +18,14 @@ int stableHash(String seed) {
   return hash;
 }
 
-/// The seven road scenes (design page 46), in the order the hash picks them.
+/// The seven road scenes (design page 73), in the order the hash picks them.
 const roadScenes = ['lake', 'alpine', 'sunrise', 'river', 'desert', 'coast', 'night'];
 
 /// Every SVG the app ships, for the asset test.
 final artAssets = [
   for (final scene in roadScenes) 'assets/art/roads/$scene.svg',
+  for (final scene in roadScenes) 'assets/art/posters/hero-$scene.svg',
+  'assets/art/maps/home-map-dark.svg',
   'assets/art/brand/logo-on-light.svg',
   'assets/art/brand/logo-on-dark.svg',
   'assets/art/brand/splash.svg',
@@ -43,7 +45,15 @@ class RideArt extends StatelessWidget {
   final double radius;
   final Alignment alignment;
 
-  static String assetFor(String seed) => 'assets/art/roads/${roadScenes[stableHash(seed) % roadScenes.length]}.svg';
+  static String assetFor(String seed) => 'assets/art/roads/${sceneFor(seed)}.svg';
+
+  /// The tall poster of the same scene (design page 73), so a ride's poster always matches its card.
+  static String posterFor(String seed) => 'assets/art/posters/hero-${sceneFor(seed)}.svg';
+
+  /// A poster by scene name, for screens with no ride (Home's first day, the ended session).
+  static String poster(String scene) => 'assets/art/posters/hero-$scene.svg';
+
+  static String sceneFor(String seed) => roadScenes[stableHash(seed) % roadScenes.length];
 
   @override
   Widget build(BuildContext context) {

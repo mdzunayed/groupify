@@ -17,7 +17,9 @@ fonts and artwork in light and dark, using the fake APIs of the widget tests. Ru
       (`context.type.muted/caption/greeting`), colourless `AppText`, fixed tokens only in `AppColors`, `buildTheme(Brightness)`
       with every component themed, `ThemeMode.system`, `LightOnly` for the live, PTT and SOS screens, theme_test for the
       12 page-74 pairs in light and dark
-- [ ] 2. Shared pieces (v2 art and posters, Poster, ConfirmSheet, InfoSheet, SkeletonBlock, motion helpers)
+- [x] 2. Shared pieces: v2 art (7 posters, dark Home map, updated roads, splash and welcome), `Poster` + `PosterSheet`
+      (fade at night 60% behind all poster text), `RideArt.posterFor`, `showConfirmSheet`, `showInfoSheet`, `InfoRow`,
+      `EmergencyNote`, `SkeletonBlock` (`widgets/sheets.dart`), `Motion` and `Pulse` (`widgets/motion.dart`)
 - [ ] 3. Home and tab bar
 - [ ] 4. Groups
 - [ ] 5. Rides
@@ -27,7 +29,7 @@ fonts and artwork in light and dark, using the fake APIs of the widget tests. Ru
 - [ ] 9. Motion
 - [ ] Final: full analyze and test, report
 
-Last finished step: **1**.
+Last finished step: **2**.
 
 ### Notes for the next session
 
@@ -47,6 +49,12 @@ Last finished step: **1**.
 - `theme_test.dart`: tokens come from `GColors.light` / `GColors.dark`. The text pairs run in both themes, the 12 page-74
   pairs keep their stated light ratios and pass 4.5:1 with their dark values, both themes take every colour from the
   tokens, a selected tab is near-white with dark text in dark, and `LightOnly` keeps the night screens light.
+- `theme_test.dart`: white text over night at `posterScrim` (60%) passes 4.5:1 over every colour of every poster.
+- New `sheets_motion_test.dart`: the confirm sheet resolves true only for its soft-red `TextButton` confirm (56 px), a
+  swipe away is no, dark tokens in dark; the info sheet resolves true only for its action; a pulse settles between beats
+  (so `pumpAndSettle` returns) and never runs with reduced motion; sheets take 300 ms in and appear at once with reduced
+  motion; a poster starts under the status bar and keeps its text clear of the overlapping sheet; posters match each
+  ride's road scene.
 - `home_test`, `live_restyle_test`, `profile_restyle_test`, `ride_details_test`, `shared_pieces_test`: token references
   moved from `AppColors.x` to `GColors.light.x` (the tests run in the light theme). No check changed.
 

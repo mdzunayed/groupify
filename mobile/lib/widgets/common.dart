@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/api_client.dart';
@@ -304,6 +305,88 @@ class HeroHeader extends StatelessWidget {
       if (menu != null) Positioned(top: top + Space.sm, right: Space.md, child: menu!),
     ]);
   }
+}
+
+/// How dark the fade behind a poster's white text is: night at 60%. Every poster has pure white in it (helmets, clouds,
+/// the sun), and white text over night at 60% on white still passes 4.5:1 (test/theme_test.dart checks every colour of
+/// every poster).
+const posterScrim = 0.6;
+
+/// A full-bleed road scene at the top of Home and Ride details (design pages 10–16 and 31): it runs behind the status bar,
+/// with white text on a dark fade, and the page's content sheet overlaps its bottom edge by [overlap].
+///
+/// The fade sits behind the text itself (a band under [top], a ramp into [bottom]), so it holds 4.5:1 however tall the
+/// text grows with large type.
+class Poster extends StatelessWidget {
+  const Poster({super.key, required this.asset, this.top, this.middle, required this.bottom, this.minHeight = 360,
+    this.overlap = Radii.poster});
+
+  /// The poster SVG (see `RideArt.posterFor`).
+  final String asset;
+
+  /// Under the status bar: the greeting and bell, or back and more.
+  final Widget? top;
+
+  /// Below [top] on the art: the ride's plate.
+  final Widget? middle;
+
+  /// At the foot of the poster: the sign, the title and the line under it.
+  final Widget bottom;
+
+  /// The height of the poster below the status bar, before large text makes it taller.
+  final double minHeight;
+
+  /// How far the content sheet below rides up over the poster.
+  final double overlap;
+
+  @override
+  Widget build(BuildContext context) {
+    final status = MediaQuery.paddingOf(context).top;
+    final dim = AppColors.night.withValues(alpha: posterScrim);
+    return AnnotatedRegion<SystemUiOverlayStyle>(value: SystemUiOverlayStyle.light, child: ClipRect(child: Stack(children: [
+      Positioned.fill(child: ColoredBox(color: AppColors.nightCard,
+        child: BrandArt(asset, alignment: Alignment.bottomCenter))),
+      ConstrainedBox(constraints: BoxConstraints(minHeight: minHeight + status, minWidth: double.infinity),
+        child: IntrinsicHeight(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (top == null) SizedBox(height: status) else ...[
+            ColoredBox(color: dim, child: Padding(padding: EdgeInsets.fromLTRB(Space.lgPlus, status + Space.sm, Space.lgPlus, Space.sm),
+              child: top)),
+            _Fade(from: dim, to: Colors.transparent, height: Space.xl),
+          ],
+          if (middle != null) Padding(padding: const EdgeInsets.symmetric(horizontal: Space.lgPlus), child: Align(
+            alignment: Alignment.centerLeft, child: middle)),
+          const Spacer(),
+          _Fade(from: Colors.transparent, to: dim, height: 64),
+          DecoratedBox(
+            decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
+              colors: [dim, AppColors.night.withValues(alpha: 0.9)])),
+            child: Padding(padding: EdgeInsets.fromLTRB(Space.lgPlus, 0, Space.lgPlus, Space.lg + overlap), child: bottom)),
+        ]))),
+    ])));
+  }
+}
+
+class _Fade extends StatelessWidget {
+  const _Fade({required this.from, required this.to, required this.height});
+  final Color from, to;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(height: height, child: DecoratedBox(decoration: BoxDecoration(
+    gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [from, to]))));
+}
+
+/// The page content under a [Poster]: a surface with 28 px top corners that rides up over the poster's foot.
+class PosterSheet extends StatelessWidget {
+  const PosterSheet({super.key, required this.child, this.overlap = Radii.poster});
+  final Widget child;
+  final double overlap;
+
+  @override
+  Widget build(BuildContext context) => Transform.translate(offset: Offset(0, -overlap), child: DecoratedBox(
+    decoration: BoxDecoration(color: context.colors.surface,
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(Radii.poster))),
+    child: child));
 }
 
 /// A circular icon button: outlined on the page, a dark glass disc over artwork (the same in both themes, design pages 10
