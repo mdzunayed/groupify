@@ -81,6 +81,14 @@ void main() {
     }
   });
 
+  test('white words on the dimmed welcome picture pass 4.5:1, even over its brightest sky', () {
+    // welcome.svg's sky runs from #3A2B7C through #E0526A to #FFC36B; the scrim is night at 60%.
+    for (final sky in const [Color(0xFF3A2B7C), Color(0xFFE0526A), Color(0xFFFFC36B)]) {
+      final dimmed = Color.alphaBlend(AppColors.night.withValues(alpha: 0.6), sky);
+      expect(contrast(Colors.white, dimmed), greaterThanOrEqualTo(4.5), reason: '$sky');
+    }
+  });
+
   test('the contrast helper matches known WCAG values', () {
     expect(contrast(Colors.black, Colors.white), closeTo(21, 0.01));
     expect(contrast(const Color(0xFF777777), Colors.white), closeTo(4.48, 0.01));

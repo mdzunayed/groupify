@@ -27,10 +27,11 @@ waits 5 s and captures a 1100×915 screenshot. Re-create it in a scratch folder 
       markers, PTT off, SOS in the top bar, SOS confirm, active screen and banner, soft-red Resolve, PTT channel, chat)
 - [x] 7. Profile and Settings (art hero with the avatar over it, Barlow stats, "Your patches"; labelled Settings fields
   with the conflict kept on the page; Saved Routes cards; Delete account headline with code boxes and "Keep my account")
-- [ ] 8. Sign in
+- [x] 8. Sign in (night splash with the failed-check card, Welcome over the sunset road, "Join the ride." / "Good to have
+  you back." / "Pick up where you left off." with labels above the fields and the road strip, code sheet with six boxes)
 - [ ] Final: full `flutter analyze` + `flutter test`, report
 
-Last finished step: **7**.
+Last finished step: **8**.
 
 ## Where the app differs from the PDF, and why
 
@@ -118,6 +119,13 @@ Last finished step: **7**.
   road picture, because the road's OpenStreetMap credit must stay readable. The count line keeps "Only you see these".
 - **Delete account** (p. 45): the password step and the four points about what happens are kept above the code; the code
   is six boxes over one field. "Deactivate account" gets the headline "Taking a break from riding?".
+- **Splash** (pp. 3–4): the logo, "Groupify" and "Move Together." are drawn over `splash.svg` instead of the old photo and
+  lockup image. While checking, the spinner reads "Checking your session". The failed-check card keeps "Try again".
+- **Sign in** (pp. 5–9): each field keeps its name inside it while empty, as well as the label above, so screen readers and
+  autofill name it (the label above is not read twice). The road strip under the form hides with the keyboard, on screens
+  under 700 px, with large text and while a notice shows. The code sheet says "Code for <username>" (nothing is texted)
+  and "In development the code is 222222."; Verify stays enabled and asks for all six digits instead of waiting for them,
+  as before. Welcome dims its picture with large text or on short screens so the white words keep 4.5:1.
 - **Artwork** was already unzipped at `design/groupify-artwork/groupify-artwork/` (no zip file). `desert.svg` is "Canyon".
 
 ## Tests changed and why
@@ -186,3 +194,12 @@ Last finished step: **7**.
   delete is 44 px with a soft-red confirm; "Keep my account" leaves and sends nothing; the code boxes sit over one field
   with one-time-code autofill and show each digit.
 - `layout_test.dart`: Profile, Settings, Saved Routes and Delete account render at 320×568 with 1.6× text.
+- `account_test.dart`: the log in and recover titles are now "Good to have you back." and "Pick up where you left off."
+  (pages 7 and 8) in place of "Log in to Groupify" and "Recover your account". The flow and every other check are unchanged.
+- New `sign_in_restyle_test.dart`: the failed session check says the rider is still signed in and Try again retries; the
+  checking splash is labelled; Welcome's promise is a header and its two buttons open "Join the ride." and the log in
+  form; each field's name is read once; the road strip shows on a tall phone and hides on a short one; the code sheet has
+  six boxes over one field, a 44 px Close that sends nothing, and still asks for all six digits before verifying.
+- `layout_test.dart`: Welcome, log in, the code sheet and the failed session check render at 320×568 with 1.6× text
+  (this found Welcome and the splash overflowing, now scrollable).
+- `theme_test.dart`: white on the dimmed Welcome picture passes 4.5:1 over each of its sky colours.

@@ -1,3 +1,4 @@
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:groupify/api/api_client.dart';
 import 'package:groupify/auth/auth_controller.dart';
@@ -8,10 +9,12 @@ import 'package:groupify/screens/profile_screen.dart';
 import 'package:groupify/screens/ride_screen.dart';
 import 'package:groupify/screens/saved_routes_screen.dart';
 import 'package:groupify/screens/settings_screen.dart';
+import 'package:groupify/screens/sign_in_screen.dart';
 import 'package:groupify/screens/shell.dart';
 import 'package:groupify/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'account_test.dart' as account;
 import 'counts_test.dart' as counts;
 import 'going_test.dart' as going;
 import 'live_restyle_test.dart' as live;
@@ -89,5 +92,42 @@ void main() {
     await small(tester, profile.Server().api(), SettingsScreen(pickPhoto: () async => null, lifecycle: true));
     await small(tester, profile.Server().api(), const SavedRoutesScreen());
     await small(tester, profile.Server().api(), const AccountClosureScreen(closure: AccountClosure.delete));
+  });
+
+  testWidgets('Welcome, log in, the code sheet and the failed session check fit a small phone with large text', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 568));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    FlutterSecureStorage.setMockInitialValues({});
+    final server = account.AuthServer();
+    late final AuthController auth;
+    auth = AuthController(api: server.api(() => auth.token));
+    Widget scaled(Widget child) => MediaQuery(data: const MediaQueryData(size: Size(320, 568), textScaler: TextScaler.linear(1.6)),
+      child: child);
+    await tester.pumpWidget(scaled(AuthScope(auth: auth, child: MaterialApp(theme: buildTheme(),
+      builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.6)), child: child!),
+      home: const SignInScreen(lifecycle: true)))));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.ensureVisible(find.textContaining('Already have an account?'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Already have an account?'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    // The big headline pushes the form down at this size, so each field is scrolled to first.
+    for (final (label, value) in [('Username', 'zunayed'), ('Password', account.password)]) {
+      await tester.scrollUntilVisible(find.widgetWithText(TextField, label), 200, scrollable: find.byType(Scrollable).first);
+      await tester.enterText(find.widgetWithText(TextField, label), value);
+    }
+    await tester.scrollUntilVisible(find.widgetWithText(FilledButton, 'Send OTP'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.widgetWithText(FilledButton, 'Send OTP'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enter your code'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    final down = AuthController(api: server.api(() => null))..status = AuthStatus.unavailable;
+    await tester.pumpWidget(scaled(GroupifyApp(auth: down)));
+    await tester.pump();
+    expect(find.text('Unable to check your session.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }
