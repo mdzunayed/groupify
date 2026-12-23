@@ -91,8 +91,10 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpAndSettle();
+    // The sharing card says what was cleared, in amber, with Share (design page 29).
     expect(find.text('Location sharing stopped when Groupify left the screen.'), findsOneWidget);
-    expect(find.text('Share your location'), findsOneWidget);
+    expect(find.text('Sharing stopped'), findsOneWidget);
+    expect(find.widgetWithText(TextButton, 'Share'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await tester.pumpAndSettle();
   });
@@ -167,7 +169,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Fuel stop in 10 minutes'), findsOneWidget);
-    expect(find.textContaining('Announcement · Rider ·abcd'), findsOneWidget);
+    expect(find.textContaining('Announcement from Rider ·abcd'), findsOneWidget);
     expect(posts.single, {'messageIds': ['a1111111-1111-4111-8111-111111111111'], 'status': 'delivered'});
 
     await tester.enterText(find.byType(TextField), 'On my way');
@@ -348,8 +350,9 @@ void main() {
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Active Ride'), findsOneWidget);
+    // The top bar names the ride (design page 28).
     expect(find.text('Sunday Hills Ride'), findsOneWidget);
+    expect(tester.getSemantics(find.text('Sunday Hills Ride')), isSemantics(isHeader: true));
     expect(find.text('In Progress'), findsOneWidget);
     expect(find.text('Share your location'), findsOneWidget);
     // Nothing about this rider's location is sent or read before they ask.
@@ -392,7 +395,7 @@ void main() {
     expect(withdraw, greaterThan(0));
     expect(calls.indexOf('POST $base/leave {}'), greaterThan(withdraw));
     expect(exit, LiveRideExit.left);
-    expect(find.text('Active Ride'), findsNothing);
+    expect(find.text('In Progress'), findsNothing);
 
     await tester.pumpWidget(const SizedBox());
     await tester.pumpAndSettle();
@@ -552,7 +555,8 @@ void main() {
 
     await tester.tap(find.text('SOS'));
     await tester.pumpAndSettle();
-    expect(find.text('Send an SOS to this ride?'), findsOneWidget);
+    expect(find.text('Send SOS to your ride?'), findsOneWidget);
+    expect(find.text('This is not a call to emergency services. Call your local emergency number if you need them.'), findsOneWidget);
     expect(find.textContaining('You are not sharing your location'), findsOneWidget);
     expect(calls.where((call) => call.startsWith('POST $base/emergencies')), isEmpty, reason: 'nothing is sent before confirming');
 
@@ -562,7 +566,7 @@ void main() {
     expect(send, matches(RegExp(r'\{"requestKey":"[0-9a-f-]{36}"\}$')));
     expect(await store.read('$me.$c.$r'), isNull, reason: 'the saved SOS is cleared once the server records it');
 
-    expect(find.text('SOS Activated'), findsOneWidget);
+    expect(find.text('SOS is active'), findsOneWidget);
     expect(find.text('Recorded by the server'), findsOneWidget);
     expect(find.text("Shown on 1 of 3 riders' apps"), findsOneWidget);
     expect(find.text('Location unavailable'), findsOneWidget);
@@ -574,14 +578,14 @@ void main() {
 
     await tester.tap(find.widgetWithText(FilledButton, 'Close'));
     await tester.pumpAndSettle();
-    expect(find.text('Active Ride'), findsOneWidget);
+    expect(find.text('In Progress'), findsOneWidget);
     expect(find.text('Your SOS is active'), findsOneWidget);
 
     // The SOS button now opens the active SOS instead of sending another.
     await tester.tap(find.text('SOS'));
     await tester.pumpAndSettle();
-    expect(find.text('Send an SOS to this ride?'), findsNothing);
-    expect(find.text('SOS Activated'), findsOneWidget);
+    expect(find.text('Send SOS to your ride?'), findsNothing);
+    expect(find.text('SOS is active'), findsOneWidget);
     await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
     expect(calls.where((call) => call.startsWith('POST $base/emergencies ')), hasLength(1));
@@ -616,12 +620,13 @@ void main() {
     }));
     await openLive(tester, api, FakeSource(), at: Community(id: c, name: 'Mountain Riders', role: CommunityRole.leader));
 
-    expect(find.text('SOS from Rider ·abcd'), findsOneWidget);
+    expect(find.text('Rider ·abcd needs help'), findsOneWidget);
     expect(find.textContaining('last known point ±12'), findsOneWidget);
     expect(calls, contains('POST $base/emergencies/receipts {"emergencyIds":["$sosId"]}'));
-    expect(find.text('SOS', skipOffstage: false), findsNWidgets(2), reason: 'the SOS button and the map marker');
+    expect(find.text('SOS'), findsOneWidget, reason: 'the SOS button');
+    expect(find.text('SOS · Rider ·abcd', skipOffstage: false), findsOneWidget, reason: 'the map marker says whose SOS it is');
 
-    await tester.tap(find.text('SOS from Rider ·abcd'));
+    await tester.tap(find.text('Rider ·abcd needs help'));
     await tester.pumpAndSettle();
     expect(find.text('Active SOS'), findsOneWidget);
     expect(find.widgetWithText(TextButton, 'Show on map'), findsOneWidget);
@@ -635,7 +640,7 @@ void main() {
 
     await tester.tapAt(const Offset(200, 60));
     await tester.pumpAndSettle();
-    expect(find.text('SOS from Rider ·abcd'), findsNothing);
+    expect(find.text('Rider ·abcd needs help'), findsNothing);
 
     await tester.pumpWidget(const SizedBox());
     await tester.pumpAndSettle();
@@ -664,8 +669,8 @@ void main() {
     await openLive(tester, api, FakeSource());
     await tester.tap(find.bySemanticsLabel('Push to talk, floor control only'));
     await tester.pumpAndSettle();
-    expect(find.text('PTT — Group Channel'), findsOneWidget);
-    expect(find.text('Voice not connected — floor control only'), findsOneWidget);
+    expect(find.text('Group channel'), findsOneWidget);
+    expect(find.text('Voice not connected'), findsOneWidget);
 
     await tester.tap(find.widgetWithText(FilledButton, 'Tap to talk'));
     await tester.pumpAndSettle();
@@ -675,7 +680,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(calls.where((call) => call.startsWith('POST $base/speaker/release')), hasLength(1));
     expect(speaker, isNull);
-    expect(find.text('PTT — Group Channel'), findsNothing);
+    expect(find.text('Group channel'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     await tester.pumpAndSettle();
   });

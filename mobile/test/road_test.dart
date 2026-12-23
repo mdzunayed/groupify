@@ -484,7 +484,8 @@ void main() {
         home: RideScreen(community: Community(id: c, name: 'Mountain Riders', role: CommunityRole.leader), rideId: r))));
       await tester.pumpAndSettle();
       expect(find.text('18 km by road · To Lakeview Point'), findsOneWidget);
-      expect(find.text('Destination: Lakeview Point (18 km by road from stop 1)'), findsOneWidget);
+      expect(find.bySemanticsLabel('Lakeview Point, Destination · 18 km by road from stop 1'), findsOneWidget);
+      expect(find.text('Destination · 18 km by road from stop 1'), findsOneWidget);
       expect(find.text('Distances follow the road for a bicycle.'), findsOneWidget);
       await tester.tap(find.text('Route').first);
       await tester.pumpAndSettle();

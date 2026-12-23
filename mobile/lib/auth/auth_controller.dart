@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
@@ -95,10 +97,33 @@ class AuthController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Signs out on this phone first, so a rider is never stuck in an expired session: the stored token and the local
+  /// session go, then the server is asked to revoke the old token as a best effort. A 401 or a network error there does
+  /// not matter, because this phone no longer holds the token.
   Future<void> signOut() async {
     final current = _token;
-    if (current != null) await api.logout(current);
-    await _storage.delete(key: _tokenKey);
+    try {
+      await _storage.delete(key: _tokenKey);
+    } catch (_) {}
+    _setSignedOut();
+    if (current != null) unawaited(_revoke(current));
+  }
+
+  Future<void> _revoke(String token) async {
+    try {
+      await api.logout(token);
+    } catch (_) {
+      // Best effort: the token is already gone from this phone.
+    }
+  }
+
+  /// Ends a session the server refused with a 401 during use (it was revoked or ran out): this phone forgets the session
+  /// and the rows it kept for the account, as a revoked session found at start does, and the rider lands on log in with
+  /// a note saying why.
+  Future<void> endSession() async {
+    if (status != AuthStatus.signedIn) return;
+    await _forget(account?.accountId);
+    notice = const SignedOutNotice(SignedOutReason.sessionEnded);
     _setSignedOut();
   }
 

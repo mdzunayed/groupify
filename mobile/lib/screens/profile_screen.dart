@@ -8,6 +8,8 @@ import '../api/overview.dart';
 import '../main.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/member_avatar.dart';
+import '../widgets/ride_art.dart';
 import 'rides_screen.dart';
 import 'saved_routes_screen.dart';
 import 'settings_screen.dart';
@@ -87,59 +89,104 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final completed = overview?.completedRides ?? 0;
     final groups = overview == null ? '—' : '${overview.communities.length}${overview.moreCommunities ? '+' : ''}';
     final shell = ShellScope.of(context);
+    final seed = account?.accountId ?? name;
+    final initials = memberInitials(profile?.displayName ?? account?.displayName);
+    final patches = overview?.communities ?? const <Community>[];
 
-    return PageBody(onRefresh: _load, children: [
-      ScreenTitle('Profile', actions: [HeaderIcon(icon: Icons.settings_outlined, label: 'Settings', onPressed: _openSettings)]),
-      Column(children: [
-        CircleAvatar(radius: 56, backgroundColor: AppColors.accentSoft,
-          foregroundImage: _photo == null ? null : MemoryImage(_photo!),
-          child: Text(name.isEmpty ? 'R' : name.characters.first.toUpperCase(),
-            style: const TextStyle(fontFamily: 'Montserrat', fontSize: 44, fontWeight: FontWeight.w800, color: AppColors.brand))),
-        const SizedBox(height: Space.md),
-        Semantics(header: true, child: Text(name, style: AppText.name.copyWith(fontSize: 24), maxLines: 1, overflow: TextOverflow.ellipsis)),
-        const SizedBox(height: Space.xs),
-        Text(!_profileLoaded && _profileError == null ? 'Loading your details…' : riderLine, style: AppText.muted,
-          textAlign: TextAlign.center),
-        if (vehicle != null) Text(vehicle, style: AppText.muted, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis),
-      ]),
-      if (_profileError != null) InlineState(kind: StateKind.error, title: 'Rider details unavailable', message: _profileError!.message,
-        actionLabel: 'Retry', onAction: _load),
-      if (_profileLoaded && profile == null) InlineState(icon: Icons.edit_outlined, title: 'Finish your rider details',
-        message: 'Add your name and riding type.', actionLabel: 'Edit', onAction: _openSettings),
-      OutlineCard(padding: const EdgeInsets.symmetric(vertical: Space.lg), child: IntrinsicHeight(child: Row(children: [
-        _Stat(value: rides, label: 'Rides'),
-        const VerticalDivider(width: 1, color: AppColors.border),
-        _Stat(value: distance, label: 'km'),
-        const VerticalDivider(width: 1, color: AppColors.border),
-        _Stat(value: groups, label: 'Groups'),
-      ]))),
-      Text(_statsFailed || (overview?.partial ?? false) ? 'Some numbers could not be loaded. They show “—” until they can.'
-          : measured == 0 ? 'Distance counts the location you share on rides.'
-          : measured < completed ? 'Distance counts the $measured of $completed rides where you shared your location.'
-          : 'Distance counts the location you shared on your rides.',
-        textAlign: TextAlign.center, style: AppText.caption.copyWith(fontWeight: FontWeight.w400)),
-      Column(children: [
-        MenuRow(icon: Icons.route_outlined, label: 'My Rides', onTap: () => shell.select(AppTab.rides, rides: RidesFilter.mine)),
-        MenuRow(icon: Icons.people_outline, label: 'Joined Groups', onTap: () => shell.select(AppTab.groups)),
-        MenuRow(icon: Icons.bookmark_border, label: 'Saved Routes',
-          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SavedRoutesScreen()))),
-        MenuRow(icon: Icons.settings_outlined, label: 'Settings', onTap: _openSettings),
-        const MenuRow(icon: Icons.help_outline, label: 'Help & Support', detail: 'Coming soon'),
-      ]),
-    ]);
+    // Design page 42: the road art, the avatar over its edge, the stats card, the rider's patches and the menu.
+    return RefreshIndicator(onRefresh: _load, child: ListView(padding: EdgeInsets.zero, physics: const AlwaysScrollableScrollPhysics(),
+      children: [
+        HeroHeader(seed: seed, height: 170, menu: RoundIcon(icon: Icons.settings_outlined, label: 'Settings',
+          onPressed: _openSettings, translucent: true)),
+        Padding(padding: const EdgeInsets.fromLTRB(Space.lgPlus, 0, Space.lgPlus, Space.xxl), child: Center(child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              // The avatar rises over the art's edge.
+              SizedBox(width: 96, height: 56, child: OverflowBox(alignment: Alignment.bottomCenter, minHeight: 0, maxHeight: 96,
+                child: Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: const BoxDecoration(color: AppColors.surface, shape: BoxShape.circle),
+                  child: Semantics(image: true, label: _photo == null ? 'No profile picture' : 'Your profile picture', excludeSemantics: true,
+                    child: CircleAvatar(radius: 44, backgroundColor: AppColors.avatars[stableHash(seed) % AppColors.avatars.length],
+                      foregroundImage: _photo == null ? null : MemoryImage(_photo!),
+                      child: initials == null ? const Icon(Icons.person, size: 44, color: Colors.white)
+                          : Text(initials, style: const TextStyle(fontFamily: AppText.barlow, fontSize: 34, fontWeight: FontWeight.w700,
+                              color: Colors.white))))))),
+              const SizedBox(width: Space.md),
+              Expanded(child: Padding(padding: const EdgeInsets.only(top: Space.md), child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Semantics(header: true, child: Text(name, style: AppText.name, maxLines: 2, overflow: TextOverflow.ellipsis)),
+                  Text(!_profileLoaded && _profileError == null ? 'Loading your details…' : riderLine, style: AppText.muted),
+                  if (vehicle != null) Text(vehicle, style: AppText.muted, maxLines: 1, overflow: TextOverflow.ellipsis),
+                ]))),
+            ]),
+            const SizedBox(height: Space.lg),
+            if (_profileError != null) ...[
+              InlineState.forError(_profileError!, title: 'Rider details unavailable', onRetry: _load),
+              const SizedBox(height: Space.lg),
+            ],
+            if (_profileLoaded && profile == null) ...[
+              InlineState(icon: Icons.edit_outlined, title: 'Finish your rider details',
+                message: 'Add your name and riding type.', actionLabel: 'Edit', onAction: _openSettings),
+              const SizedBox(height: Space.lg),
+            ],
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: Space.md),
+              decoration: BoxDecoration(color: AppColors.surfaceMuted, borderRadius: BorderRadius.circular(Radii.card)),
+              child: IntrinsicHeight(child: Row(children: [
+                _Stat(value: rides, label: 'Rides'),
+                const VerticalDivider(width: 1, color: AppColors.border),
+                _Stat(value: distance, unit: 'km', label: 'Distance'),
+                const VerticalDivider(width: 1, color: AppColors.border),
+                _Stat(value: groups, label: 'Groups'),
+              ]))),
+            const SizedBox(height: Space.sm),
+            Text(_statsFailed || (overview?.partial ?? false) ? 'Some numbers could not be loaded. They show “—” until they can.'
+                : measured == 0 ? 'Distance counts the location you share on rides.'
+                : measured < completed ? 'Distance counts the $measured of $completed rides where you shared your location.'
+                : 'Distance counts the location you shared on your rides.',
+              textAlign: TextAlign.center, style: AppText.caption),
+            if (patches.isNotEmpty) ...[
+              const SizedBox(height: Space.xl),
+              const SubHeading('Your patches'),
+              const SizedBox(height: Space.md),
+              // One patch for each community the rider is in.
+              Wrap(spacing: Space.md, runSpacing: Space.md, children: [
+                for (final community in patches) ClubPatch(id: community.id, name: community.name, size: 56),
+              ]),
+            ],
+            const SizedBox(height: Space.lg),
+            MenuRow(icon: Icons.route_outlined, label: 'My Rides', onTap: () => shell.select(AppTab.rides, rides: RidesFilter.mine)),
+            MenuRow(icon: Icons.people_outline, label: 'Joined Groups', onTap: () => shell.select(AppTab.groups)),
+            MenuRow(icon: Icons.bookmark_border, label: 'Saved Routes',
+              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SavedRoutesScreen()))),
+            MenuRow(icon: Icons.settings_outlined, label: 'Settings', onTap: _openSettings),
+            const MenuRow(icon: Icons.help_outline, label: 'Help & Support', detail: 'Coming soon'),
+          ]))),
+        ),
+      ]));
   }
 }
 
+/// A Barlow figure, with its unit beside it when known. An unknown figure is "—" and reads as "not available".
 class _Stat extends StatelessWidget {
-  const _Stat({required this.value, required this.label});
+  const _Stat({required this.value, required this.label, this.unit});
   final String value;
   final String label;
+  final String? unit;
 
   @override
-  Widget build(BuildContext context) => Expanded(child: Semantics(label: '${value == '—' ? 'not available' : value} $label', excludeSemantics: true,
-    child: Column(children: [
-      Text(value, style: const TextStyle(fontFamily: 'Montserrat', fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.text)),
-      const SizedBox(height: 2),
-      Text(label, style: AppText.muted),
-    ])));
+  Widget build(BuildContext context) {
+    final known = value != '—';
+    return Expanded(child: Semantics(container: true, label: '$label: ${known ? '$value${unit == null ? '' : ' $unit'}' : 'not available'}',
+      excludeSemantics: true, child: Column(children: [
+        FittedBox(child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic, children: [
+            Text(value, style: AppText.figure.copyWith(fontSize: 28)),
+            if (known && unit != null) Text(' $unit', style: AppText.caption.copyWith(color: AppColors.text)),
+          ])),
+        Text(label, style: AppText.caption),
+      ])));
+  }
 }

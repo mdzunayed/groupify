@@ -6,8 +6,17 @@ import '../api/member_pictures.dart';
 import '../api/models.dart';
 import '../main.dart';
 import '../theme.dart';
+import 'ride_art.dart';
 
-/// A member's picture, or their first initial while it loads or when they have none.
+/// Up to two initials from a rider's own name ("Rohan M." → "RM"), or null when they have not set one.
+String? memberInitials(String? name) {
+  final words = (name ?? '').trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+  if (words.isEmpty) return null;
+  final letters = [words.first, if (words.length > 1) words.last].map((w) => w.characters.first.toUpperCase());
+  return letters.join();
+}
+
+/// A member's picture, or their initials on a colour disc while it loads or when they have none.
 class MemberAvatar extends StatefulWidget {
   const MemberAvatar({super.key, required this.communityId, required this.member, this.radius = 22});
   final String communityId;
@@ -32,13 +41,13 @@ class _MemberAvatarState extends State<MemberAvatar> {
   @override
   Widget build(BuildContext context) {
     _load();
-    final name = widget.member.displayName;
-    final initial = name == null || name.trim().isEmpty ? null : name.trim().characters.first.toUpperCase();
-    final fallback = CircleAvatar(radius: widget.radius, backgroundColor: AppColors.accentSoft,
-      child: initial == null
-          ? Icon(Icons.person, size: widget.radius, color: AppColors.brand)
-          : Text(initial, style: TextStyle(fontFamily: 'Montserrat', fontSize: widget.radius * 0.8, fontWeight: FontWeight.w800,
-              color: AppColors.brand)));
+    final initials = memberInitials(widget.member.displayName);
+    final color = AppColors.avatars[stableHash(widget.member.accountId) % AppColors.avatars.length];
+    final fallback = CircleAvatar(radius: widget.radius, backgroundColor: color,
+      child: initials == null
+          ? Icon(Icons.person, size: widget.radius, color: Colors.white)
+          : Text(initials, style: TextStyle(fontFamily: AppText.barlow, fontSize: widget.radius * 0.8, height: 1,
+              fontWeight: FontWeight.w700, color: Colors.white)));
     final loading = _loading;
     if (loading == null) return ExcludeSemantics(child: fallback);
     return ExcludeSemantics(child: FutureBuilder<Uint8List?>(future: loading, builder: (context, snapshot) {
@@ -106,15 +115,15 @@ class MemberRow extends StatelessWidget {
     final role = [member.role.label, ?detail].join(' · ');
     return Semantics(container: true, label: '$name, ${member.role.label}${detail == null ? '' : ', $detail'}', child: ExcludeSemantics(
       child: Padding(padding: const EdgeInsets.symmetric(vertical: Space.sm), child: Row(children: [
-        MemberAvatar(communityId: communityId, member: member),
+        // Leaders wear the crown on their avatar (design page 19).
+        Stack(clipBehavior: Clip.none, children: [
+          MemberAvatar(communityId: communityId, member: member),
+          if (member.role == CommunityRole.leader) const Positioned(top: -9, right: -5, child: Crown(size: 18)),
+        ]),
         const SizedBox(width: Space.md),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Flexible(child: Text(name, style: AppText.label, maxLines: 1, overflow: TextOverflow.ellipsis)),
-            if (member.role == CommunityRole.leader) const Padding(padding: EdgeInsets.only(left: Space.xs),
-              child: Crown(size: 16)),
-          ]),
-          Text(role, style: AppText.muted, maxLines: 1, overflow: TextOverflow.ellipsis),
+          Text(name, style: AppText.label.copyWith(fontSize: 14), maxLines: 1, overflow: TextOverflow.ellipsis),
+          Text(role, style: AppText.muted.copyWith(fontSize: 12), maxLines: 1, overflow: TextOverflow.ellipsis),
         ])),
       ]))));
   }

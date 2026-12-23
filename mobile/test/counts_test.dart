@@ -105,7 +105,9 @@ void main() {
   testWidgets('a community shows its member count under its name', (tester) async {
     await open(tester, CommunityScreen(community: Community(id: mountain, name: 'Mountain Riders', role: CommunityRole.member,
       memberCount: 248)));
-    expect(find.text('Private community · 248 members'), findsOneWidget);
+    // "248 members" beside the Joined label, as in design page 18.
+    expect(find.text('248 members'), findsOneWidget);
+    expect(find.bySemanticsLabel('Joined. You are a Member of this community'), findsOneWidget);
   });
 
   testWidgets('ride cards say how many joined, and planned rides name their community', (tester) async {
@@ -135,8 +137,10 @@ void main() {
     expect(find.text('Ride started: Sunday Hills Ride'), findsOneWidget);
     expect(find.text('New ride planned: Sunday Hills Ride'), findsNothing);
     expect(find.text('New ride planned: Hilltop Sunrise Ride'), findsOneWidget);
-    expect(find.text('Live · Riverside Cycle'), findsOneWidget);
-    expect(find.text('Tap to see riders on the live map'), findsOneWidget);
+    // The map card names the live ride and leads to its live map (design page 12); it stays an illustration.
+    expect(find.text('Your live map'), findsOneWidget);
+    expect(find.bySemanticsLabel('Open the live map of Riverside Cycle'), findsOneWidget);
+    expect(find.text('Open the live map'), findsOneWidget);
     expect(find.textContaining('Scheduled ride'), findsNothing);
   });
 
@@ -168,13 +172,16 @@ void main() {
 
   testWidgets('Ride Details counts the participants of a live ride', (tester) async {
     await open(tester, RideScreen(community: Community(id: mountain, name: 'Mountain Riders', role: CommunityRole.member), rideId: hills));
-    expect(find.text(' · 18 participants'), findsOneWidget);
+    // The formation's caption counts them (design page 25), as does the Participants tab.
+    expect(find.text('18 riders joined.'), findsOneWidget);
+    expect(find.text('Participants (18)'), findsOneWidget);
   });
 
   testWidgets('Ride Details names the community of a planned ride, which nobody can join yet', (tester) async {
     await open(tester, RideScreen(community: Community(id: mountain, name: 'Mountain Riders', role: CommunityRole.member),
       rideId: planned));
-    expect(find.text(' · Mountain Riders'), findsOneWidget);
+    expect(find.text('Starts when the group is ready · Mountain Riders'), findsOneWidget);
+    expect(find.text('Nobody is going yet.'), findsOneWidget);
     expect(find.textContaining('participant'), findsNothing);
   });
 }

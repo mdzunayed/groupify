@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/api_client.dart';
@@ -5,13 +6,18 @@ import '../api/models.dart';
 import '../main.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/ride_art.dart';
+import '../widgets/road_sign.dart';
 import 'community_screen.dart';
 
 enum _GroupsTab { mine, discover }
 
 /// 05 · My Communities.
 class GroupsScreen extends StatefulWidget {
-  const GroupsScreen({super.key});
+  const GroupsScreen({super.key, this.createRequests});
+
+  /// Each change opens "Start a community" (from the Leaders-plan sheet on Home).
+  final ValueListenable<int>? createRequests;
 
   @override
   State<GroupsScreen> createState() => _GroupsScreenState();
@@ -26,6 +32,18 @@ class _GroupsScreenState extends State<GroupsScreen> {
   bool _loadingMore = false;
   bool _searching = false;
   String _query = '';
+
+  @override
+  void initState() {
+    super.initState();
+    widget.createRequests?.addListener(_create);
+  }
+
+  @override
+  void dispose() {
+    widget.createRequests?.removeListener(_create);
+    super.dispose();
+  }
 
   @override
   void didChangeDependencies() {
@@ -94,13 +112,14 @@ class _GroupsScreenState extends State<GroupsScreen> {
           decoration: const InputDecoration(hintText: 'Search your groups', prefixIcon: Icon(Icons.search))),
         if (_loading && communities == null) const InlineState(kind: StateKind.loading, title: 'Finding your communities…'),
         if (_error != null && communities == null)
-          InlineState(kind: StateKind.error, title: 'Groups could not be loaded', message: _error!.message, actionLabel: 'Retry', onAction: _load),
+          InlineState.forError(_error!, title: 'Groups could not be loaded', onRetry: _load),
         if (communities != null && communities.isEmpty)
           InlineState(icon: Icons.groups_outlined, title: 'Start your first community',
             message: 'Name your group to plan rides together. You will lead it.', actionLabel: 'Create', onAction: _create),
         if (visible.isNotEmpty) Column(children: [
-          for (final community in visible) _CommunityRow(community: community, onTap: () =>
-            Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => CommunityScreen(community: community)))),
+          for (final community in visible) Padding(padding: const EdgeInsets.only(bottom: Space.md), child: _CommunityRow(
+            community: community, onTap: () =>
+              Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => CommunityScreen(community: community))))),
         ]),
         if (filter.isNotEmpty && communities != null && visible.isEmpty) Text('No groups match “${_query.trim()}”.', style: AppText.muted),
         if (_cursor != null && filter.isEmpty) OutlinedButton(onPressed: _loadingMore ? null : _loadMore,
@@ -110,6 +129,7 @@ class _GroupsScreenState extends State<GroupsScreen> {
   }
 }
 
+/// A community card (design page 16): its patch, name and member count, and the rider's role only where they lead.
 class _CommunityRow extends StatelessWidget {
   const _CommunityRow({required this.community, required this.onTap});
   final Community community;
@@ -119,22 +139,28 @@ class _CommunityRow extends StatelessWidget {
   Widget build(BuildContext context) {
     // "248 members" as in the design, or the rider's role when the count is not known.
     final detail = community.memberCount == null ? community.role.label : members(community.memberCount!);
-    return Semantics(button: true, label: '${community.name}, $detail', excludeSemantics: true, child: InkWell(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: Space.md),
-        decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: AppColors.border))),
+    final leads = community.role.canManage;
+    return Semantics(container: true, button: true, label: '${community.name}, $detail', excludeSemantics: true, child: Material(
+      color: AppColors.surface,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.card), side: const BorderSide(color: AppColors.border)),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(onTap: onTap, child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: Space.md),
         child: Row(children: [
-          Artwork(seed: community.id, width: 64, height: 64),
-          const SizedBox(width: Space.lg),
+          ClubPatch(id: community.id, size: 56),
+          const SizedBox(width: Space.md),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(community.name, style: AppText.title.copyWith(fontSize: 18), maxLines: 1, overflow: TextOverflow.ellipsis),
-            const SizedBox(height: Space.xs),
-            Text(detail, style: AppText.muted),
+            Text(community.name, style: AppText.section.copyWith(fontSize: 22, height: 1.1), maxLines: 2, overflow: TextOverflow.ellipsis),
+            const SizedBox(height: 2),
+            Text(detail, style: AppText.muted.copyWith(fontSize: 12)),
           ])),
-          const Icon(Icons.chevron_right, color: AppColors.iconMuted),
+          const SizedBox(width: Space.sm),
+          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            if (leads && community.memberCount != null) StatusChip(label: community.role.label),
+            const Icon(Icons.chevron_right, color: AppColors.iconMuted),
+          ]),
         ]),
-      ),
+      )),
     ));
   }
 }
@@ -181,19 +207,30 @@ class _CreateCommunitySheetState extends State<_CreateCommunitySheet> {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
+    final failed = _key != null && _error != null;
+    return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, MediaQuery.viewInsetsOf(context).bottom + Space.xl),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Semantics(header: true, child: const Text('New community', style: AppText.section)),
-        const SizedBox(height: Space.xs),
-        const Text('Give your group a name to start planning rides together. You will lead it.', style: AppText.muted),
+        Row(children: [
+          // Every community gets its own patch from its id; until it exists, the sheet shows the first one.
+          const ExcludeSemantics(child: ClubPatch(id: 'new', size: 56)),
+          const SizedBox(width: Space.md),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Semantics(header: true, child: const Text('Start a community', style: AppText.section)),
+            const Text('Every community gets its own patch, kept for life. You will lead it.', style: AppText.muted),
+          ])),
+        ]),
         const SizedBox(height: Space.lg),
         TextField(controller: _name, autofocus: true, enabled: !_busy && _key == null, maxLength: 100,
           textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Community name', hintText: 'e.g. Weekend Riders'),
           onSubmitted: (_) => _submit()),
-        if (_error != null) Text(_error!, style: AppText.muted.copyWith(color: AppColors.dangerText)),
+        if (failed) InlineState(kind: StateKind.error, icon: Icons.wifi_off_rounded, title: 'That did not go through.',
+          message: '$_error Your name is kept, and retrying will not create it twice.')
+        else if (_error != null) Text(_error!, style: AppText.muted.copyWith(color: AppColors.dangerText)),
         const SizedBox(height: Space.lg),
         FilledButton(onPressed: _busy ? null : _submit, child: Text(_busy ? 'Creating…' : _key != null ? 'Retry' : 'Create community')),
+        if (failed) Padding(padding: const EdgeInsets.only(top: Space.sm), child: TextButton(onPressed: _busy ? null : () => Navigator.of(context).pop(),
+          style: TextButton.styleFrom(foregroundColor: AppColors.textMuted), child: const Text('Cancel'))),
       ]),
     );
   }

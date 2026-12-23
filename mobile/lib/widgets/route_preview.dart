@@ -20,7 +20,7 @@ class RoutePreview extends StatelessWidget {
           '${plan.destination == null ? '' : ' and a destination'}${plan.road == null ? '' : ', joined by the road'}',
       child: ClipRRect(borderRadius: BorderRadius.circular(Radii.xl), child: Container(
         height: height,
-        decoration: BoxDecoration(color: AppColors.canvas, border: Border.all(color: AppColors.border), borderRadius: BorderRadius.circular(Radii.xl)),
+        decoration: BoxDecoration(color: AppColors.surfaceMuted, border: Border.all(color: AppColors.border), borderRadius: BorderRadius.circular(Radii.xl)),
         child: stops == 0
             ? const Center(child: Text('No route saved yet', style: AppText.muted))
             : Stack(children: [

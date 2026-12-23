@@ -76,8 +76,8 @@ class _SosScreenState extends State<SosScreen> with SingleTickerProviderStateMix
       content: const Text('This phone stops trying to send it. If an earlier try reached the server, the SOS may still be '
           'active until a ride Leader or Co-leader resolves it.'),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Keep trying')),
-        TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Stop sending')),
+        TextButton(onPressed: () => Navigator.pop(context, false), style: GButtons.outlinedText(), child: const Text('Keep trying')),
+        TextButton(onPressed: () => Navigator.pop(context, true), style: GButtons.dangerText(), child: const Text('Stop sending')),
       ]));
     if (confirmed == true) await _sos.stopSending();
   }
@@ -142,7 +142,7 @@ class _SosScreenState extends State<SosScreen> with SingleTickerProviderStateMix
         _Line(_Mark.done, 'Resolved', record?.resolvedAt == null ? null : 'at ${clockTime(record!.resolvedAt!)}'),
       ];
     } else {
-      title = 'SOS Activated';
+      title = 'SOS is active';
       subtitle = 'The server recorded your SOS. Riders on this ride see it when Groupify is open on their phone.';
       final counts = sos.focusReceipts;
       final share = <Widget>[
@@ -188,61 +188,53 @@ class _SosScreenState extends State<SosScreen> with SingleTickerProviderStateMix
     final media = MediaQuery.of(context);
     final pulseSize = math.min(236.0, math.max(150.0, media.size.height * 0.21));
 
+    final closing = '${unsent ? 'Closing this screen does not stop the SOS.'
+        : resolved || record == null ? 'You can send a new SOS from the ride screen.'
+        : 'Your SOS stays active until a ride Leader or Co-leader resolves it.'} '
+        'It is not an emergency call: for urgent help, call your local emergency number.';
+
     return AnnotatedRegion<SystemUiOverlayStyle>(value: SystemUiOverlayStyle.light, child: Scaffold(
-      backgroundColor: const Color(0xFF0E0B0C),
-      body: DecoratedBox(
-        decoration: BoxDecoration(gradient: RadialGradient(center: const Alignment(0, -0.55), radius: 1.1, colors: resolved
-            ? const [Color(0xFF16352A), Color(0xFF0E0B0C)]
-            : const [Color(0xFF7A1414), Color(0xFF3A0B0D), Color(0xFF0E0B0C)])),
-        child: SafeArea(child: Column(children: [
-          Align(alignment: Alignment.topLeft, child: Padding(padding: const EdgeInsets.fromLTRB(Space.sm, Space.sm, 0, 0),
-            child: IconButton(tooltip: 'Close', onPressed: () => Navigator.of(context).pop(),
-              icon: const Icon(Icons.close, color: Colors.white, size: 30)))),
-          Expanded(child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(Space.xl + 4, 0, Space.xl + 4, Space.lg),
-            child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 460), child: Column(children: [
-              SizedBox(height: media.size.height < 760 ? 0 : Space.sm),
-              _Pulse(animation: _pulse, resolved: resolved, size: pulseSize),
-              const SizedBox(height: Space.xl),
-              Semantics(header: true, liveRegion: true, child: Text(title, textAlign: TextAlign.center,
-                style: const TextStyle(fontFamily: 'Montserrat', fontSize: 34, fontWeight: FontWeight.w800, color: Colors.white,
-                  height: 1.15))),
-              const SizedBox(height: Space.md + 2),
-              Text(subtitle, textAlign: TextAlign.center, style: const TextStyle(fontFamily: 'Montserrat', fontSize: 16,
-                height: 1.5, color: Color(0xD9FFFFFF))),
-              const SizedBox(height: Space.xl + 4),
-              for (final line in lines) _CheckRow(line: line),
-              if (sos.stopProblem != null) _Note(text: sos.stopProblem!, warning: true),
-              if (footnote != null) _Note(text: footnote, warning: true),
-              if (sos.cleanupFailed && !unsent) const _Note(text: 'This phone could not clear the sent SOS from its storage. '
-                  'It is cleared the next time the ride screen opens, without sending a second SOS.'),
-            ]))),
-          )),
-          Padding(padding: const EdgeInsets.fromLTRB(Space.xl, Space.sm, Space.xl, Space.lg), child: Center(child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 460), child: Column(mainAxisSize: MainAxisSize.min, children: [
-              SizedBox(width: double.infinity, child: FilledButton(
-                onPressed: () => Navigator.of(context).pop(),
-                style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xFF262B33), foregroundColor: Colors.white, minimumSize: const Size.fromHeight(60),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: Color(0xFF3A414C))),
-                  textStyle: const TextStyle(fontFamily: 'Montserrat', fontSize: 19, fontWeight: FontWeight.w700)),
-                child: const Text('Close'))),
-              const SizedBox(height: Space.md),
-              // Riders are always told that this is not an emergency call.
-              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Padding(padding: EdgeInsets.only(top: 1), child: Icon(Icons.call_outlined, color: Colors.white, size: 18)),
-                const SizedBox(width: Space.sm),
-                Expanded(child: Text(
-                  '${unsent ? 'Closing this screen does not stop the SOS.'
-                      : resolved || record == null ? 'You can send a new SOS from the ride screen.'
-                      : 'Your SOS stays active until a ride Leader or Co-leader resolves it.'} '
-                  'It is not an emergency call: for urgent help, call your local emergency number.',
-                  style: const TextStyle(fontFamily: 'Montserrat', fontSize: 13, height: 1.4, color: Color(0xD9FFFFFF)))),
-              ]),
-            ]))),
-          ),
-        ])),
-      ),
+      backgroundColor: resolved ? AppColors.nightCard : AppColors.sosActive,
+      body: SafeArea(child: Column(children: [
+        Align(alignment: Alignment.topLeft, child: Padding(padding: const EdgeInsets.fromLTRB(Space.md, Space.sm, 0, 0),
+          child: IconButton(tooltip: 'Close', onPressed: () => Navigator.of(context).pop(),
+            style: IconButton.styleFrom(backgroundColor: AppColors.shadow, fixedSize: const Size(44, 44)),
+            icon: const Icon(Icons.close, color: Colors.white, size: 24)))),
+        Expanded(child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(Space.lgPlus, 0, Space.lgPlus, Space.lg),
+          child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 460), child: Column(children: [
+            _Pulse(animation: _pulse, resolved: resolved, size: pulseSize),
+            const SizedBox(height: Space.lg),
+            Semantics(header: true, liveRegion: true, child: Text(title, textAlign: TextAlign.center,
+              style: AppText.display.copyWith(color: Colors.white))),
+            const SizedBox(height: Space.sm),
+            Text(subtitle, textAlign: TextAlign.center, style: const TextStyle(fontFamily: AppText.sans, fontSize: 14,
+              height: 1.45, fontWeight: FontWeight.w600, color: Colors.white)),
+            const SizedBox(height: Space.lg),
+            if (lines.isNotEmpty) Container(
+              padding: const EdgeInsets.fromLTRB(Space.lg, Space.lg, Space.lg, Space.xs),
+              decoration: BoxDecoration(color: resolved ? AppColors.nightRaised : AppColors.sosDeep,
+                borderRadius: BorderRadius.circular(Radii.card)),
+              child: Column(children: [for (final line in lines) _CheckRow(line: line)])),
+            if (sos.stopProblem != null) _Note(text: sos.stopProblem!, warning: true),
+            if (footnote != null) _Note(text: footnote, warning: true),
+            if (sos.cleanupFailed && !unsent) const _Note(text: 'This phone could not clear the sent SOS from its storage. '
+                'It is cleared the next time the ride screen opens, without sending a second SOS.'),
+          ]))),
+        )),
+        Padding(padding: const EdgeInsets.fromLTRB(Space.lgPlus, Space.sm, Space.lgPlus, Space.lg), child: Center(child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460), child: Column(mainAxisSize: MainAxisSize.min, children: [
+            // Riders are always told that this is not an emergency call.
+            Text(closing, textAlign: TextAlign.center, style: const TextStyle(fontFamily: AppText.sans, fontSize: 13, height: 1.4,
+              fontWeight: FontWeight.w700, color: Colors.white)),
+            const SizedBox(height: Space.md),
+            SizedBox(width: double.infinity, child: FilledButton(
+              onPressed: () => Navigator.of(context).pop(),
+              style: FilledButton.styleFrom(backgroundColor: AppColors.ink, foregroundColor: Colors.white),
+              child: const Text('Close'))),
+          ]))),
+        ),
+      ])),
     ));
   }
 }
@@ -256,19 +248,20 @@ class _Pulse extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = resolved ? const Color(0xFF22C55E) : const Color(0xFFEF3B3B);
     return ExcludeSemantics(child: SizedBox(width: size, height: size, child: AnimatedBuilder(
       animation: animation,
       builder: (context, _) {
         final t = Curves.easeInOut.transform(animation.value < 0.5 ? animation.value * 2 : (1 - animation.value) * 2);
+        final ring = resolved ? AppColors.successText : Colors.white;
         return Stack(alignment: Alignment.center, children: [
-          Container(width: size * (0.94 + 0.06 * t), height: size * (0.94 + 0.06 * t), decoration: BoxDecoration(shape: BoxShape.circle,
-            color: color.withValues(alpha: 0.10), border: Border.all(color: color.withValues(alpha: 0.45), width: 1.5))),
-          Container(width: size * (0.70 + 0.04 * t), height: size * (0.70 + 0.04 * t), decoration: BoxDecoration(shape: BoxShape.circle,
-            gradient: RadialGradient(colors: [color.withValues(alpha: 0.42), color.withValues(alpha: 0.16)]))),
-          Container(width: size * 0.5, height: size * 0.5, decoration: BoxDecoration(shape: BoxShape.circle, color: color,
-            boxShadow: [BoxShadow(color: color.withValues(alpha: 0.5), blurRadius: 30)]),
-            child: Icon(resolved ? Icons.check_rounded : Icons.warning_amber_rounded, color: Colors.white, size: size * 0.24)),
+          Container(width: size * (0.94 + 0.06 * t), height: size * (0.94 + 0.06 * t),
+            decoration: BoxDecoration(shape: BoxShape.circle, color: ring.withValues(alpha: 0.10))),
+          Container(width: size * (0.72 + 0.04 * t), height: size * (0.72 + 0.04 * t),
+            decoration: BoxDecoration(shape: BoxShape.circle, color: ring.withValues(alpha: 0.16))),
+          Container(width: size * 0.48, height: size * 0.48, decoration: BoxDecoration(shape: BoxShape.circle,
+            color: resolved ? AppColors.successText : Colors.white, boxShadow: const [BoxShadow(color: AppColors.shadow, blurRadius: 24)]),
+            child: Icon(resolved ? Icons.check_rounded : Icons.warning_amber_rounded,
+              color: resolved ? Colors.white : AppColors.sos, size: size * 0.24)),
         ]);
       },
     )));
@@ -282,15 +275,15 @@ class _CheckRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mark = switch (line.mark) {
-      _Mark.done => Container(width: 34, height: 34, decoration: const BoxDecoration(color: Color(0xFF22C55E), shape: BoxShape.circle),
-        child: const Icon(Icons.check_rounded, color: Colors.white, size: 22)),
-      _Mark.working => Container(width: 34, height: 34, padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: const Color(0x66FFFFFF), width: 1.5)),
-        child: const CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white)),
-      _Mark.problem => Container(width: 34, height: 34, decoration: const BoxDecoration(color: Color(0xFFF59E0B), shape: BoxShape.circle),
-        child: const Icon(Icons.priority_high_rounded, color: Color(0xFF1F1300), size: 22)),
-      _Mark.waiting => Container(width: 34, height: 34, decoration: BoxDecoration(shape: BoxShape.circle,
-        border: Border.all(color: const Color(0x80FFFFFF), width: 2))),
+      _Mark.done => Container(width: 28, height: 28, decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+        child: const Icon(Icons.check_rounded, color: AppColors.sosActive, size: 18)),
+      _Mark.working => Container(width: 28, height: 28, padding: const EdgeInsets.all(6),
+        decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: AppColors.onSosLine, width: 1.5)),
+        child: const CircularProgressIndicator(strokeWidth: 2, color: Colors.white)),
+      _Mark.problem => Container(width: 28, height: 28, decoration: const BoxDecoration(color: AppColors.notice, shape: BoxShape.circle),
+        child: const Icon(Icons.priority_high_rounded, color: AppColors.ink, size: 18)),
+      _Mark.waiting => Container(width: 28, height: 28, decoration: BoxDecoration(shape: BoxShape.circle,
+        border: Border.all(color: AppColors.onSosEdge, width: 2))),
     };
     final state = switch (line.mark) {
       _Mark.done => 'Done',
@@ -299,21 +292,22 @@ class _CheckRow extends StatelessWidget {
       _Mark.waiting => 'Waiting',
     };
     final row = Semantics(container: true, label: '$state: ${line.title}${line.detail == null ? '' : '. ${line.detail}'}',
-      excludeSemantics: true, child: Padding(padding: EdgeInsets.only(bottom: line.actions.isEmpty ? Space.lg + 2 : Space.md),
+      excludeSemantics: true, child: Padding(padding: EdgeInsets.only(bottom: line.actions.isEmpty ? Space.lg : Space.md),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         mark,
-        const SizedBox(width: Space.lg),
-        Expanded(child: Padding(padding: const EdgeInsets.only(top: 5), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(line.title, style: const TextStyle(fontFamily: 'Montserrat', fontSize: 19, fontWeight: FontWeight.w500, color: Colors.white,
-            height: 1.25)),
-          if (line.detail != null && line.detail!.trim().isNotEmpty) Padding(padding: const EdgeInsets.only(top: 3), child: Text(
-            line.detail!.trim(), style: const TextStyle(fontFamily: 'Montserrat', fontSize: 13.5, height: 1.4, color: Color(0xB3FFFFFF)))),
+        const SizedBox(width: Space.md),
+        Expanded(child: Padding(padding: const EdgeInsets.only(top: 3), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(line.title, style: const TextStyle(fontFamily: AppText.sans, fontSize: 15, fontWeight: FontWeight.w700, color: Colors.white,
+            height: 1.3)),
+          if (line.detail != null && line.detail!.trim().isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text(
+            line.detail!.trim(), style: const TextStyle(fontFamily: AppText.sans, fontSize: 13, height: 1.4, fontWeight: FontWeight.w500,
+              color: Colors.white))),
         ]))),
       ])));
     if (line.actions.isEmpty) return row;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       row,
-      Padding(padding: const EdgeInsets.fromLTRB(50, 0, 0, Space.lg), child: Wrap(spacing: Space.sm, runSpacing: Space.sm,
+      Padding(padding: const EdgeInsets.fromLTRB(40, 0, 0, Space.lg), child: Wrap(spacing: Space.sm, runSpacing: Space.sm,
         children: line.actions)),
     ]);
   }
@@ -331,9 +325,9 @@ class _ActionButton extends StatelessWidget {
     final style = OutlinedButton.styleFrom(
       foregroundColor: Colors.white,
       minimumSize: const Size(120, 48),
-      side: BorderSide(color: quiet ? Colors.transparent : const Color(0x99FFFFFF)),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      textStyle: const TextStyle(fontFamily: 'Montserrat', fontSize: 15, fontWeight: FontWeight.w700));
+      side: BorderSide(color: quiet ? Colors.transparent : Colors.white, width: 1.5),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.field)),
+      textStyle: AppText.title);
     return icon == null
         ? OutlinedButton(onPressed: onPressed, style: style, child: Text(label))
         : OutlinedButton.icon(onPressed: onPressed, style: style, icon: Icon(icon, size: 20), label: Text(label));
@@ -348,5 +342,6 @@ class _Note extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(padding: const EdgeInsets.only(top: Space.md), child: Text(text,
     textAlign: TextAlign.center,
-    style: TextStyle(fontFamily: 'Montserrat', fontSize: 13, height: 1.4, color: warning ? const Color(0xFFFCD34D) : const Color(0xB3FFFFFF))));
+    style: TextStyle(fontFamily: AppText.sans, fontSize: 13, height: 1.4, fontWeight: FontWeight.w600,
+      color: warning ? AppColors.nightNoticeText : Colors.white)));
 }
