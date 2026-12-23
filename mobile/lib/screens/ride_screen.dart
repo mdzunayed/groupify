@@ -7,11 +7,13 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/formation.dart';
 import '../widgets/member_avatar.dart';
+import '../widgets/motion.dart';
 import '../widgets/ride_art.dart';
 import '../widgets/road_sign.dart';
 import '../widgets/route_line.dart';
 import '../widgets/route_preview.dart';
 import '../widgets/saved_routes.dart';
+import '../widgets/sheets.dart';
 import 'live_ride_screen.dart';
 import 'route_edit_screen.dart';
 
@@ -124,8 +126,8 @@ class _RideScreenState extends State<RideScreen> {
     }
     if (action == 'start') {
       final ride = _ride!;
-      final confirmed = await showModalBottomSheet<bool>(context: context, isScrollControlled: true,
-        builder: (_) => StartRideSheet(ride: ride, route: _route));
+      final confirmed = await showModalBottomSheet<bool>(context: context, isScrollControlled: true, useSafeArea: true,
+        sheetAnimationStyle: Motion.sheetFor(context), builder: (_) => StartRideSheet(ride: ride, route: _route));
       if (confirmed != true || !mounted) return;
     }
     if (action == 'end') {
@@ -178,29 +180,36 @@ class _RideScreenState extends State<RideScreen> {
     final ride = _ride;
     final role = _role ?? widget.community.role;
     return Scaffold(
-      body: RefreshIndicator(onRefresh: _load, child: ListView(padding: EdgeInsets.zero, children: [
-        HeroHeader(seed: widget.rideId, height: 220, onBack: () => Navigator.of(context).pop(),
-          overlay: ride == null ? null : _heroText(ride),
-          menu: PopupMenuButton<String>(
-            tooltip: 'More',
-            icon: const Icon(Icons.more_vert, color: Colors.white),
-            // The same dark glass disc as Back over the art (RoundIcon).
-        style: IconButton.styleFrom(backgroundColor: AppColors.night.withValues(alpha: 0.55), minimumSize: const Size(44, 44)),
-            onSelected: (value) => value == 'refresh' ? _load() : _command(value),
-            itemBuilder: (_) => [
-              const PopupMenuItem(value: 'refresh', child: Text('Refresh')),
-              if (ride?.state == RideState.active && ride!.joined) const PopupMenuItem(value: 'leave', child: Text('Leave ride')),
-              if (ride?.state == RideState.active && role.canManage) const PopupMenuItem(value: 'end', child: Text('End ride')),
-            ],
-          )),
-        Padding(padding: const EdgeInsets.fromLTRB(Space.lgPlus, Space.lg, Space.lgPlus, Space.xxl), child: Center(child: ConstrainedBox(
+      body: RefreshIndicator(onRefresh: _load, edgeOffset: MediaQuery.paddingOf(context).top, child: ListView(
+        padding: EdgeInsets.zero, children: [
+        // Design pages 31 and 65: the ride's poster runs behind the status bar, and the page rides up over its foot.
+        Poster(asset: RideArt.posterFor(widget.rideId), minHeight: 300, topScrim: false,
+          top: Row(children: [
+            RoundIcon(icon: Icons.arrow_back, label: 'Back', onPressed: () => Navigator.of(context).pop(), translucent: true),
+            const Spacer(),
+            PopupMenuButton<String>(
+              tooltip: 'More',
+              icon: const Icon(Icons.more_vert, color: Colors.white),
+              // The same dark glass disc as Back over the art (RoundIcon).
+              style: IconButton.styleFrom(backgroundColor: AppColors.night.withValues(alpha: 0.55), minimumSize: const Size(44, 44)),
+              onSelected: (value) => value == 'refresh' ? _load() : _command(value),
+              itemBuilder: (_) => [
+                const PopupMenuItem(value: 'refresh', child: Text('Refresh')),
+                if (ride?.state == RideState.active && ride!.joined) const PopupMenuItem(value: 'leave', child: Text('Leave ride')),
+                if (ride?.state == RideState.active && role.canManage) const PopupMenuItem(value: 'end', child: Text('End ride')),
+              ],
+            ),
+          ]),
+          bottom: ride == null ? const SizedBox.shrink() : _heroText(ride)),
+        PosterSheet(child: Padding(padding: const EdgeInsets.fromLTRB(Space.lgPlus, Space.lgPlus, Space.lgPlus, Space.xxl),
+          child: Center(child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 560),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             if (ride == null && _error == null) const InlineState(kind: StateKind.loading, title: 'Loading the ride…'),
             if (ride == null && _error != null) InlineState.forError(_error!, title: 'Ride could not be loaded', onRetry: _load),
             if (ride != null) ..._details(ride, role),
           ]),
-        ))),
+        )))),
       ])),
       bottomNavigationBar: ride == null || ride.state == RideState.completed ? null : _ActionBar(child: _action(ride, role)),
     );
@@ -222,7 +231,7 @@ class _RideScreenState extends State<RideScreen> {
         else if (ride.state == RideState.draft && ride.going) const StatusChip(label: 'Going', tone: ChipTone.brand, icon: Icons.check),
       ]),
       const SizedBox(height: Space.sm),
-      Semantics(header: true, child: Text(ride.title, style: AppText.display.copyWith(fontSize: 34, color: Colors.white), maxLines: 3,
+      Semantics(header: true, child: Text(ride.title, style: AppText.display.copyWith(color: Colors.white, height: 1.05), maxLines: 3,
         overflow: TextOverflow.ellipsis)),
       const SizedBox(height: Space.xs),
       Text([when, widget.community.name].join(' · '), style: context.type.caption.copyWith(color: Colors.white), maxLines: 2,
@@ -479,7 +488,7 @@ class _RideScreenState extends State<RideScreen> {
   }
 }
 
-/// Design page 24: starting a ride asks first, with what is known about it. Only "Start Ride" pops true.
+/// Design page 32: starting a ride asks first, with what is known about it. Only "Start Ride" pops true.
 class StartRideSheet extends StatelessWidget {
   const StartRideSheet({super.key, required this.ride, required this.route});
   final Ride ride;
@@ -509,28 +518,24 @@ class StartRideSheet extends StatelessWidget {
         ].join(', ');
       }
     }
-    Widget fact(IconData icon, String text) => Padding(padding: const EdgeInsets.only(bottom: Space.sm), child: Row(children: [
-      Icon(icon, size: 20, color: AppColors.brand),
-      const SizedBox(width: Space.md),
-      Expanded(child: Text(text, style: AppText.label.copyWith(fontSize: 14))),
-    ]));
-    return SafeArea(child: SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.lg),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-        Semantics(header: true, child: const Text('Ready to roll out?', style: AppText.section)),
-        const SizedBox(height: Space.sm),
-        Text('Starting makes ${ride.title} live for your community. Riders can then join, chat and use SOS.', style: AppText.body),
-        const SizedBox(height: Space.lg),
-        if (count != null && count > 0) fact(Icons.people_outline, '$count ${count == 1 ? 'rider said they are' : 'riders said they are'} going'),
-        if (routeLine != null) fact(Icons.route_outlined, routeLine),
-        fact(Icons.location_on_outlined, 'Location stays off until each rider shares it'),
-        const SizedBox(height: Space.md),
-        FilledButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Start Ride')),
-        const SizedBox(height: Space.sm),
-        TextButton(onPressed: () => Navigator.of(context).pop(false), style: TextButton.styleFrom(foregroundColor: context.colors.textMuted),
-          child: const Text('Not yet')),
-      ]),
-    ));
+    return SheetBody(children: [
+      const SizedBox(height: Space.sm),
+      const SheetTitle('Ready to roll out?'),
+      const SizedBox(height: Space.sm),
+      // v1's wording: the app does not know who will see it, so it claims no rider count here.
+      Text('Starting makes ${ride.title} live for your community. Riders can then join, chat and use SOS.',
+        style: AppText.body.copyWith(color: context.colors.textMuted)),
+      const SizedBox(height: Space.lg),
+      if (count != null && count > 0)
+        InfoRow(icon: Icons.people_outline, text: '$count ${count == 1 ? 'rider said they are' : 'riders said they are'} going'),
+      if (routeLine != null) InfoRow(icon: Icons.route_outlined, text: routeLine),
+      const InfoRow(icon: Icons.location_on_outlined, text: 'Location stays off until each rider shares it'),
+      const SizedBox(height: Space.sm),
+      FilledButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Start Ride')),
+      const SizedBox(height: Space.sm),
+      TextButton(onPressed: () => Navigator.of(context).pop(false), style: TextButton.styleFrom(foregroundColor: context.colors.textMuted,
+        minimumSize: const Size.fromHeight(48)), child: const Text('Not yet')),
+    ]);
   }
 }
 

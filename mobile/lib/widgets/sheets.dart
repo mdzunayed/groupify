@@ -170,6 +170,23 @@ class EmergencyNote extends StatelessWidget {
     ]));
 }
 
+/// A quiet note in the accent tint with an info icon, as under the ride search (design page 25).
+class NoteBox extends StatelessWidget {
+  const NoteBox({super.key, required this.text, this.icon = Icons.info_outline});
+  final String text;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(Space.lg),
+    decoration: BoxDecoration(color: context.colors.accentSoft, borderRadius: BorderRadius.circular(Radii.button)),
+    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      ExcludeSemantics(child: Icon(icon, size: 20, color: context.colors.brandText)),
+      const SizedBox(width: Space.md),
+      Expanded(child: Text(text, style: AppText.body.copyWith(fontSize: 14, color: context.colors.text))),
+    ]));
+}
+
 /// A grey block that holds a place while something loads (design page 12). Decorative: the screen says what is loading.
 class SkeletonBlock extends StatelessWidget {
   const SkeletonBlock({super.key, this.width, required this.height, this.radius = Radii.card, this.color});

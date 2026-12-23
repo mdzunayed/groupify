@@ -6,10 +6,12 @@ import 'package:groupify/main.dart';
 import 'package:groupify/api/models.dart';
 import 'package:groupify/screens/account_closure_screen.dart';
 import 'package:groupify/screens/community_screen.dart';
+import 'package:groupify/screens/create_ride_screen.dart';
 import 'package:groupify/screens/groups_screen.dart';
 import 'package:groupify/screens/home_screen.dart';
 import 'package:groupify/screens/profile_screen.dart';
 import 'package:groupify/screens/ride_screen.dart';
+import 'package:groupify/screens/rides_screen.dart';
 import 'package:groupify/screens/saved_routes_screen.dart';
 import 'package:groupify/screens/settings_screen.dart';
 import 'package:groupify/screens/sign_in_screen.dart';
@@ -92,6 +94,35 @@ void main() {
     await small(tester, names.api([]), RideScreen(community: names.community, rideId: names.live));
     await small(tester, details.api([]), RideScreen(community: details.community, rideId: going.planned));
     await small(tester, names.api([]), RideScreen(community: names.community, rideId: names.done));
+  });
+
+  testWidgets('Rides search, Ride details and Who is riding? fit a small phone with large text, light and dark', (tester) async {
+    for (final brightness in Brightness.values) {
+      await small(tester, counts.api(), const RidesScreen(), brightness: brightness, scroll: false);
+      await tester.tap(find.byTooltip('Search rides'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'hill');
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Search covers the rides already loaded on this phone.'), 200,
+        scrollable: find.byType(Scrollable).first);
+      expect(tester.takeException(), isNull);
+
+      await small(tester, names.api([]), RideScreen(community: names.community, rideId: names.live), brightness: brightness);
+      await small(tester, details.api([]), RideScreen(community: details.community, rideId: going.planned), brightness: brightness);
+
+      final leads = [Community(id: counts.mountain, name: 'Mountain Riders', role: CommunityRole.leader),
+        Community(id: counts.city, name: 'Weekend Bikers on the Long Coast Road', role: CommunityRole.coLeader)];
+      // The whole Create Ride form, then the community sheet from it.
+      await small(tester, counts.api(), CreateRideScreen(communities: leads, initial: leads.first), brightness: brightness);
+      await small(tester, counts.api(), CreateRideScreen(communities: leads, initial: leads.first), brightness: brightness,
+        scroll: false);
+      await tester.ensureVisible(find.text('Mountain Riders'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mountain Riders'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Choose Mountain Riders'), 200, scrollable: find.byType(Scrollable).last);
+      expect(tester.takeException(), isNull);
+    }
   });
 
   testWidgets('the Start Ride sheet fits a small phone with large text', (tester) async {

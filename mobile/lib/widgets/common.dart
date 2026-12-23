@@ -319,7 +319,7 @@ const posterScrim = 0.6;
 /// text grows with large type.
 class Poster extends StatelessWidget {
   const Poster({super.key, required this.asset, this.top, this.middle, required this.bottom, this.minHeight = 360,
-    this.overlap = Radii.poster});
+    this.overlap = Radii.poster, this.topScrim = true});
 
   /// The poster SVG (see `RideArt.posterFor`).
   final String asset;
@@ -339,16 +339,23 @@ class Poster extends StatelessWidget {
   /// How far the content sheet below rides up over the poster.
   final double overlap;
 
+  /// Whether [top] sits on a dark band. Text there needs it; glass buttons alone (Ride details) leave the sky clear.
+  final bool topScrim;
+
   @override
   Widget build(BuildContext context) {
     final status = MediaQuery.paddingOf(context).top;
     final dim = AppColors.night.withValues(alpha: posterScrim);
-    return AnnotatedRegion<SystemUiOverlayStyle>(value: SystemUiOverlayStyle.light, child: ClipRect(child: Stack(children: [
+    // Buttons, signs and the title stay separate for screen readers rather than merging into one node.
+    return AnnotatedRegion<SystemUiOverlayStyle>(value: SystemUiOverlayStyle.light, child: Semantics(container: true,
+      explicitChildNodes: true, child: ClipRect(child: Stack(children: [
       Positioned.fill(child: ColoredBox(color: AppColors.nightCard,
         child: BrandArt(asset, alignment: Alignment.bottomCenter))),
       ConstrainedBox(constraints: BoxConstraints(minHeight: minHeight + status, minWidth: double.infinity),
         child: IntrinsicHeight(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          if (top == null) SizedBox(height: status) else ...[
+          if (top == null) SizedBox(height: status)
+          else if (!topScrim) Padding(padding: EdgeInsets.fromLTRB(Space.lgPlus, status + Space.sm, Space.lgPlus, Space.sm), child: top)
+          else ...[
             ColoredBox(color: dim, child: Padding(padding: EdgeInsets.fromLTRB(Space.lgPlus, status + Space.sm, Space.lgPlus, Space.sm),
               child: top)),
             _Fade(from: dim, to: Colors.transparent, height: Space.xl),
@@ -362,7 +369,7 @@ class Poster extends StatelessWidget {
               colors: [dim, AppColors.night.withValues(alpha: 0.9)])),
             child: Padding(padding: EdgeInsets.fromLTRB(Space.lgPlus, 0, Space.lgPlus, Space.lg + overlap), child: bottom)),
         ]))),
-    ])));
+    ]))));
   }
 }
 
@@ -406,7 +413,7 @@ class RoundIcon extends StatelessWidget {
     final background = night ? AppColors.nightRaised : translucent ? AppColors.night.withValues(alpha: 0.55) : context.colors.surface;
     final onDark = night || translucent;
     final foreground = onPressed == null ? (onDark ? AppColors.nightMuted : context.colors.iconMuted) : onDark ? Colors.white : context.colors.text;
-    return Semantics(button: true, label: label, excludeSemantics: true, child: Material(
+    return Semantics(container: true, button: true, label: label, excludeSemantics: true, child: Material(
       color: background,
       shape: CircleBorder(side: translucent ? BorderSide.none : BorderSide(color: night ? AppColors.nightBorder : context.colors.border)),
       clipBehavior: Clip.antiAlias,

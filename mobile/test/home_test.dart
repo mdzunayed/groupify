@@ -149,6 +149,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.getTopLeft(find.byType(Poster)).dy, 0);
     expect(tester.getTopLeft(find.text('Rider')).dy, greaterThan(44), reason: 'the greeting sits below the status bar');
+    // The bell, the name and the ride stay separate for screen readers.
+    expect(tester.getSemantics(find.bySemanticsLabel('Ride updates')).flagsCollection.isHeader, isFalse);
+    expect(tester.getSemantics(find.text('Rider')).label, 'Rider');
     expect(tester.getBottomLeft(find.byType(Poster)).dy, greaterThan(tester.getTopLeft(find.text('Create Ride')).dy - 60));
   });
 

@@ -9,6 +9,7 @@ import '../widgets/ride_art.dart';
 import '../widgets/road_sign.dart';
 import '../widgets/route_line.dart';
 import '../widgets/map_imagery.dart';
+import '../widgets/plan_sheets.dart';
 import '../widgets/road_planner.dart';
 import '../widgets/route_editor.dart';
 import '../widgets/saved_routes.dart';
@@ -80,44 +81,17 @@ class _CreateRideScreenState extends State<CreateRideScreen> {
     if (_titleError != null) setState(() => _titleError = null);
   }
 
+  /// Design page 28: one sheet for the day and time, or "When the group is ready".
   Future<void> _chooseTime() async {
-    final choice = await showModalBottomSheet<bool>(context: context, showDragHandle: true, backgroundColor: context.colors.surface,
-      builder: (context) => SafeArea(child: Padding(padding: const EdgeInsets.only(bottom: Space.lg), child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Semantics(header: true, child: const Padding(padding: EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.sm),
-          child: Align(alignment: Alignment.centerLeft, child: Text('When does the ride start?', style: AppText.title)))),
-        ListTile(leading: const Icon(Icons.calendar_today_outlined, color: AppColors.brand), title: const Text('Pick a date and time'),
-          onTap: () => Navigator.pop(context, false)),
-        ListTile(leading: const Icon(Icons.bolt_outlined, color: AppColors.brand), title: const Text('When the group is ready'),
-          subtitle: const Text('The ride is created now and starts when you press Start Ride.'), onTap: () => Navigator.pop(context, true)),
-      ]))));
+    final choice = await showRollOut(context, initial: _when);
     if (choice == null || !mounted) return;
-    if (choice) {
-      setState(() { _startNow = true; _when = null; _timeError = null; });
-      _changed();
-      return;
-    }
-    final now = DateTime.now();
-    final initial = _when ?? DateTime(now.year, now.month, now.day + 1, 7);
-    final date = await showDatePicker(context: context, firstDate: DateTime(now.year, now.month, now.day),
-      lastDate: now.add(const Duration(days: 365)), initialDate: initial.isBefore(now) ? now : initial);
-    if (date == null || !mounted) return;
-    final time = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(initial));
-    if (time == null || !mounted) return;
-    setState(() { _startNow = false; _when = DateTime(date.year, date.month, date.day, time.hour, time.minute); _timeError = null; });
+    setState(() { _startNow = choice.ready; _when = choice.at; _timeError = null; });
     _changed();
   }
 
+  /// Design page 27: only the communities this rider leads.
   Future<void> _chooseCommunity() async {
-    final picked = await showModalBottomSheet<Community>(context: context, showDragHandle: true, backgroundColor: context.colors.surface,
-      isScrollControlled: true, builder: (context) => SafeArea(child: ListView(shrinkWrap: true, children: [
-        const Padding(padding: EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.sm), child: Text('Plan the ride in', style: AppText.title)),
-        for (final community in widget.communities) ListTile(
-          leading: ClubPatch(id: community.id, size: 40),
-          title: Text(community.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-          subtitle: Text('You are the ${community.role.label}'),
-          trailing: community.id == _community.id ? const Icon(Icons.check, color: AppColors.brand) : null,
-          onTap: () => Navigator.pop(context, community)),
-      ])));
+    final picked = await showCommunityChoice(context, communities: widget.communities, current: _community);
     if (picked != null && mounted) {
       setState(() => _community = picked);
       _changed();
@@ -272,10 +246,11 @@ class _CreateRideScreenState extends State<CreateRideScreen> {
       const SizedBox(height: Space.lg),
       Row(children: [
         const Expanded(child: _Label('Route')),
-        Padding(padding: const EdgeInsets.only(bottom: Space.sm), child: TextButton(onPressed: _busy ? null : () async {
+        // Large text wraps the button's label rather than pushing it off the screen.
+        Flexible(child: Padding(padding: const EdgeInsets.only(bottom: Space.sm), child: TextButton(onPressed: _busy ? null : () async {
           await useSavedRoute(context, _draft, _road);
           if (mounted) setState(() {});
-        }, child: const Text('Use a saved route'))),
+        }, child: const Text('Use a saved route', textAlign: TextAlign.end)))),
       ]),
       Container(
         padding: const EdgeInsets.all(Space.md),
@@ -398,7 +373,7 @@ class _DashedButton extends StatelessWidget {
       child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 48), child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
         Icon(Icons.add, size: 20, color: context.colors.brandText),
         const SizedBox(width: Space.sm),
-        Text(label, style: AppText.label.copyWith(fontSize: 14, color: context.colors.brandText)),
+        Flexible(child: Text(label, textAlign: TextAlign.center, style: AppText.label.copyWith(fontSize: 14, color: context.colors.brandText))),
       ])),
     )),
   ));

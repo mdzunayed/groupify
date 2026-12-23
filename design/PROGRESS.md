@@ -31,14 +31,22 @@ fonts and artwork in light and dark, using the fake APIs of the widget tests. Ru
       "Description", "Every member can see this", a "72 of 300" count (red and read as too long past the limit), Save, and
       a separate soft-red "Remove description" shown only when there is one; it saves an empty description, which the
       server already treats as removal. Groups and Community details take the dark tokens from step 1 (pages 62–63)
-- [ ] 5. Rides
+- [x] 5. Rides: search (page 25) takes the title's place as a pill field with a back arrow, searches every tab's
+      loaded rides at once, says "N rides match “q”" and notes "Search covers the rides already loaded on this phone."
+      (new `NoteBox`). "Who is riding?" (27) lists the led communities as radio cards with "Choose <name>". "When do you
+      roll out?" (28) replaces the chooser and the two system pickers: a week strip of sign-like days, the time in
+      15-minute steps, "Set …", "Pick another date" (system picker) and "When the group is ready"; still today to a
+      year ahead and never a past time (`widgets/plan_sheets.dart`). Replace stops (30) is a ConfirmSheet that names
+      what is cleared. Ride details (31, 65) is a full-bleed `Poster` with the sheet over its foot; tabs, formation,
+      route and action bar unchanged. Start Ride (32) uses SheetTitle and InfoRows. `Poster` keeps its buttons, signs
+      and title as separate screen-reader nodes; `RoundIcon` is its own node. Past cards already matched page 24
 - [ ] 6. Live ride, SOS, PTT, chat
 - [ ] 7. Profile and Settings
 - [ ] 8. Sign in
 - [ ] 9. Motion
 - [ ] Final: full analyze and test, report
 
-Last finished step: **4**.
+Last finished step: **5**.
 
 ### Notes for the next session
 
@@ -56,6 +64,17 @@ Last finished step: **4**.
   session ended, a tap on a locked tile keeps the existing "Sign in again…" snackbar, since "See upcoming rides" cannot
   work signed out.
 - Home, page 12: the loading block shows the greeting rather than a bar for the name, since the name is already known.
+- Rides, page 24: Past cards keep the date, duration and recorded distance line, and say "12 joined · <community>"
+  under it, rather than the design's two-line count and community: the duration and distance are real data.
+- Rides, page 25: an empty search lists nothing until something is typed.
+- Rides, page 28: "When the group is ready" stays, as a quiet button under "Pick another date", with its line
+  "The ride is created now and starts when you press Start Ride." A time that has passed disables Set and says so.
+- Rides, page 30: the message names the saved route and what it clears ('"Sunday Hills Loop" has its own stops.
+  Using it clears the 2 breakpoints and the destination you set.'); "on this map" is left out because the button
+  is also on the Details tab, where there is no map.
+- Rides, page 31: Ride details keeps v1's Overview, Participants and Route tabs on the sheet.
+- Rides, page 32: the sheet keeps v1's wording ("live for your community"), not "for all 18 riders", since the app
+  cannot say who will see it.
 - Groups, page 18: the search and + buttons keep their v1 behaviour (search filters My Communities; there is no
   community search for Discover to use).
 
@@ -80,6 +99,16 @@ Last finished step: **4**.
   description even with text typed. The existing remove-by-emptying check is unchanged.
 - `groups_test`: new test for Discover (page 18): the copy, no community listed, and "Create a community" opens the
   create sheet.
+- `saved_routes_test`: the replace check expects the page-30 sheet ("Replace the stops you set?" and its message);
+  it now also taps "Keep my stops" first and checks nothing changed, then Replace as before.
+- New `rides_restyle_test.dart`: search across tabs with the count, the note, Clear and Close; "Who is riding?"
+  radio cards and the chosen result; the date sheet (week strip, ±15 minutes, the Set label, past days and times
+  refused, next week, the system picker, "When the group is ready", small phone with 1.6× text in both themes);
+  Ride details poster (under the status bar, Back not read as a header, title is); Start Ride sheet pieces and Not yet.
+- `home_test`: the poster test also checks the bell is not read as a header and the name is its own node.
+- `layout_test`: new case for Rides search, Ride details (live and planned) and the whole Create Ride form with
+  "Who is riding?" at 320×568 with 1.6× text in light and dark. It found two overflows in Create Ride ("Use a saved
+  route" beside the Route label, and the dashed Add Breakpoint label); both labels now wrap.
 - `layout_test`: new case for Discover and the description sheet at 320×568 with 1.6× text in light and dark.
 - `layout_test`: new case for the live, ended and member posters and the locked SOS sheet at 320×568 with 1.6× text,
   in light and dark. `small()` now pumps a fresh tree first, so one call's state can't carry into the next.

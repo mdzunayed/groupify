@@ -7,6 +7,7 @@ import '../theme.dart';
 import 'common.dart';
 import 'road_planner.dart';
 import 'route_editor.dart';
+import 'sheets.dart';
 
 /// The most routes a rider keeps (ADR-078); the server refuses one more.
 const savedRouteLimit = 50;
@@ -49,14 +50,16 @@ Future<void> useSavedRoute(BuildContext context, RouteDraft draft, RoadPlanner? 
     backgroundColor: context.colors.surface, builder: (_) => const _SavedRoutePicker());
   if (route == null || !context.mounted) return;
   if (!draft.isEmpty) {
-    final replace = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-      title: const Text('Replace this route?'),
-      content: Text('The stops you added are replaced with "${route.name}".'),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Keep my stops')),
-        TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Replace')),
-      ]));
-    if (replace != true) return;
+    // Design page 30: say exactly what goes before clearing it.
+    final n = draft.breakpoints.length;
+    final cleared = [
+      if (n == 1) 'the breakpoint' else if (n > 1) 'the $n breakpoints',
+      if (draft.destination != null) 'the destination',
+    ].join(' and ');
+    final replace = await showConfirmSheet(context, title: 'Replace the stops you set?',
+      message: '"${route.name}" has its own stops. Using it clears $cleared you set.',
+      confirmLabel: 'Replace', cancelLabel: 'Keep my stops');
+    if (!replace) return;
   }
   draft.replace(destination: route.destination, breakpoints: route.breakpoints);
   road?.adopt(route.road);
