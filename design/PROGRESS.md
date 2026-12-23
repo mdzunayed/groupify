@@ -29,9 +29,9 @@ waits 5 s and captures a 1100×915 screenshot. Re-create it in a scratch folder 
   with the conflict kept on the page; Saved Routes cards; Delete account headline with code boxes and "Keep my account")
 - [x] 8. Sign in (night splash with the failed-check card, Welcome over the sunset road, "Join the ride." / "Good to have
   you back." / "Pick up where you left off." with labels above the fields and the road strip, code sheet with six boxes)
-- [ ] Final: full `flutter analyze` + `flutter test`, report
+- [x] Final: full `flutter analyze` (no issues) + `flutter test` (251 passed), no backend changes on the branch, report
 
-Last finished step: **8**.
+Last finished step: **Final**.
 
 ## Where the app differs from the PDF, and why
 
