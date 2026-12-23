@@ -3,7 +3,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:groupify/api/api_client.dart';
 import 'package:groupify/auth/auth_controller.dart';
 import 'package:groupify/main.dart';
+import 'package:groupify/api/models.dart';
 import 'package:groupify/screens/account_closure_screen.dart';
+import 'package:groupify/screens/community_screen.dart';
+import 'package:groupify/screens/groups_screen.dart';
 import 'package:groupify/screens/home_screen.dart';
 import 'package:groupify/screens/profile_screen.dart';
 import 'package:groupify/screens/ride_screen.dart';
@@ -16,7 +19,9 @@ import 'package:material_ui/material_ui.dart';
 
 import 'account_test.dart' as account;
 import 'counts_test.dart' as counts;
+import 'description_test.dart' as describe;
 import 'going_test.dart' as going;
+import 'groups_test.dart' as groups;
 import 'home_test.dart' as home;
 import 'live_restyle_test.dart' as live;
 import 'names_test.dart' as names;
@@ -60,6 +65,25 @@ void main() {
       await tester.tap(find.text('SOS'));
       await tester.pumpAndSettle();
       expect(find.text('SOS works on live rides'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  testWidgets('Discover and the description sheet fit a small phone with large text, light and dark', (tester) async {
+    for (final brightness in Brightness.values) {
+      await small(tester, groups.GroupsServer().api(), const GroupsScreen(), brightness: brightness, scroll: false);
+      await tester.tap(find.text('Discover'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Create a community'), 200, scrollable: find.byType(Scrollable).first);
+      expect(tester.takeException(), isNull);
+
+      await small(tester, describe.api([]), CommunityScreen(community: Community(id: describe.c, name: 'Mountain Riders',
+        role: CommunityRole.leader, description: describe.about)), brightness: brightness, scroll: false);
+      await tester.tap(find.byTooltip('More'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit description'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Remove description'), 200, scrollable: find.byType(Scrollable).last);
       expect(tester.takeException(), isNull);
     }
   });

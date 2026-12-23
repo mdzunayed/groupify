@@ -6,9 +6,11 @@ import '../main.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/member_avatar.dart';
+import '../widgets/motion.dart';
 import '../widgets/ride_art.dart';
 import '../widgets/ride_row.dart';
 import '../widgets/road_sign.dart';
+import '../widgets/sheets.dart';
 import 'create_ride_screen.dart';
 import 'ride_screen.dart';
 
@@ -105,7 +107,8 @@ class _CommunityScreenState extends State<CommunityScreen> {
 
   Future<void> _editDescription() async {
     final saved = await showModalBottomSheet<String?>(context: context, isScrollControlled: true, useSafeArea: true,
-      builder: (_) => _DescriptionSheet(communityId: widget.community.id, initial: _description ?? ''));
+      sheetAnimationStyle: Motion.sheetFor(context),
+      builder: (_) => _DescriptionSheet(communityId: widget.community.id, name: widget.community.name, initial: _description ?? ''));
     if (saved == null || !mounted) return;
     setState(() => _description = saved.isEmpty ? null : saved);
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(saved.isEmpty ? 'Description removed.' : 'Description saved.')));
@@ -352,10 +355,12 @@ class _Stat extends StatelessWidget {
   ]));
 }
 
-/// Writes the community description. Pops with the saved text, '' when it was cleared, or null when nothing was saved.
+/// Writes the community description (design page 22). Pops with the saved text, '' when it was cleared, or null when
+/// nothing was saved.
 class _DescriptionSheet extends StatefulWidget {
-  const _DescriptionSheet({required this.communityId, required this.initial});
+  const _DescriptionSheet({required this.communityId, required this.name, required this.initial});
   final String communityId;
+  final String name;
   final String initial;
 
   @override
@@ -375,10 +380,11 @@ class _DescriptionSheetState extends State<_DescriptionSheet> {
     super.dispose();
   }
 
-  Future<void> _save() async {
+  /// Saves [text]; an empty description removes it, as the server allows.
+  Future<void> _save(String text) async {
     setState(() { _saving = true; _error = null; });
     try {
-      final saved = await AuthScope.read(context).api.setCommunityDescription(widget.communityId, _text.text);
+      final saved = await AuthScope.read(context).api.setCommunityDescription(widget.communityId, text);
       if (mounted) Navigator.of(context).pop(saved ?? '');
     } on ApiException catch (error) {
       if (mounted) setState(() { _saving = false; _error = error.message; });
@@ -387,22 +393,37 @@ class _DescriptionSheetState extends State<_DescriptionSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.colors;
     final length = _text.text.trim().characters.length;
+    final tooLong = length > maxLength;
     return Padding(
-      padding: EdgeInsets.fromLTRB(Space.xl, Space.xl, Space.xl, Space.xl + MediaQuery.viewInsetsOf(context).bottom),
-      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Semantics(header: true, child: const Text('Community description', style: AppText.section)),
-        const SizedBox(height: Space.xs),
-        Text('Every member sees this under the community name.', style: context.type.muted),
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: SheetBody(children: [
+        const SizedBox(height: Space.xl),
+        SheetTitle('About ${widget.name}'),
         const SizedBox(height: Space.lg),
-        TextField(controller: _text, autofocus: true, minLines: 3, maxLines: 6, enabled: !_saving,
+        Text('Description', style: AppText.label.copyWith(color: c.text)),
+        const SizedBox(height: Space.sm),
+        TextField(controller: _text, autofocus: true, minLines: 4, maxLines: 6, enabled: !_saving,
           textCapitalization: TextCapitalization.sentences,
           onChanged: (_) => setState(() {}),
-          decoration: InputDecoration(hintText: 'What is this community about?', errorText: _error,
-            counterText: '$length / $maxLength')),
+          decoration: InputDecoration(hintText: 'What is this community about?', errorText: _error)),
+        const SizedBox(height: Space.sm),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: Text('Every member can see this', style: context.type.caption)),
+          const SizedBox(width: Space.md),
+          // The limit stays in view; past it, the count turns red and Save waits.
+          Semantics(liveRegion: tooLong, label: '$length of $maxLength characters${tooLong ? ', too long' : ''}',
+            excludeSemantics: true, child: Text('$length of $maxLength',
+              style: context.type.caption.copyWith(color: tooLong ? c.dangerText : c.text, fontWeight: FontWeight.w700))),
+        ]),
         const SizedBox(height: Space.lg),
-        FilledButton(onPressed: _saving || length > maxLength ? null : _save,
-          child: Text(_saving ? 'Saving…' : length == 0 && widget.initial.isNotEmpty ? 'Remove description' : 'Save')),
+        FilledButton(onPressed: _saving || tooLong ? null : () => _save(_text.text), child: Text(_saving ? 'Saving…' : 'Save')),
+        if (widget.initial.isNotEmpty) ...[
+          const SizedBox(height: Space.md),
+          FilledButton(onPressed: _saving ? null : () => _save(''), style: GButtons.danger(context),
+            child: const Text('Remove description')),
+        ],
       ]),
     );
   }

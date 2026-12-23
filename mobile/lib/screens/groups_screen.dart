@@ -104,10 +104,12 @@ class _GroupsScreenState extends State<GroupsScreen> {
       ]),
       SegmentTabs<_GroupsTab>(value: _tab, onChanged: (tab) => setState(() => _tab = tab),
         options: const [(_GroupsTab.mine, 'My Communities'), (_GroupsTab.discover, 'Discover')]),
-      if (_tab == _GroupsTab.discover)
-        const InlineState(icon: Icons.travel_explore, title: 'Discover is coming soon',
-          message: 'Public communities you can join will be listed here. For now, ask a leader to add you.')
-      else ...[
+      if (_tab == _GroupsTab.discover) ...[
+        // There is no community search yet (design page 18): say so, and offer the way forward that does exist.
+        const _DiscoverSoon(),
+        OutlinedButton(onPressed: communities == null ? null : _create, style: GButtons.outlinedText(context,
+          minimumSize: const Size.fromHeight(56)), child: const Text('Create a community')),
+      ] else ...[
         if (_searching) TextField(autofocus: true, onChanged: (value) => setState(() => _query = value),
           decoration: const InputDecoration(hintText: 'Search your groups', prefixIcon: Icon(Icons.search))),
         if (_loading && communities == null) const InlineState(kind: StateKind.loading, title: 'Finding your communities…'),
@@ -233,5 +235,36 @@ class _CreateCommunitySheetState extends State<_CreateCommunitySheet> {
           style: TextButton.styleFrom(foregroundColor: context.colors.textMuted), child: const Text('Cancel'))),
       ]),
     );
+  }
+}
+
+/// Discover is not built yet: the coast poster says so plainly (design page 18). The text sits on night at
+/// [posterScrim] or darker at any text size, so white passes 4.5:1 over every colour of the art.
+class _DiscoverSoon extends StatelessWidget {
+  const _DiscoverSoon();
+
+  @override
+  Widget build(BuildContext context) {
+    final scrim = AppColors.night.withValues(alpha: posterScrim);
+    return Semantics(container: true, child: ClipRRect(
+      borderRadius: BorderRadius.circular(Radii.card),
+      child: Stack(children: [
+        Positioned.fill(child: BrandArt(RideArt.poster('coast'), fit: BoxFit.cover)),
+        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          SizedBox(height: 220, child: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(
+            begin: Alignment.topCenter, end: Alignment.bottomCenter, stops: const [0.4, 1],
+            colors: [AppColors.night.withValues(alpha: 0), scrim])))),
+          DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
+              colors: [scrim, AppColors.night.withValues(alpha: 0.9)])),
+            child: Padding(padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.lg), child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Semantics(header: true, child: Text('New roads are coming soon.',
+                  style: AppText.display.copyWith(fontSize: 38, height: 1.05, color: Colors.white))),
+                const SizedBox(height: Space.sm),
+                Text('Until then, start a community of your own and plan its first ride.',
+                  style: AppText.body.copyWith(color: Colors.white, fontWeight: FontWeight.w600)),
+              ]))),
+        ]),
+      ])));
   }
 }

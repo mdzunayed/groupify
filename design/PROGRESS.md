@@ -26,7 +26,11 @@ fonts and artwork in light and dark, using the fake APIs of the widget tests. Ru
       Plan), session ended (night, amber "Signed out", "Your session ended.", Sign in again). Loading (page 12) is a muted
       block with grey bars and skeleton tiles, read as "Loading your rides…". Locked PTT/SOS open the page-14 sheet with
       the emergency line and "See upcoming rides". Dark Home map in dark. The tab bar already matched (themed in step 1)
-- [ ] 4. Groups
+- [x] 4. Groups: Discover (page 18) is the coast poster card "New roads are coming soon." with an outlined "Create a
+      community" that opens the existing create sheet. The description sheet (page 22) is "About <name>" with the label
+      "Description", "Every member can see this", a "72 of 300" count (red and read as too long past the limit), Save, and
+      a separate soft-red "Remove description" shown only when there is one; it saves an empty description, which the
+      server already treats as removal. Groups and Community details take the dark tokens from step 1 (pages 62–63)
 - [ ] 5. Rides
 - [ ] 6. Live ride, SOS, PTT, chat
 - [ ] 7. Profile and Settings
@@ -34,7 +38,7 @@ fonts and artwork in light and dark, using the fake APIs of the widget tests. Ru
 - [ ] 9. Motion
 - [ ] Final: full analyze and test, report
 
-Last finished step: **3**.
+Last finished step: **4**.
 
 ### Notes for the next session
 
@@ -52,6 +56,8 @@ Last finished step: **3**.
   session ended, a tap on a locked tile keeps the existing "Sign in again…" snackbar, since "See upcoming rides" cannot
   work signed out.
 - Home, page 12: the loading block shows the greeting rather than a bar for the name, since the name is already known.
+- Groups, page 18: the search and + buttons keep their v1 behaviour (search filters My Communities; there is no
+  community search for Discover to use).
 
 ### Tests changed in v2, and why
 
@@ -68,6 +74,13 @@ Last finished step: **3**.
   snackbar: title, message and emergency line, nothing sent, Close dismisses, "See upcoming rides" selects Rides; still
   no fading and two lock icons. New: the loading state shows skeleton blocks and its label, then the error notice and
   the quick actions; the poster starts under the status bar with the greeting below it.
+- `description_test`: the sheet's copy follows page 22 ("About Mountain Riders", "Description", "Every member can see
+  this", "N of 300" in place of "N / 300"); it also checks nothing offers removal before there is a description and the
+  count is read as too long past 300. New: "Remove description" is its own soft-red FilledButton and removes the
+  description even with text typed. The existing remove-by-emptying check is unchanged.
+- `groups_test`: new test for Discover (page 18): the copy, no community listed, and "Create a community" opens the
+  create sheet.
+- `layout_test`: new case for Discover and the description sheet at 320×568 with 1.6× text in light and dark.
 - `layout_test`: new case for the live, ended and member posters and the locked SOS sheet at 320×568 with 1.6× text,
   in light and dark. `small()` now pumps a fresh tree first, so one call's state can't carry into the next.
 - `home_test`, `live_restyle_test`, `profile_restyle_test`, `ride_details_test`, `shared_pieces_test`: token references

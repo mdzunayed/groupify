@@ -65,6 +65,18 @@ void main() {
     expect(find.bySemanticsLabel('City Cyclists, 3 members'), findsOneWidget);
   });
 
+  testWidgets('Discover says plainly that it is not built yet, and offers to start a community (page 18)', (tester) async {
+    await open(tester, GroupsServer().api(), const GroupsScreen());
+    await tester.tap(find.text('Discover'));
+    await tester.pumpAndSettle();
+    expect(find.text('New roads are coming soon.'), findsOneWidget);
+    expect(find.text('Until then, start a community of your own and plan its first ride.'), findsOneWidget);
+    expect(find.text('Mountain Riders'), findsNothing, reason: 'no community is invented or listed as discoverable');
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Create a community'));
+    await tester.pumpAndSettle();
+    expect(find.text('Start a community'), findsOneWidget);
+  });
+
   testWidgets('a failed create keeps the name, says so, and Retry sends the same key', (tester) async {
     final server = GroupsServer();
     await open(tester, server.api(), const GroupsScreen());
