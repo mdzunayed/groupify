@@ -113,7 +113,7 @@ class _AccountClosureScreenState extends State<AccountClosureScreen> {
         const SizedBox(height: Space.sm),
         Text(codeStep
             ? 'Confirm with your code to ${_deletion ? 'request deletion' : 'deactivate'}. Nothing changes until you do.'
-            : 'Confirm with your password, then a code. Nothing changes until you do.', style: AppText.muted),
+            : 'Confirm with your password, then a code. Nothing changes until you do.', style: context.type.muted),
       ]),
       OutlineCard(padding: const EdgeInsets.all(Space.lg), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         _Point(icon: Icons.logout, text: _deletion
@@ -135,15 +135,15 @@ class _AccountClosureScreenState extends State<AccountClosureScreen> {
         FilledButton(onPressed: _busy ? null : _start, child: _busy ? const _Spinner() : const Text('Continue')),
         _keep(),
       ] else ...[
-        Text('Enter the code for ${username ?? 'your account'}. In development the code is 222222.', style: AppText.muted),
+        Text('Enter the code for ${username ?? 'your account'}. In development the code is 222222.', style: context.type.muted),
         CodeCells(controller: _code, autofocus: true, enabled: !_busy, label: 'Enter the 6-digit code',
           onSubmitted: (_) => _busy ? null : _confirm()),
         if (_error != null) _ErrorText(_error!),
         FilledButton(onPressed: _busy ? null : _confirm,
-          style: GButtons.danger(),
-          child: _busy ? const _Spinner(color: AppColors.dangerText) : Text(_deletion ? 'Request deletion' : 'Deactivate account')),
+          style: GButtons.danger(context),
+          child: _busy ? _Spinner(color: context.colors.dangerText) : Text(_deletion ? 'Request deletion' : 'Deactivate account')),
         _keep(),
-        TextButton(onPressed: _busy ? null : _startAgain, style: TextButton.styleFrom(foregroundColor: AppColors.textMuted),
+        TextButton(onPressed: _busy ? null : _startAgain, style: TextButton.styleFrom(foregroundColor: context.colors.textMuted),
           child: const Text('Start again')),
       ],
     ])));
@@ -161,7 +161,7 @@ class _Point extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(padding: const EdgeInsets.symmetric(vertical: Space.xs), child: Row(
     crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Icon(icon, size: 22, color: AppColors.textMuted),
+      Icon(icon, size: 22, color: context.colors.textMuted),
       const SizedBox(width: Space.md),
       Expanded(child: Text(text, style: AppText.body.copyWith(fontSize: 15))),
     ]));
@@ -173,7 +173,7 @@ class _ErrorText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) =>
-      Semantics(liveRegion: true, child: Text(text, style: AppText.muted.copyWith(color: AppColors.dangerText)));
+      Semantics(liveRegion: true, child: Text(text, style: context.type.muted.copyWith(color: context.colors.dangerText)));
 }
 
 class _Spinner extends StatelessWidget {

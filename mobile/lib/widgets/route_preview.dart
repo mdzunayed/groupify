@@ -4,13 +4,18 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../theme.dart';
+import 'motion.dart';
 
 /// Draws the saved stops on a plain coordinate canvas: numbered breakpoints in order and the destination, joined by the
 /// saved road route when there is one and by dotted straight lines otherwise. It loads no map tiles.
 class RoutePreview extends StatelessWidget {
-  const RoutePreview({super.key, required this.plan, this.height = 260});
+  const RoutePreview({super.key, required this.plan, this.height = 260, this.drawIn = false});
   final RoutePlan plan;
   final double height;
+
+  /// Whether the lines draw themselves (page 76) when they first show and again when a stop or the road changes, as
+  /// they do while planning. A saved route in a list is drawn at once.
+  final bool drawIn;
 
   @override
   Widget build(BuildContext context) {
@@ -18,31 +23,42 @@ class RoutePreview extends StatelessWidget {
     return Semantics(
       label: plan.isEmpty ? 'No route saved' : 'Route preview with ${plan.breakpoints.length} breakpoints'
           '${plan.destination == null ? '' : ' and a destination'}${plan.road == null ? '' : ', joined by the road'}',
-      child: ClipRRect(borderRadius: BorderRadius.circular(Radii.xl), child: Container(
-        height: height,
-        decoration: BoxDecoration(color: AppColors.surfaceMuted, border: Border.all(color: AppColors.border), borderRadius: BorderRadius.circular(Radii.xl)),
-        child: stops == 0
-            ? const Center(child: Text('No route saved yet', style: AppText.muted))
-            : Stack(children: [
-                Positioned.fill(child: CustomPaint(painter: _RoutePainter(plan))),
-                // The road comes from Geoapify, built on OpenStreetMap data, whose terms ask for this credit.
-                if (plan.road != null) Positioned(left: Space.sm, bottom: Space.sm, child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: Space.sm, vertical: 2),
-                  decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.85), borderRadius: BorderRadius.circular(Radii.sm)),
-                  child: const Text('Road by Geoapify · © OpenStreetMap contributors', style: AppText.caption))),
-              ]),
-      )),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        ClipRRect(borderRadius: BorderRadius.circular(Radii.xl), child: Container(
+          height: height,
+          decoration: BoxDecoration(color: context.colors.surfaceMuted, border: Border.all(color: context.colors.border), borderRadius: BorderRadius.circular(Radii.xl)),
+          child: stops == 0
+              ? Center(child: Text('No route saved yet', style: context.type.muted))
+              : !drawIn ? CustomPaint(painter: _RoutePainter(plan, context.colors))
+              : PlayOnce(trigger: routeDrawKey(plan.stops, plan.road?.legs ?? const []), duration: Motion.routeDraw,
+                  curve: Curves.easeInOutCubic, builder: (context, t) => CustomPaint(painter: _RoutePainter(plan, context.colors, t))),
+        )),
+        // The road comes from Geoapify, built on OpenStreetMap data, whose terms ask for this credit. It sits under the
+        // drawing, so it never hides a stop and is never cut off.
+        if (stops > 0 && plan.road != null) Padding(padding: const EdgeInsets.only(top: Space.xs, left: Space.xs),
+          child: Text('Road by Geoapify · © OpenStreetMap contributors', style: context.type.caption)),
+      ]),
     );
   }
 }
 
+/// What makes a planned route draw itself again: a stop that moved, or a road that came back different.
+Object routeDrawKey(List<RidePoint> stops, List<RoadLeg?> legs) => Object.hashAll([
+  for (final stop in stops) ...[stop.latitude, stop.longitude],
+  for (final leg in legs) leg == null ? null : Object.hash(leg.distanceMeters, leg.points.length),
+]);
+
 class _RoutePainter extends CustomPainter {
-  _RoutePainter(this.plan);
+  _RoutePainter(this.plan, this.colors, [this.progress = 1]);
   final RoutePlan plan;
+  final GColors colors;
+
+  /// How much of the lines is drawn, from 0 to 1; the stops always show.
+  final double progress;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final grid = Paint()..color = AppColors.border.withValues(alpha: 0.7)..strokeWidth = 1;
+    final grid = Paint()..color = colors.border.withValues(alpha: 0.7)..strokeWidth = 1;
     for (double x = 0; x < size.width; x += 32) {
       canvas.drawLine(Offset(x, 0), Offset(x, size.height), grid);
     }
@@ -69,9 +85,12 @@ class _RoutePainter extends CustomPainter {
     final line = Paint()..color = AppColors.brand..strokeWidth = 3..strokeCap = StrokeCap.round;
     final roadLine = Paint()..color = AppColors.brand..strokeWidth = 4..style = PaintingStyle.stroke..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
-    for (var i = 0; i + 1 < points.length; i++) {
+    final lines = [
+      for (var i = 0; i + 1 < points.length; i++) road != null ? road.legs[i].points.map(at).toList() : [at(points[i]), at(points[i + 1])],
+    ];
+    for (final leg in drawnPart(lines, progress, distance: (a, b) => (b - a).distance, lerp: (a, b, f) => Offset.lerp(a, b, f)!)) {
+      if (leg.length < 2) continue;
       if (road != null) {
-        final leg = road.legs[i].points.map(at).toList();
         final path = Path()..moveTo(leg.first.dx, leg.first.dy);
         for (final point in leg.skip(1)) {
           path.lineTo(point.dx, point.dy);
@@ -79,7 +98,7 @@ class _RoutePainter extends CustomPainter {
         canvas.drawPath(path, roadLine);
         continue;
       }
-      final a = at(points[i]), b = at(points[i + 1]);
+      final a = leg.first, b = leg.last;
       final length = (b - a).distance;
       final direction = (b - a) / math.max(length, 1);
       for (double d = 0; d < length; d += 12) {
@@ -91,7 +110,7 @@ class _RoutePainter extends CustomPainter {
       final isDestination = plan.destination != null && i == points.length - 1;
       final center = at(points[i]);
       canvas.drawCircle(center, 16, Paint()..color = Colors.white);
-      canvas.drawCircle(center, 13, Paint()..color = isDestination ? AppColors.text : AppColors.brand);
+      canvas.drawCircle(center, 13, Paint()..color = isDestination ? AppColors.night : AppColors.brand);
       if (isDestination) {
         // A small flag: pole plus pennant.
         final white = Paint()..color = Colors.white;
@@ -112,5 +131,6 @@ class _RoutePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_RoutePainter oldDelegate) => oldDelegate.plan != plan;
+  bool shouldRepaint(_RoutePainter oldDelegate) => oldDelegate.plan != plan || oldDelegate.colors != colors ||
+      oldDelegate.progress != progress;
 }

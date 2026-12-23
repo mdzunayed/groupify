@@ -106,7 +106,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               SizedBox(width: 96, height: 56, child: OverflowBox(alignment: Alignment.bottomCenter, minHeight: 0, maxHeight: 96,
                 child: Container(
                   padding: const EdgeInsets.all(4),
-                  decoration: const BoxDecoration(color: AppColors.surface, shape: BoxShape.circle),
+                  decoration: BoxDecoration(color: context.colors.surface, shape: BoxShape.circle),
                   child: Semantics(image: true, label: _photo == null ? 'No profile picture' : 'Your profile picture', excludeSemantics: true,
                     child: CircleAvatar(radius: 44, backgroundColor: AppColors.avatars[stableHash(seed) % AppColors.avatars.length],
                       foregroundImage: _photo == null ? null : MemoryImage(_photo!),
@@ -117,8 +117,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
               Expanded(child: Padding(padding: const EdgeInsets.only(top: Space.md), child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Semantics(header: true, child: Text(name, style: AppText.name, maxLines: 2, overflow: TextOverflow.ellipsis)),
-                  Text(!_profileLoaded && _profileError == null ? 'Loading your details…' : riderLine, style: AppText.muted),
-                  if (vehicle != null) Text(vehicle, style: AppText.muted, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  Text(!_profileLoaded && _profileError == null ? 'Loading your details…' : riderLine, style: context.type.muted),
+                  if (vehicle != null) Text(vehicle, style: context.type.muted, maxLines: 1, overflow: TextOverflow.ellipsis),
                 ]))),
             ]),
             const SizedBox(height: Space.lg),
@@ -133,12 +133,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ],
             Container(
               padding: const EdgeInsets.symmetric(vertical: Space.md),
-              decoration: BoxDecoration(color: AppColors.surfaceMuted, borderRadius: BorderRadius.circular(Radii.card)),
+              decoration: BoxDecoration(color: context.colors.surfaceMuted, borderRadius: BorderRadius.circular(Radii.card)),
               child: IntrinsicHeight(child: Row(children: [
                 _Stat(value: rides, label: 'Rides'),
-                const VerticalDivider(width: 1, color: AppColors.border),
+                VerticalDivider(width: 1, color: context.colors.border),
                 _Stat(value: distance, unit: 'km', label: 'Distance'),
-                const VerticalDivider(width: 1, color: AppColors.border),
+                VerticalDivider(width: 1, color: context.colors.border),
                 _Stat(value: groups, label: 'Groups'),
               ]))),
             const SizedBox(height: Space.sm),
@@ -146,7 +146,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 : measured == 0 ? 'Distance counts the location you share on rides.'
                 : measured < completed ? 'Distance counts the $measured of $completed rides where you shared your location.'
                 : 'Distance counts the location you shared on your rides.',
-              textAlign: TextAlign.center, style: AppText.caption),
+              textAlign: TextAlign.center, style: context.type.caption),
             if (patches.isNotEmpty) ...[
               const SizedBox(height: Space.xl),
               const SubHeading('Your patches'),
@@ -184,9 +184,9 @@ class _Stat extends StatelessWidget {
         FittedBox(child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.baseline,
           textBaseline: TextBaseline.alphabetic, children: [
             Text(value, style: AppText.figure.copyWith(fontSize: 28)),
-            if (known && unit != null) Text(' $unit', style: AppText.caption.copyWith(color: AppColors.text)),
+            if (known && unit != null) Text(' $unit', style: context.type.caption.copyWith(color: context.colors.text)),
           ])),
-        Text(label, style: AppText.caption),
+        Text(label, style: context.type.caption),
       ])));
   }
 }

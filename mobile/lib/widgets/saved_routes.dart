@@ -4,9 +4,11 @@ import '../api/api_client.dart';
 import '../api/models.dart';
 import '../main.dart';
 import '../theme.dart';
+import 'motion.dart';
 import 'common.dart';
 import 'road_planner.dart';
 import 'route_editor.dart';
+import 'sheets.dart';
 
 /// The most routes a rider keeps (ADR-078); the server refuses one more.
 const savedRouteLimit = 50;
@@ -29,8 +31,8 @@ String savedRouteSummary(SavedRoute route) {
 Future<void> saveRouteForLater(BuildContext context, RoutePlan route, {String? suggested}) async {
   final api = AuthScope.read(context).api;
   final messenger = ScaffoldMessenger.of(context);
-  final name = await showModalBottomSheet<String>(context: context, isScrollControlled: true, showDragHandle: true,
-    backgroundColor: AppColors.surface, builder: (_) => _RouteNameSheet(name: suggested));
+  final name = await showModalBottomSheet<String>(context: context, sheetAnimationStyle: Motion.sheetFor(context), isScrollControlled: true, showDragHandle: true,
+    backgroundColor: context.colors.surface, builder: (_) => _RouteNameSheet(name: suggested));
   if (name == null) return;
   try {
     await api.saveRouteForLater(name, destination: route.destination, breakpoints: route.breakpoints, road: route.road);
@@ -45,18 +47,20 @@ Future<void> saveRouteForLater(BuildContext context, RoutePlan route, {String? s
 /// Lets the rider pick one of their saved routes and puts its stops, and its road when it has one, in [draft]. Stops
 /// already there are replaced, after the rider agrees.
 Future<void> useSavedRoute(BuildContext context, RouteDraft draft, RoadPlanner? road) async {
-  final route = await showModalBottomSheet<SavedRoute>(context: context, isScrollControlled: true, showDragHandle: true,
-    backgroundColor: AppColors.surface, builder: (_) => const _SavedRoutePicker());
+  final route = await showModalBottomSheet<SavedRoute>(context: context, sheetAnimationStyle: Motion.sheetFor(context), isScrollControlled: true, showDragHandle: true,
+    backgroundColor: context.colors.surface, builder: (_) => const _SavedRoutePicker());
   if (route == null || !context.mounted) return;
   if (!draft.isEmpty) {
-    final replace = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-      title: const Text('Replace this route?'),
-      content: Text('The stops you added are replaced with "${route.name}".'),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Keep my stops')),
-        TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Replace')),
-      ]));
-    if (replace != true) return;
+    // Design page 30: say exactly what goes before clearing it.
+    final n = draft.breakpoints.length;
+    final cleared = [
+      if (n == 1) 'the breakpoint' else if (n > 1) 'the $n breakpoints',
+      if (draft.destination != null) 'the destination',
+    ].join(' and ');
+    final replace = await showConfirmSheet(context, title: 'Replace the stops you set?',
+      message: '"${route.name}" has its own stops. Using it clears $cleared you set.',
+      confirmLabel: 'Replace', cancelLabel: 'Keep my stops');
+    if (!replace) return;
   }
   draft.replace(destination: route.destination, breakpoints: route.breakpoints);
   road?.adopt(route.road);
@@ -98,7 +102,7 @@ class _RouteNameSheetState extends State<_RouteNameSheet> {
     child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Semantics(header: true, child: const Text('Save route', style: AppText.section)),
       const SizedBox(height: Space.xs),
-      const Text('Only you see your saved routes. Use one when you plan a ride.', style: AppText.muted),
+      Text('Only you see your saved routes. Use one when you plan a ride.', style: context.type.muted),
       const SizedBox(height: Space.lg),
       TextField(controller: _input, autofocus: true, textCapitalization: TextCapitalization.words,
         textInputAction: TextInputAction.done, onSubmitted: (_) => _submit(),
@@ -162,9 +166,9 @@ class _SavedRoutePickerState extends State<_SavedRoutePicker> {
               const SizedBox(width: Space.md),
               Expanded(child: ExcludeSemantics(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(route.name, style: AppText.label, maxLines: 1, overflow: TextOverflow.ellipsis),
-                Text(savedRouteSummary(route), style: AppText.caption),
+                Text(savedRouteSummary(route), style: context.type.caption),
               ]))),
-              const Icon(Icons.chevron_right, color: AppColors.iconMuted),
+              Icon(Icons.chevron_right, color: context.colors.iconMuted),
             ]))),
       ]),
     );

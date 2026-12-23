@@ -6,9 +6,11 @@ import '../main.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/member_avatar.dart';
+import '../widgets/motion.dart';
 import '../widgets/ride_art.dart';
 import '../widgets/ride_row.dart';
 import '../widgets/road_sign.dart';
+import '../widgets/sheets.dart';
 import 'create_ride_screen.dart';
 import 'ride_screen.dart';
 
@@ -105,7 +107,8 @@ class _CommunityScreenState extends State<CommunityScreen> {
 
   Future<void> _editDescription() async {
     final saved = await showModalBottomSheet<String?>(context: context, isScrollControlled: true, useSafeArea: true,
-      builder: (_) => _DescriptionSheet(communityId: widget.community.id, initial: _description ?? ''));
+      sheetAnimationStyle: Motion.sheetFor(context),
+      builder: (_) => _DescriptionSheet(communityId: widget.community.id, name: widget.community.name, initial: _description ?? ''));
     if (saved == null || !mounted) return;
     setState(() => _description = saved.isEmpty ? null : saved);
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(saved.isEmpty ? 'Description removed.' : 'Description saved.')));
@@ -154,8 +157,9 @@ class _CommunityScreenState extends State<CommunityScreen> {
     return Scaffold(body: RefreshIndicator(onRefresh: _load, child: ListView(padding: EdgeInsets.zero, children: [
       HeroHeader(seed: widget.community.id, height: 170, onBack: () => Navigator.of(context).pop(), menu: PopupMenuButton<String>(
         tooltip: 'More',
-        icon: const Icon(Icons.more_vert, color: AppColors.text),
-        style: IconButton.styleFrom(backgroundColor: Colors.white.withValues(alpha: 0.92), minimumSize: const Size(44, 44)),
+        icon: const Icon(Icons.more_vert, color: Colors.white),
+        // The same dark glass disc as Back over the art (RoundIcon).
+        style: IconButton.styleFrom(backgroundColor: AppColors.night.withValues(alpha: 0.55), minimumSize: const Size(44, 44)),
         onSelected: (value) => switch (value) { 'plan' => _createRide(), 'describe' => _editDescription(), _ => _load() },
         itemBuilder: (_) => [
           if (role.canManage) const PopupMenuItem(value: 'plan', child: Text('Plan a ride')),
@@ -175,9 +179,9 @@ class _CommunityScreenState extends State<CommunityScreen> {
           const SizedBox(height: Space.xs),
           Wrap(spacing: Space.sm, runSpacing: Space.xs, crossAxisAlignment: WrapCrossAlignment.center, children: [
             Row(mainAxisSize: MainAxisSize.min, children: [
-              const Icon(Icons.people_outline, size: 16, color: AppColors.textMuted),
+              Icon(Icons.people_outline, size: 16, color: context.colors.textMuted),
               const SizedBox(width: Space.xs),
-              Text(count == null ? role.label : members(count), style: AppText.muted.copyWith(fontSize: 12)),
+              Text(count == null ? role.label : members(count), style: context.type.muted.copyWith(fontSize: 12)),
             ]),
             // A status label, not a disabled button (4.10).
             StatusChip(label: 'Joined', icon: Icons.check, semanticLabel: 'Joined. You are a ${role.label} of this community'),
@@ -235,7 +239,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
           ? _ViewAll(onTap: () => setState(() => _tab = _CommunityTab.rides)) : null),
       const SizedBox(height: Space.xs),
       ..._rideStates(),
-      for (final ride in next) RideRow(ride: ride, onTap: () => _openRide(ride.id), divider: ride != next.last),
+      for (final (index, ride) in next.indexed) RideRow(ride: ride, index: index, onTap: () => _openRide(ride.id), divider: ride != next.last),
       if (rides != null && upcoming.isEmpty) Padding(padding: EdgeInsets.only(top: next.isEmpty ? 0 : Space.md), child: InlineState(icon: Icons.calendar_today_outlined, title: 'No rides planned',
         message: role.canManage ? 'Plan the next ride for your group.' : 'Your leaders have not planned a ride yet.',
         actionLabel: role.canManage ? 'Plan' : null, onAction: _createRide)),
@@ -248,14 +252,14 @@ class _CommunityScreenState extends State<CommunityScreen> {
         onTap: () => _openRide(item.ride.id),
         semanticLabel: '${item.ride.title}, ${shortDate(item.at)}, ${item.text}',
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Container(width: 44, height: 44, decoration: BoxDecoration(color: AppColors.accentSoft, borderRadius: BorderRadius.circular(Radii.field)),
+          Container(width: 44, height: 44, decoration: BoxDecoration(color: context.colors.accentSoft, borderRadius: BorderRadius.circular(Radii.field)),
             child: Icon(item.icon, color: AppColors.brand)),
           const SizedBox(width: Space.md),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(item.ride.title, style: AppText.title),
-            Text('${shortDate(item.at)} · ${timeAgo(item.at)}', style: AppText.caption.copyWith(fontWeight: FontWeight.w400)),
+            Text('${shortDate(item.at)} · ${timeAgo(item.at)}', style: context.type.caption.copyWith(fontWeight: FontWeight.w400)),
             const SizedBox(height: Space.xs),
-            Text(item.text, style: AppText.muted.copyWith(color: AppColors.text)),
+            Text(item.text, style: context.type.muted.copyWith(color: context.colors.text)),
           ])),
         ]),
       )),
@@ -268,7 +272,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
       ..._rideStates(),
       if (rides != null && rides.isEmpty) InlineState(icon: Icons.calendar_today_outlined, title: 'No rides yet',
         message: role.canManage ? 'Plan the first ride for your group.' : 'Your leaders have not planned a ride yet.'),
-      for (final ride in rides ?? const <Ride>[]) RideRow(ride: ride, onTap: () => _openRide(ride.id)),
+      for (final (index, ride) in (rides ?? const <Ride>[]).indexed) RideRow(ride: ride, index: index, onTap: () => _openRide(ride.id)),
       if (_ridesCursor != null) const SizedBox(height: Space.md),
       if (_ridesCursor != null) OutlinedButton(onPressed: _loadingMore ? null : _loadMore, child: Text(_loadingMore ? 'Loading…' : 'More rides')),
     ];
@@ -284,13 +288,13 @@ class _CommunityScreenState extends State<CommunityScreen> {
       for (final member in members ?? const <Member>[])
         MemberRow(communityId: widget.community.id, member: member, you: member.accountId == me),
       if (_membersError != null && members != null) Padding(padding: const EdgeInsets.only(top: Space.sm),
-        child: Text(_membersError!.message, style: AppText.muted.copyWith(color: AppColors.dangerText))),
+        child: Text(_membersError!.message, style: context.type.muted.copyWith(color: context.colors.dangerText))),
       if (_membersCursor != null) Padding(padding: const EdgeInsets.only(top: Space.md), child: OutlinedButton(
         onPressed: _loadingMembers ? null : () => _loadMembers(more: true),
         child: Text(_loadingMembers ? 'Loading…' : 'More members'))),
       if (members != null) Padding(padding: const EdgeInsets.only(top: Space.md), child: Text(
         'Names and pictures come from each rider\'s own profile and are shown only to members of this community.',
-        style: AppText.caption.copyWith(fontWeight: FontWeight.w400, height: 1.4))),
+        style: context.type.caption.copyWith(fontWeight: FontWeight.w400, height: 1.4))),
     ];
   }
 
@@ -303,30 +307,30 @@ class _CommunityScreenState extends State<CommunityScreen> {
         InlineState.forError(_historyError!, title: 'Past rides could not be loaded', onRetry: _load),
       if (stats != null) OutlineCard(padding: const EdgeInsets.symmetric(vertical: Space.lg), child: IntrinsicHeight(child: Row(children: [
         _Stat(value: '${stats.completedRides}', label: stats.completedRides == 1 ? 'Ride' : 'Rides'),
-        const VerticalDivider(width: 1, color: AppColors.border),
+        VerticalDivider(width: 1, color: context.colors.border),
         _Stat(value: duration(stats.totalDurationSeconds), label: 'Riding time'),
       ]))),
       if (stats != null) const SizedBox(height: Space.lg),
       if (history != null && history.isEmpty) const InlineState(icon: Icons.history, title: 'No past rides yet',
         message: 'Rides you join here show up once they finish.'),
-      for (final entry in history ?? const <RideHistoryEntry>[]) Padding(padding: const EdgeInsets.only(bottom: Space.md), child: OutlineCard(
+      for (final (index, entry) in (history ?? const <RideHistoryEntry>[]).indexed) Padding(padding: const EdgeInsets.only(bottom: Space.md), child: OutlineCard(
         onTap: () => _openRide(entry.ride.id),
         semanticLabel: 'Completed ${entry.ride.title}, ${rideWhen(entry.ride.endedAt!)}, ${duration(entry.durationSeconds)}'
             '${entry.distanceMeters == null ? '' : ', ${km(entry.distanceMeters! / 1000)}'}',
         child: Row(children: [
-          RidePlate(ride: entry.ride, size: 48),
+          RidePlate(ride: entry.ride, size: 48, listIndex: index),
           const SizedBox(width: Space.md),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(entry.ride.title, style: AppText.section.copyWith(fontSize: 20, height: 1.1)),
-            Text(rideWhen(entry.ride.endedAt!), style: AppText.muted),
+            Text(rideWhen(entry.ride.endedAt!), style: context.type.muted),
             Text([duration(entry.durationSeconds), if (entry.distanceMeters != null) km(entry.distanceMeters! / 1000),
               '${entry.breakpointCount} ${entry.breakpointCount == 1 ? 'breakpoint' : 'breakpoints'}'].join(' · '),
-              style: AppText.muted),
+              style: context.type.muted),
           ])),
-          const Icon(Icons.chevron_right, color: AppColors.iconMuted),
+          Icon(Icons.chevron_right, color: context.colors.iconMuted),
         ]),
       )),
-      if (history != null && history.isNotEmpty) const Text('Only rides you joined are listed here.', style: AppText.caption),
+      if (history != null && history.isNotEmpty) Text('Only rides you joined are listed here.', style: context.type.caption),
     ];
   }
 }
@@ -347,14 +351,16 @@ class _Stat extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Expanded(child: Column(children: [
     Text(value, style: AppText.figure.copyWith(fontSize: 28)),
-    Text(label, style: AppText.muted),
+    Text(label, style: context.type.muted),
   ]));
 }
 
-/// Writes the community description. Pops with the saved text, '' when it was cleared, or null when nothing was saved.
+/// Writes the community description (design page 22). Pops with the saved text, '' when it was cleared, or null when
+/// nothing was saved.
 class _DescriptionSheet extends StatefulWidget {
-  const _DescriptionSheet({required this.communityId, required this.initial});
+  const _DescriptionSheet({required this.communityId, required this.name, required this.initial});
   final String communityId;
+  final String name;
   final String initial;
 
   @override
@@ -374,10 +380,11 @@ class _DescriptionSheetState extends State<_DescriptionSheet> {
     super.dispose();
   }
 
-  Future<void> _save() async {
+  /// Saves [text]; an empty description removes it, as the server allows.
+  Future<void> _save(String text) async {
     setState(() { _saving = true; _error = null; });
     try {
-      final saved = await AuthScope.read(context).api.setCommunityDescription(widget.communityId, _text.text);
+      final saved = await AuthScope.read(context).api.setCommunityDescription(widget.communityId, text);
       if (mounted) Navigator.of(context).pop(saved ?? '');
     } on ApiException catch (error) {
       if (mounted) setState(() { _saving = false; _error = error.message; });
@@ -386,22 +393,37 @@ class _DescriptionSheetState extends State<_DescriptionSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.colors;
     final length = _text.text.trim().characters.length;
+    final tooLong = length > maxLength;
     return Padding(
-      padding: EdgeInsets.fromLTRB(Space.xl, Space.xl, Space.xl, Space.xl + MediaQuery.viewInsetsOf(context).bottom),
-      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Semantics(header: true, child: const Text('Community description', style: AppText.section)),
-        const SizedBox(height: Space.xs),
-        const Text('Every member sees this under the community name.', style: AppText.muted),
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: SheetBody(children: [
+        const SizedBox(height: Space.xl),
+        SheetTitle('About ${widget.name}'),
         const SizedBox(height: Space.lg),
-        TextField(controller: _text, autofocus: true, minLines: 3, maxLines: 6, enabled: !_saving,
+        Text('Description', style: AppText.label.copyWith(color: c.text)),
+        const SizedBox(height: Space.sm),
+        TextField(controller: _text, autofocus: true, minLines: 4, maxLines: 6, enabled: !_saving,
           textCapitalization: TextCapitalization.sentences,
           onChanged: (_) => setState(() {}),
-          decoration: InputDecoration(hintText: 'What is this community about?', errorText: _error,
-            counterText: '$length / $maxLength')),
+          decoration: InputDecoration(hintText: 'What is this community about?', errorText: _error)),
+        const SizedBox(height: Space.sm),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: Text('Every member can see this', style: context.type.caption)),
+          const SizedBox(width: Space.md),
+          // The limit stays in view; past it, the count turns red and Save waits.
+          Semantics(liveRegion: tooLong, label: '$length of $maxLength characters${tooLong ? ', too long' : ''}',
+            excludeSemantics: true, child: Text('$length of $maxLength',
+              style: context.type.caption.copyWith(color: tooLong ? c.dangerText : c.text, fontWeight: FontWeight.w700))),
+        ]),
         const SizedBox(height: Space.lg),
-        FilledButton(onPressed: _saving || length > maxLength ? null : _save,
-          child: Text(_saving ? 'Saving…' : length == 0 && widget.initial.isNotEmpty ? 'Remove description' : 'Save')),
+        FilledButton(onPressed: _saving || tooLong ? null : () => _save(_text.text), child: Text(_saving ? 'Saving…' : 'Save')),
+        if (widget.initial.isNotEmpty) ...[
+          const SizedBox(height: Space.md),
+          FilledButton(onPressed: _saving ? null : () => _save(''), style: GButtons.danger(context),
+            child: const Text('Remove description')),
+        ],
       ]),
     );
   }

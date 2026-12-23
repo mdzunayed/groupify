@@ -53,7 +53,7 @@ class _MemberAvatarState extends State<MemberAvatar> {
     return ExcludeSemantics(child: FutureBuilder<Uint8List?>(future: loading, builder: (context, snapshot) {
       final bytes = snapshot.data;
       if (bytes == null) return fallback;
-      return CircleAvatar(radius: widget.radius, backgroundColor: AppColors.accentSoft, foregroundImage: MemoryImage(bytes),
+      return CircleAvatar(radius: widget.radius, backgroundColor: context.colors.accentSoft, foregroundImage: MemoryImage(bytes),
         child: fallback.child);
     }));
   }
@@ -123,7 +123,7 @@ class MemberRow extends StatelessWidget {
         const SizedBox(width: Space.md),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(name, style: AppText.label.copyWith(fontSize: 14), maxLines: 1, overflow: TextOverflow.ellipsis),
-          Text(role, style: AppText.muted.copyWith(fontSize: 12), maxLines: 1, overflow: TextOverflow.ellipsis),
+          Text(role, style: context.type.muted.copyWith(fontSize: 12), maxLines: 1, overflow: TextOverflow.ellipsis),
         ])),
       ]))));
   }

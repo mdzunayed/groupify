@@ -8,6 +8,7 @@ import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/ride_art.dart';
 import '../widgets/road_sign.dart';
+import '../widgets/sheets.dart';
 import 'ride_screen.dart';
 import 'shell.dart';
 
@@ -29,6 +30,13 @@ class _RidesScreenState extends State<RidesScreen> {
   bool _loading = true;
   bool _searching = false;
   String _query = '';
+  final _search = TextEditingController();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
   @override
   void didChangeDependencies() {
@@ -52,24 +60,30 @@ class _RidesScreenState extends State<RidesScreen> {
     _ => ride.scheduledFor == null ? 'Starts when the group is ready' : clockTime(ride.scheduledFor!),
   };
 
+  /// The cards of one tab, or of every tab while searching (design page 25).
+  List<_Card> _cards(RiderOverview overview, {required bool all}) => [
+    if (all || _filter == RidesFilter.upcoming)
+      for (final r in overview.upcoming) (ride: r.ride, community: r.community, when: _when(r.ride), detail: r.community.name),
+    if (!all && _filter == RidesFilter.mine)
+      for (final r in overview.upcoming.where((r) => r.ride.yours))
+        (ride: r.ride, community: r.community, when: _when(r.ride), detail: r.community.name),
+    if (all || _filter == RidesFilter.past)
+      // A finished ride's day, how long it took and, when it was recorded, how far the rider went (ADR-077).
+      for (final h in overview.history) (ride: h.entry.ride, community: h.community,
+        when: [shortDate(h.entry.ride.endedAt ?? h.entry.ride.instant), duration(h.entry.durationSeconds),
+          if (h.entry.distanceMeters != null) km(h.entry.distanceMeters! / 1000)].join(' · '),
+        detail: h.community.name),
+  ];
+
+  void _closeSearch() => setState(() { _searching = false; _query = ''; _search.clear(); });
+
   @override
   Widget build(BuildContext context) {
     final overview = _overview;
-    final cards = <({Ride ride, Community community, String when, String detail})>[
-      if (overview != null && _filter == RidesFilter.upcoming)
-        for (final r in overview.upcoming) (ride: r.ride, community: r.community, when: _when(r.ride), detail: r.community.name),
-      if (overview != null && _filter == RidesFilter.mine)
-        for (final r in overview.upcoming.where((r) => r.ride.yours))
-          (ride: r.ride, community: r.community, when: _when(r.ride), detail: r.community.name),
-      if (overview != null && _filter == RidesFilter.past)
-        // A finished ride's day, how long it took and, when it was recorded, how far the rider went (ADR-077).
-        for (final h in overview.history) (ride: h.entry.ride, community: h.community,
-          when: [shortDate(h.entry.ride.endedAt ?? h.entry.ride.instant), duration(h.entry.durationSeconds),
-            if (h.entry.distanceMeters != null) km(h.entry.distanceMeters! / 1000)].join(' · '),
-          detail: h.community.name),
-    ];
-    final filter = _query.trim().toLowerCase();
-    final visible = filter.isEmpty ? cards
+    final query = _query.trim();
+    final filter = query.toLowerCase();
+    final cards = overview == null ? const <_Card>[] : _cards(overview, all: _searching);
+    final visible = !_searching ? cards : filter.isEmpty ? const <_Card>[]
         : cards.where((c) => '${c.ride.title} ${c.community.name}'.toLowerCase().contains(filter)).toList();
     final empty = switch (_filter) {
       RidesFilter.upcoming => ('No upcoming rides', 'Rides planned in your communities will show up here.'),
@@ -78,41 +92,65 @@ class _RidesScreenState extends State<RidesScreen> {
     };
 
     return PageBody(onRefresh: _load, children: [
-      ScreenTitle('Rides', actions: [
-        HeaderIcon(icon: _searching ? Icons.close : Icons.search, label: _searching ? 'Close search' : 'Search rides',
-          onPressed: () => setState(() { _searching = !_searching; _query = ''; })),
-      ]),
-      SegmentTabs<RidesFilter>(value: _filter, onChanged: (value) => setState(() => _filter = value), options: const [
-        (RidesFilter.upcoming, 'Upcoming'), (RidesFilter.mine, 'My Rides'), (RidesFilter.past, 'Past'),
-      ]),
-      if (_searching) TextField(autofocus: true, onChanged: (value) => setState(() => _query = value),
-        decoration: const InputDecoration(hintText: 'Search by ride or community', prefixIcon: Icon(Icons.search))),
+      if (_searching) ...[
+        // Design page 25: the search takes the title's place, and looks through every tab at once.
+        Row(children: [
+          IconButton(onPressed: _closeSearch, tooltip: 'Close search', icon: const Icon(Icons.arrow_back),
+            style: IconButton.styleFrom(minimumSize: const Size(44, 44))),
+          const SizedBox(width: Space.xs),
+          Expanded(child: TextField(controller: _search, autofocus: true, textInputAction: TextInputAction.search,
+            onChanged: (value) => setState(() => _query = value),
+            decoration: InputDecoration(hintText: 'Search by ride or community', filled: true,
+              fillColor: context.colors.surfaceMuted, prefixIcon: const Icon(Icons.search),
+              suffixIcon: _query.isEmpty ? null : IconButton(tooltip: 'Clear search', icon: const Icon(Icons.close),
+                onPressed: () => setState(() { _query = ''; _search.clear(); })),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: BorderSide.none),
+              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(999), borderSide: BorderSide.none),
+              focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(999),
+                borderSide: const BorderSide(color: AppColors.brand, width: 2))))),
+        ]),
+        if (overview != null && filter.isNotEmpty) Semantics(liveRegion: true, child: Align(alignment: AlignmentDirectional.centerStart, child: Text(
+          visible.isEmpty ? 'No rides match “$query”.' : '${visible.length} ${visible.length == 1 ? 'ride matches' : 'rides match'} “$query”',
+          style: context.type.muted.copyWith(fontWeight: FontWeight.w600)))),
+      ] else ...[
+        ScreenTitle('Rides', actions: [
+          HeaderIcon(icon: Icons.search, label: 'Search rides', onPressed: () => setState(() => _searching = true)),
+        ]),
+        SegmentTabs<RidesFilter>(value: _filter, onChanged: (value) => setState(() => _filter = value), options: const [
+          (RidesFilter.upcoming, 'Upcoming'), (RidesFilter.mine, 'My Rides'), (RidesFilter.past, 'Past'),
+        ]),
+      ],
       if (_loading && overview == null) const InlineState(kind: StateKind.loading, title: 'Loading your rides…'),
       if (_error != null && overview == null) InlineState.forError(_error!, title: 'Rides could not be loaded', onRetry: _load),
       if (overview?.partial ?? false)
         InlineState(kind: StateKind.error, title: 'Some communities did not load', message: 'Rides from those communities are missing.',
           actionLabel: 'Retry', onAction: _load),
-      for (final card in visible) _RideCard(ride: card.ride, when: card.when,
+      for (final (index, card) in visible.indexed) _RideCard(ride: card.ride, when: card.when, index: index,
         // "18 joined" ("18 going" for a planned ride) as in the design; the green tick says when the rider is one of them.
         detail: [?(joinedCount(card.ride) ?? (card.ride.joined ? 'Joined' : card.ride.going ? 'Going' : null)), card.detail].join(' · '),
         onTap: () async {
           await Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<void>(builder: (_) => RideScreen(community: card.community, rideId: card.ride.id)));
           if (mounted) _load();
         }),
-      if (overview != null && cards.isEmpty)
+      if (!_searching && overview != null && cards.isEmpty)
         InlineState(icon: _filter == RidesFilter.past ? Icons.history : Icons.calendar_today_outlined, title: empty.$1, message: empty.$2,
           actionLabel: _filter == RidesFilter.past ? null : 'Groups', onAction: () => ShellScope.of(context).select(AppTab.groups)),
-      if (cards.isNotEmpty && filter.isNotEmpty && visible.isEmpty) Text('No rides match “${_query.trim()}”.', style: AppText.muted),
+      // Search has no server behind it: it says what it covers.
+      if (_searching && overview != null) const NoteBox(icon: Icons.info_outline,
+        text: 'Search covers the rides already loaded on this phone.'),
       if (overview?.moreCommunities ?? false)
-        const Text('Showing rides from your first 10 communities. Open a community in Groups to see the rest.', style: AppText.muted),
+        Text('Showing rides from your first 10 communities. Open a community in Groups to see the rest.', style: context.type.muted),
     ]);
   }
 }
 
+typedef _Card = ({Ride ride, Community community, String when, String detail});
+
 /// A ride card (design page 20): the date plate (or NOW LIVE), the name, its time, who is going and its road scene.
 class _RideCard extends StatelessWidget {
-  const _RideCard({required this.ride, required this.when, required this.detail, required this.onTap});
+  const _RideCard({required this.ride, required this.when, required this.detail, required this.onTap, required this.index});
   final Ride ride;
+  final int index;
   final String when;
   final String detail;
   final VoidCallback onTap;
@@ -122,7 +160,7 @@ class _RideCard extends StatelessWidget {
     return OutlineCard(onTap: onTap, semanticLabel: '${ride.title}, ${plateLabel(ride)}, $when, '
         '${ride.joined ? 'you joined, ' : ride.going ? "you're going, " : ''}$detail',
         padding: const EdgeInsets.all(Space.sm + 2), child: Row(children: [
-      RidePlate(ride: ride, size: 52),
+      RidePlate(ride: ride, size: 52, listIndex: index),
       const SizedBox(width: Space.md),
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(ride.title, style: AppText.section.copyWith(fontSize: 21, height: 1.1), maxLines: 2, overflow: TextOverflow.ellipsis),
@@ -130,8 +168,8 @@ class _RideCard extends StatelessWidget {
         Text(when, style: AppText.label.copyWith(fontSize: 13), maxLines: 2, overflow: TextOverflow.ellipsis),
         const SizedBox(height: 2),
         Row(children: [
-          if (ride.yours) const Padding(padding: EdgeInsets.only(right: Space.xs), child: Icon(Icons.check, size: 16, color: AppColors.successText)),
-          Expanded(child: Text(detail, style: AppText.muted.copyWith(fontSize: 12), maxLines: 2, overflow: TextOverflow.ellipsis)),
+          if (ride.yours) Padding(padding: EdgeInsets.only(right: Space.xs), child: Icon(Icons.check, size: 16, color: context.colors.successText)),
+          Expanded(child: Text(detail, style: context.type.muted.copyWith(fontSize: 12), maxLines: 2, overflow: TextOverflow.ellipsis)),
         ]),
       ])),
       const SizedBox(width: Space.sm),

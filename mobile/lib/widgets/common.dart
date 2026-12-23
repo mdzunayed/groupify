@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/api_client.dart';
@@ -125,9 +126,9 @@ class HeaderIcon extends StatelessWidget {
   final VoidCallback? onPressed;
 
   @override
-  Widget build(BuildContext context) => IconButton(onPressed: onPressed, tooltip: label, iconSize: 22, color: AppColors.text,
-    style: IconButton.styleFrom(backgroundColor: AppColors.surfaceMuted, disabledBackgroundColor: AppColors.surfaceMuted,
-      disabledForegroundColor: AppColors.iconMuted, fixedSize: const Size(44, 44), minimumSize: const Size(44, 44)),
+  Widget build(BuildContext context) => IconButton(onPressed: onPressed, tooltip: label, iconSize: 22, color: context.colors.text,
+    style: IconButton.styleFrom(backgroundColor: context.colors.surfaceMuted, disabledBackgroundColor: context.colors.surfaceMuted,
+      disabledForegroundColor: context.colors.iconMuted, fixedSize: const Size(44, 44), minimumSize: const Size(44, 44)),
     icon: Icon(icon, semanticLabel: label));
 }
 
@@ -142,7 +143,7 @@ class SegmentTabs<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(Space.xs),
-      decoration: BoxDecoration(color: AppColors.surfaceMuted, borderRadius: BorderRadius.circular(Radii.field)),
+      decoration: BoxDecoration(color: context.colors.surfaceMuted, borderRadius: BorderRadius.circular(Radii.field)),
       child: Row(children: [
         for (final (option, label) in options)
           Expanded(child: Semantics(selected: option == value, button: true, child: GestureDetector(
@@ -152,11 +153,11 @@ class SegmentTabs<T> extends StatelessWidget {
               duration: const Duration(milliseconds: 180),
               constraints: const BoxConstraints(minHeight: 44),
               alignment: Alignment.center,
-              decoration: BoxDecoration(color: option == value ? AppColors.ink : Colors.transparent, borderRadius: BorderRadius.circular(Radii.field - 4)),
+              decoration: BoxDecoration(color: option == value ? context.colors.ink : Colors.transparent, borderRadius: BorderRadius.circular(Radii.field - 4)),
               // A label too long for its third, such as "Participants (18)", is made a little smaller rather than cut off.
               padding: const EdgeInsets.symmetric(horizontal: Space.xs, vertical: Space.sm),
               child: FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1, style: TextStyle(fontFamily: AppText.sans, fontSize: 14,
-                fontWeight: FontWeight.w700, color: option == value ? Colors.white : AppColors.textMuted))),
+                fontWeight: FontWeight.w700, color: option == value ? context.colors.onInk : context.colors.textMuted))),
             ),
           ))),
       ]),
@@ -167,17 +168,20 @@ class SegmentTabs<T> extends StatelessWidget {
 /// Bordered white card with the design's 20 radius.
 class OutlineCard extends StatelessWidget {
   const OutlineCard({super.key, required this.child, this.onTap, this.padding = const EdgeInsets.all(Space.md), this.semanticLabel,
-    this.color = AppColors.surface, this.borderColor = AppColors.border});
+    this.color, this.borderColor});
   final Widget child;
   final VoidCallback? onTap;
   final EdgeInsets padding;
   final String? semanticLabel;
-  final Color color, borderColor;
+
+  /// The card and its edge: surface and border by default.
+  final Color? color, borderColor;
 
   @override
   Widget build(BuildContext context) {
-    final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.card), side: BorderSide(color: borderColor));
-    return Semantics(container: true, label: semanticLabel, button: onTap != null, child: Material(color: color, shape: shape, clipBehavior: Clip.antiAlias,
+    final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.card),
+      side: BorderSide(color: borderColor ?? context.colors.border));
+    return Semantics(container: true, label: semanticLabel, button: onTap != null, child: Material(color: color ?? context.colors.surface, shape: shape, clipBehavior: Clip.antiAlias,
       child: InkWell(onTap: onTap, child: Padding(padding: padding, child: child))));
   }
 }
@@ -213,10 +217,10 @@ class InlineState extends StatelessWidget {
     final ended = _sessionEnded;
     final kind = ended ? StateKind.sessionEnded : this.kind;
     final (background, foreground, iconColor, defaultIcon) = switch (kind) {
-      StateKind.loading => (AppColors.surfaceMuted, AppColors.text, AppColors.textMuted, Icons.schedule),
-      StateKind.empty => (AppColors.accentSoft, AppColors.brandText, AppColors.brand, Icons.route),
-      StateKind.error => (AppColors.noticeBackground, AppColors.noticeText, AppColors.noticeText, Icons.wifi_off_rounded),
-      StateKind.sessionEnded => (AppColors.noticeBackground, AppColors.noticeText, AppColors.noticeText, Icons.lock_outline),
+      StateKind.loading => (context.colors.surfaceMuted, context.colors.text, context.colors.textMuted, Icons.schedule),
+      StateKind.empty => (context.colors.accentSoft, context.colors.brandText, AppColors.brand, Icons.route),
+      StateKind.error => (context.colors.noticeBackground, context.colors.noticeText, context.colors.noticeText, Icons.wifi_off_rounded),
+      StateKind.sessionEnded => (context.colors.noticeBackground, context.colors.noticeText, context.colors.noticeText, Icons.lock_outline),
     };
     final title = ended ? 'Your session ended' : this.title;
     final message = ended ? 'Sign in again to carry on. Nothing you saved is lost.' : this.message ?? failure?.message;
@@ -230,13 +234,13 @@ class InlineState extends StatelessWidget {
       decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(Radii.button)),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Padding(padding: const EdgeInsets.only(top: 1), child: kind == StateKind.loading
-            ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.4, color: AppColors.textMuted))
+            ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.4, color: context.colors.textMuted))
             : Icon(ended ? Icons.lock_outline : icon ?? defaultIcon, size: 20, color: iconColor)),
         const SizedBox(width: Space.md),
         Expanded(child: Semantics(liveRegion: kind == StateKind.error || ended, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(title, style: AppText.label.copyWith(fontSize: 14, color: kind == StateKind.loading ? AppColors.text : foreground)),
+          Text(title, style: AppText.label.copyWith(fontSize: 14, color: kind == StateKind.loading ? context.colors.text : foreground)),
           if (message != null) Padding(padding: const EdgeInsets.only(top: 2),
-            child: Text(message, style: AppText.muted.copyWith(color: AppColors.text))),
+            child: Text(message, style: context.type.muted.copyWith(color: context.colors.text))),
         ]))),
         if (actionLabel != null && onAction != null) ...[
           const SizedBox(width: Space.sm),
@@ -303,7 +307,97 @@ class HeroHeader extends StatelessWidget {
   }
 }
 
-/// A circular icon button: outlined on white pages, white over artwork, and raised on the night screens.
+/// How dark the fade behind a poster's white text is: night at 60%. Every poster has pure white in it (helmets, clouds,
+/// the sun), and white text over night at 60% on white still passes 4.5:1 (test/theme_test.dart checks every colour of
+/// every poster).
+const posterScrim = 0.6;
+
+/// A full-bleed road scene at the top of Home and Ride details (design pages 10–16 and 31): it runs behind the status bar,
+/// with white text on a dark fade, and the page's content sheet overlaps its bottom edge by [overlap].
+///
+/// The fade sits behind the text itself (a band under [top], a ramp into [bottom]), so it holds 4.5:1 however tall the
+/// text grows with large type.
+class Poster extends StatelessWidget {
+  const Poster({super.key, required this.asset, this.top, this.middle, required this.bottom, this.minHeight = 360,
+    this.overlap = Radii.poster, this.topScrim = true});
+
+  /// The poster SVG (see `RideArt.posterFor`).
+  final String asset;
+
+  /// Under the status bar: the greeting and bell, or back and more.
+  final Widget? top;
+
+  /// Below [top] on the art: the ride's plate.
+  final Widget? middle;
+
+  /// At the foot of the poster: the sign, the title and the line under it.
+  final Widget bottom;
+
+  /// The height of the poster below the status bar, before large text makes it taller.
+  final double minHeight;
+
+  /// How far the content sheet below rides up over the poster.
+  final double overlap;
+
+  /// Whether [top] sits on a dark band. Text there needs it; glass buttons alone (Ride details) leave the sky clear.
+  final bool topScrim;
+
+  @override
+  Widget build(BuildContext context) {
+    final status = MediaQuery.paddingOf(context).top;
+    final dim = AppColors.night.withValues(alpha: posterScrim);
+    // Buttons, signs and the title stay separate for screen readers rather than merging into one node.
+    return AnnotatedRegion<SystemUiOverlayStyle>(value: SystemUiOverlayStyle.light, child: Semantics(container: true,
+      explicitChildNodes: true, child: ClipRect(child: Stack(children: [
+      Positioned.fill(child: ColoredBox(color: AppColors.nightCard,
+        child: BrandArt(asset, alignment: Alignment.bottomCenter))),
+      ConstrainedBox(constraints: BoxConstraints(minHeight: minHeight + status, minWidth: double.infinity),
+        child: IntrinsicHeight(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (top == null) SizedBox(height: status)
+          else if (!topScrim) Padding(padding: EdgeInsets.fromLTRB(Space.lgPlus, status + Space.sm, Space.lgPlus, Space.sm), child: top)
+          else ...[
+            ColoredBox(color: dim, child: Padding(padding: EdgeInsets.fromLTRB(Space.lgPlus, status + Space.sm, Space.lgPlus, Space.sm),
+              child: top)),
+            _Fade(from: dim, to: Colors.transparent, height: Space.xl),
+          ],
+          if (middle != null) Padding(padding: const EdgeInsets.symmetric(horizontal: Space.lgPlus), child: Align(
+            alignment: Alignment.centerLeft, child: middle)),
+          const Spacer(),
+          _Fade(from: Colors.transparent, to: dim, height: 64),
+          DecoratedBox(
+            decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
+              colors: [dim, AppColors.night.withValues(alpha: 0.9)])),
+            child: Padding(padding: EdgeInsets.fromLTRB(Space.lgPlus, 0, Space.lgPlus, Space.lg + overlap), child: bottom)),
+        ]))),
+    ]))));
+  }
+}
+
+class _Fade extends StatelessWidget {
+  const _Fade({required this.from, required this.to, required this.height});
+  final Color from, to;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(height: height, child: DecoratedBox(decoration: BoxDecoration(
+    gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [from, to]))));
+}
+
+/// The page content under a [Poster]: a surface with 28 px top corners that rides up over the poster's foot.
+class PosterSheet extends StatelessWidget {
+  const PosterSheet({super.key, required this.child, this.overlap = Radii.poster});
+  final Widget child;
+  final double overlap;
+
+  @override
+  Widget build(BuildContext context) => Transform.translate(offset: Offset(0, -overlap), child: DecoratedBox(
+    decoration: BoxDecoration(color: context.colors.surface,
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(Radii.poster))),
+    child: child));
+}
+
+/// A circular icon button: outlined on the page, a dark glass disc over artwork (the same in both themes, design pages 10
+/// and 31), and raised on the night screens.
 class RoundIcon extends StatelessWidget {
   const RoundIcon({super.key, required this.icon, required this.label, required this.onPressed, this.translucent = false,
     this.night = false, this.size = 44});
@@ -316,11 +410,12 @@ class RoundIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final background = night ? AppColors.nightRaised : translucent ? Colors.white.withValues(alpha: 0.92) : AppColors.surface;
-    final foreground = onPressed == null ? (night ? AppColors.nightMuted : AppColors.iconMuted) : night ? Colors.white : AppColors.text;
-    return Semantics(button: true, label: label, excludeSemantics: true, child: Material(
+    final background = night ? AppColors.nightRaised : translucent ? AppColors.night.withValues(alpha: 0.55) : context.colors.surface;
+    final onDark = night || translucent;
+    final foreground = onPressed == null ? (onDark ? AppColors.nightMuted : context.colors.iconMuted) : onDark ? Colors.white : context.colors.text;
+    return Semantics(container: true, button: true, label: label, excludeSemantics: true, child: Material(
       color: background,
-      shape: CircleBorder(side: translucent ? BorderSide.none : BorderSide(color: night ? AppColors.nightBorder : AppColors.border)),
+      shape: CircleBorder(side: translucent ? BorderSide.none : BorderSide(color: night ? AppColors.nightBorder : context.colors.border)),
       clipBehavior: Clip.antiAlias,
       child: InkWell(onTap: onPressed, child: SizedBox(width: size, height: size, child: Icon(icon, size: 22, color: foreground))),
     ));
@@ -340,15 +435,15 @@ class ChipTabs<T> extends StatelessWidget {
       for (final (option, label) in options) Padding(padding: const EdgeInsets.only(right: Space.sm), child: Semantics(
         selected: option == value, button: true, excludeSemantics: true, label: label,
         child: Material(
-          color: option == value ? AppColors.ink : AppColors.surface,
-          shape: StadiumBorder(side: BorderSide(color: option == value ? AppColors.ink : AppColors.border)),
+          color: option == value ? context.colors.ink : context.colors.surface,
+          shape: StadiumBorder(side: BorderSide(color: option == value ? context.colors.ink : context.colors.border)),
           clipBehavior: Clip.antiAlias,
           child: InkWell(onTap: () { if (option != value) onChanged(option); }, child: Container(
             constraints: const BoxConstraints(minHeight: 44),
             alignment: Alignment.center,
             padding: const EdgeInsets.symmetric(horizontal: Space.lg),
             child: Text(label, style: TextStyle(fontFamily: AppText.sans, fontSize: 14, fontWeight: FontWeight.w700,
-              color: option == value ? Colors.white : AppColors.text)),
+              color: option == value ? context.colors.onInk : context.colors.text)),
           )),
         ),
       )),
@@ -374,7 +469,7 @@ class SubHeading extends StatelessWidget {
 
 /// A dashed rounded outline, for locked tiles, unsent messages and "Add Breakpoint".
 class DashedBorder extends CustomPainter {
-  const DashedBorder({this.color = AppColors.iconMuted, this.radius = Radii.card, this.dash = 4, this.gap = 3, this.width = 1.2});
+  const DashedBorder({required this.color, this.radius = Radii.card, this.dash = 4, this.gap = 3, this.width = 1.2});
   final Color color;
   final double radius, dash, gap, width;
 
@@ -410,9 +505,9 @@ class QuickAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (background, foreground, iconColor, border) = locked
-        ? (AppColors.surfaceMuted, AppColors.text, AppColors.text, null)
+        ? (context.colors.surfaceMuted, context.colors.text, context.colors.text, null)
         : switch (tone) {
-            QuickTone.plain => (AppColors.surface, AppColors.text, AppColors.brand, AppColors.border),
+            QuickTone.plain => (context.colors.surface, context.colors.text, AppColors.brand, context.colors.border),
             QuickTone.ptt => (AppColors.brand, Colors.white, Colors.white, AppColors.brand),
             QuickTone.sos => (AppColors.sos, Colors.white, Colors.white, AppColors.sos),
           };
@@ -422,7 +517,7 @@ class QuickAction extends StatelessWidget {
         side: border == null ? BorderSide.none : BorderSide(color: border)),
       clipBehavior: Clip.antiAlias,
       child: InkWell(onTap: onTap, child: CustomPaint(
-        foregroundPainter: locked ? const DashedBorder() : null,
+        foregroundPainter: locked ? DashedBorder(color: context.colors.iconMuted) : null,
         child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 76), child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: Space.xs, vertical: Space.md),
           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -437,8 +532,8 @@ class QuickAction extends StatelessWidget {
       clipBehavior: Clip.none, fit: StackFit.passthrough, children: [
         tile,
         if (locked) Positioned(top: -8, right: -6, child: Container(width: 24, height: 24, alignment: Alignment.center,
-          decoration: BoxDecoration(color: AppColors.surface, shape: BoxShape.circle, border: Border.all(color: AppColors.iconMuted)),
-          child: const Icon(Icons.lock_outline, size: 13, color: AppColors.text))),
+          decoration: BoxDecoration(color: context.colors.surface, shape: BoxShape.circle, border: Border.all(color: context.colors.iconMuted)),
+          child: Icon(Icons.lock_outline, size: 13, color: context.colors.text))),
       ]));
   }
 }
@@ -488,12 +583,12 @@ class MenuRow extends StatelessWidget {
       onTap: onTap,
       child: Container(
         constraints: const BoxConstraints(minHeight: 56),
-        decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: AppColors.border))),
+        decoration: BoxDecoration(border: Border(bottom: BorderSide(color: context.colors.border))),
         child: Row(children: [
-          Icon(icon, size: 22, color: !enabled ? AppColors.textMuted : danger ? AppColors.dangerText : AppColors.text),
+          Icon(icon, size: 22, color: !enabled ? context.colors.textMuted : danger ? context.colors.dangerText : context.colors.text),
           const SizedBox(width: Space.lg),
-          Expanded(child: Text(label, style: AppText.title.copyWith(color: !enabled ? AppColors.textMuted : danger ? AppColors.dangerText : AppColors.text))),
-          if (detail != null) Text(detail!, style: AppText.muted) else const Icon(Icons.chevron_right, color: AppColors.iconMuted),
+          Expanded(child: Text(label, style: AppText.title.copyWith(color: !enabled ? context.colors.textMuted : danger ? context.colors.dangerText : context.colors.text))),
+          if (detail != null) Text(detail!, style: context.type.muted) else Icon(Icons.chevron_right, color: context.colors.iconMuted),
         ]),
       ),
     ));

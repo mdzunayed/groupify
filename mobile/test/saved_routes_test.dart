@@ -143,7 +143,12 @@ void main() {
     expect(find.text('To Lakeview Point · Saved Dec 16'), findsOneWidget);
     await tester.tap(find.byTooltip('Delete Cafe run'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Keep'));
+    // Design page 58: the route's name, what goes and what stays, Delete in soft red and Keep it as the way out.
+    expect(find.text('Delete Cafe run?'), findsOneWidget);
+    expect(find.text('It leaves your saved routes. Rides that already use it keep their route.'), findsOneWidget);
+    final delete = tester.widget<TextButton>(find.widgetWithText(TextButton, 'Delete'));
+    expect(delete.style?.backgroundColor?.resolve({}), GColors.light.dangerBackground);
+    await tester.tap(find.widgetWithText(TextButton, 'Keep it'));
     await tester.pumpAndSettle();
     expect(server.requests, isNot(contains('DELETE /v1/me/routes/$cafeRun')));
     await tester.tap(find.byTooltip('Delete Cafe run'));
@@ -172,8 +177,19 @@ void main() {
     expect(find.text('2 stops · 18 km by road'), findsOneWidget);
     await tester.tap(find.text('Sunday Hills Loop'));
     await tester.pumpAndSettle();
-    expect(find.text('Replace this route?'), findsOneWidget);
-    await tester.tap(find.text('Replace'));
+    // Design page 30: a sheet that says what would be cleared, with Keep my stops as the way out.
+    expect(find.text('Replace the stops you set?'), findsOneWidget);
+    expect(find.text('"Sunday Hills Loop" has its own stops. Using it clears the destination you set.'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, 'Keep my stops'));
+    await tester.pumpAndSettle();
+    expect(draft.destination?.latitude, 24.0, reason: 'keeping the stops changes nothing');
+    expect(draft.destination?.longitude, 90.0);
+    expect(draft.breakpoints, isEmpty);
+    await tester.tap(find.text('Use a saved route'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sunday Hills Loop'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Replace'));
     await tester.pumpAndSettle();
     expect(draft.destination?.name, 'Lakeview Point');
     expect(draft.breakpoints.map((stop) => stop.name), ['Riverside Cafe']);

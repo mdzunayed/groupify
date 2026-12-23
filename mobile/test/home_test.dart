@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -9,6 +10,8 @@ import 'package:groupify/screens/home_screen.dart';
 import 'package:groupify/screens/rides_screen.dart';
 import 'package:groupify/screens/shell.dart';
 import 'package:groupify/theme.dart';
+import 'package:groupify/widgets/common.dart';
+import 'package:groupify/widgets/sheets.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
@@ -83,24 +86,73 @@ void main() {
     expect(shell.creates, 0);
   });
 
-  testWidgets('locked PTT and SOS explain on tap that they turn on during a live ride (4.6)', (tester) async {
+  testWidgets('locked PTT and SOS open a sheet that says they work on live rides, with the emergency line (4.6, page 14)',
+      (tester) async {
     final seen = <String>[];
-    await open(tester, api(seen: seen));
+    final shell = await open(tester, api(seen: seen));
     final before = seen.length;
     expect(find.text('PTT and SOS turn on when you join a live ride. In an emergency, call your local emergency number.'),
       findsOneWidget);
 
     await tester.tap(find.text('SOS'));
-    await tester.pump();
-    expect(find.text('PTT and SOS turn on when you join a live ride. Find one in Rides.'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('SOS works on live rides'), findsOneWidget);
+    expect(find.text('It alerts the riders who joined the same live ride. You are not in one right now, so nobody would see it.'),
+      findsOneWidget);
+    expect(find.text('In an emergency, call your local emergency number.'), findsOneWidget);
     expect(seen.length, before, reason: 'a locked SOS sends nothing');
+    await tester.tap(find.widgetWithText(TextButton, 'Close'));
+    await tester.pumpAndSettle();
+    expect(find.text('SOS works on live rides'), findsNothing);
+    expect(shell.selected, isEmpty);
 
     await tester.tap(find.text('PTT'));
-    await tester.pump();
-    expect(find.text('PTT and SOS turn on when you join a live ride. Find one in Rides.'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('PTT works on live rides'), findsOneWidget);
+    expect(find.text('In an emergency, call your local emergency number.'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'See upcoming rides'));
+    await tester.pumpAndSettle();
+    expect(shell.selected, [AppTab.rides], reason: 'the way forward is a live ride from Rides');
+    expect(seen.length, before, reason: 'a locked PTT sends nothing');
+
     // Locked tiles keep their full-contrast label: nothing is faded.
     expect(find.byType(Opacity), findsNothing);
     expect(find.byIcon(Icons.lock_outline), findsNWidgets(2));
+  });
+
+  testWidgets('while rides load, Home keeps its shape with grey blocks and says it is loading (page 12)', (tester) async {
+    final pending = Completer<http.Response>();
+    final client = ApiClient(baseUrl: 'https://api.test', tokenProvider: () => 'token',
+      client: MockClient((request) => pending.future));
+    await tester.binding.setSurfaceSize(const Size(430, 1400));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(AuthScope(auth: AuthController(api: client), child: MaterialApp(theme: buildTheme(),
+      home: ShellScope(select: (tab, {RidesFilter? rides}) {}, child: const Scaffold(body: HomeScreen())))));
+    await tester.pump();
+    expect(find.bySemanticsLabel('Loading your rides…'), findsOneWidget);
+    expect(find.byType(SkeletonBlock), findsWidgets);
+    expect(find.text('Create Ride'), findsNothing, reason: 'the quick actions are grey blocks until rides load');
+    pending.complete(json({'statusCode': 503}, 503));
+    await tester.pumpAndSettle();
+    expect(find.byType(SkeletonBlock), findsNothing);
+    expect(find.text('Rides unavailable'), findsOneWidget);
+    expect(find.text('Create Ride'), findsOneWidget);
+  });
+
+  testWidgets('the poster runs behind the status bar, and the content sheet overlaps its foot', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(430, 1400));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(AuthScope(auth: AuthController(api: api(joinedLive: true)), child: MaterialApp(theme: buildTheme(),
+      builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(padding: const EdgeInsets.only(top: 44)),
+        child: child!),
+      home: ShellScope(select: (tab, {RidesFilter? rides}) {}, child: const Scaffold(body: HomeScreen())))));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.byType(Poster)).dy, 0);
+    expect(tester.getTopLeft(find.text('Rider')).dy, greaterThan(44), reason: 'the greeting sits below the status bar');
+    // The bell, the name and the ride stay separate for screen readers.
+    expect(tester.getSemantics(find.bySemanticsLabel('Ride updates')).flagsCollection.isHeader, isFalse);
+    expect(tester.getSemantics(find.text('Rider')).label, 'Rider');
+    expect(tester.getBottomLeft(find.byType(Poster)).dy, greaterThan(tester.getTopLeft(find.text('Create Ride')).dy - 60));
   });
 
   testWidgets('during a live ride the poster turns live, PTT and SOS unlock, and the map stays an illustration', (tester) async {
@@ -142,7 +194,7 @@ void main() {
       onSelect: (tab) => picked = tab))));
     expect(tester.getSemantics(find.bySemanticsLabel('Rides')), isSemantics(isSelected: true, isButton: true, label: 'Rides'));
     expect(tester.widget<Text>(find.text('Rides')).style!.color, AppColors.brand);
-    expect(tester.widget<Text>(find.text('Home')).style!.color, AppColors.textMuted);
+    expect(tester.widget<Text>(find.text('Home')).style!.color, GColors.light.textMuted);
     expect(tester.getSize(find.bySemanticsLabel('Home')).height, greaterThanOrEqualTo(44));
     await tester.tap(find.text('Groups'));
     expect(picked, AppTab.groups);

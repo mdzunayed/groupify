@@ -1,5 +1,199 @@
 # Design restyle progress
 
+## Version 2 (`design/groupify-master-design-pages-v2.pdf`, 78 pages)
+
+Applies only what v2 adds to the v1 work below: full-bleed posters on Home and Ride details, the new sheets and states
+(pages 12, 14, 18, 22, 24, 25, 27, 28, 30, 38, 42, 48, 50, 53, 58), the dark theme (pages 60–72) and motion (page 76).
+Branch: `design/v2-restyle` (from `redesign-v2`). One commit per step. Nothing is pushed.
+
+Seeing the pages: the same headless-Chrome rendering as v1 (below), all 78 pages at 1100×915. Screens are compared with a
+local screenshot harness (`mobile/shots/`, excluded from git in `.git/info/exclude`): it renders scenes with the real
+fonts and artwork in light and dark, using the fake APIs of the widget tests. Run `flutter test shots/shots_test.dart`
+(add `--dart-define=SCENE=<prefix>` for one scene); PNGs go to the scratchpad.
+
+### Steps
+
+- [x] 1. Tokens with both themes: `GColors` ThemeExtension (light and dark values, `context.colors`), `GText`
+      (`context.type.muted/caption/greeting`), colourless `AppText`, fixed tokens only in `AppColors`, `buildTheme(Brightness)`
+      with every component themed, `ThemeMode.system`, `LightOnly` for the live, PTT and SOS screens, theme_test for the
+      12 page-74 pairs in light and dark
+- [x] 2. Shared pieces: v2 art (7 posters, dark Home map, updated roads, splash and welcome), `Poster` + `PosterSheet`
+      (fade at night 60% behind all poster text), `RideArt.posterFor`, `showConfirmSheet`, `showInfoSheet`, `InfoRow`,
+      `EmergencyNote`, `SkeletonBlock` (`widgets/sheets.dart`), `Motion` and `Pulse` (`widgets/motion.dart`)
+- [x] 3. Home and tab bar: Home is a full-bleed `Poster` (greeting, name and bell on the art) with the rest of the page
+      on a `PosterSheet`. Poster states: next ride (its poster, plate or LIVE sign, "Upcoming Ride"/"Happening now", the
+      line, the arrow), first day (alpine, "Every ride starts with a crew.", Groups), no rides ("No rides planned yet",
+      Plan), session ended (night, amber "Signed out", "Your session ended.", Sign in again). Loading (page 12) is a muted
+      block with grey bars and skeleton tiles, read as "Loading your rides…". Locked PTT/SOS open the page-14 sheet with
+      the emergency line and "See upcoming rides". Dark Home map in dark. The tab bar already matched (themed in step 1)
+- [x] 4. Groups: Discover (page 18) is the coast poster card "New roads are coming soon." with an outlined "Create a
+      community" that opens the existing create sheet. The description sheet (page 22) is "About <name>" with the label
+      "Description", "Every member can see this", a "72 of 300" count (red and read as too long past the limit), Save, and
+      a separate soft-red "Remove description" shown only when there is one; it saves an empty description, which the
+      server already treats as removal. Groups and Community details take the dark tokens from step 1 (pages 62–63)
+- [x] 5. Rides: search (page 25) takes the title's place as a pill field with a back arrow, searches every tab's
+      loaded rides at once, says "N rides match “q”" and notes "Search covers the rides already loaded on this phone."
+      (new `NoteBox`). "Who is riding?" (27) lists the led communities as radio cards with "Choose <name>". "When do you
+      roll out?" (28) replaces the chooser and the two system pickers: a week strip of sign-like days, the time in
+      15-minute steps, "Set …", "Pick another date" (system picker) and "When the group is ready"; still today to a
+      year ahead and never a past time (`widgets/plan_sheets.dart`). Replace stops (30) is a ConfirmSheet that names
+      what is cleared. Ride details (31, 65) is a full-bleed `Poster` with the sheet over its foot; tabs, formation,
+      route and action bar unchanged. Start Ride (32) uses SheetTitle and InfoRows. `Poster` keeps its buttons, signs
+      and title as separate screen-reader nodes; `RoundIcon` is its own node. Past cards already matched page 24
+- [x] 6. Live ride, SOS, PTT, chat: "We do not guess" (38) replaces "About these numbers", with icon rows and Got it,
+      and opens from a tap on a blank figure as well. Leave (43), End (44), Resolve (54), Discard (42) and Stop sending
+      are confirm sheets with their existing labels; Resolve and Stop sending keep the not-an-emergency line, Discard
+      quotes the message. PTT off (48) is an InfoSheet with the slashed-mic disc and the code's own reason, with "Open ride
+      chat" only while chat is open to the rider. SOS unavailable is a sheet. SOS not sent (50): deep red, a still dashed
+      ring, "Not sent yet", "Trying again on its own." only while it is, the white "Do not wait for this…" card and Try
+      now / Stop sending under it. "SOS on this ride" (53): white cards with the red disc, name, time and "with a
+      location", an Active sign, outlined Show on map and soft-red Resolve, the not-an-emergency line. Chat already took
+      the dark tokens in step 1 (69)
+- [x] 7. Profile and Settings: Delete saved route (58) is a confirm sheet, "Delete <name>?" with "It leaves your
+      saved routes. Rides that already use it keep their route.", soft-red Delete and "Keep it"; removing the profile
+      picture is a confirm sheet too, so no dialog is left in the app. The road credit on a saved route's drawing sits
+      under it, whole, rather than over the stops and cut off at the card's edge. Dark pass on Profile, Settings,
+      account closure and Saved Routes (pages 70–72), which took the tokens in step 1
+- [x] 8. Sign in: dark pass on register, log in, recover and the code sheet (page 61). Fields keep their iconMuted
+      edge on the dark sheet, and the form shows the logo drawn for dark grounds in dark (the ink logo disappeared there).
+      Splash and Welcome are night in both themes and took the new art in step 2
+- [x] 9. Motion (page 76): the formation rolls in once on Ride details (420 ms each, 60 ms apart, easeOutCubic, the
+      Leader first); the route draws itself in 900 ms (easeInOutCubic) on the planning map and the no-tiles canvas when it
+      first shows, when the road lookup returns and when a stop moves; plates flip up (260 ms, easeOutBack) the first time
+      a ride appears in a list, in the first five cards only; every bottom sheet rises in 300 ms and leaves in 200 ms; the
+      live screen's "In Progress" dot breathes every 2.4 s while the ride is open; the rider's own active SOS pulses every
+      1.6 s in place of the 1.8 s endless loop. Loops are one short beat on a timer (`Beat`), so `pumpAndSettle` returns;
+      with reduced motion everything is in its final place on the first frame and nothing loops
+- [x] Final: full `flutter analyze` (no issues) and `flutter test` (307 passed); no backend changes on the branch, and
+      nothing changed in `lib/api`, `lib/auth`, `lib/live` or `config.dart` (polling, idempotency keys, consent, secure
+      storage and feature flags are as they were)
+
+Last finished step: **Final**.
+
+### Notes for the next session
+
+- Theme-dependent colours come from `context.colors` (`GColors`); `AppColors` holds only colours that are the same in
+  both themes. Removing a light-only name from `AppColors` makes the compiler list every use.
+- The live, PTT and SOS active screens are pushed inside `LightOnly`, so they and the sheets they open look the same in
+  both themes. Ride chat is themed (page 69).
+- The LIVE sign uses `AppColors.liveSign` (white on it passes in both themes); `successText` is live *text*.
+- Buttons and the More menu over artwork are a dark glass disc with a white icon in both themes (pages 10, 31).
+- Motion lives in `widgets/motion.dart`: `Beat` (one beat per period, then still), `Pulse`, `PlayOnce` (plays when it
+  appears and when its trigger changes), `PlateFlip`, `drawnPart` and `Motion.sheetFor` for every bottom sheet. All of
+  them read `Motion.of(context)`, which is false with reduced motion.
+
+### Where v2 differs from the PDF, and why
+
+- Home, page 13: the live map card has no rider avatar or pin; Home's map stays an illustration (section 6).
+- Home, page 14: the PTT sheet says the push-to-talk channel opens on a live ride; it never says sound is sent. With the
+  session ended, a tap on a locked tile keeps the existing "Sign in again…" snackbar, since "See upcoming rides" cannot
+  work signed out.
+- Home, page 12: the loading block shows the greeting rather than a bar for the name, since the name is already known.
+- Rides, page 24: Past cards keep the date, duration and recorded distance line, and say "12 joined · <community>"
+  under it, rather than the design's two-line count and community: the duration and distance are real data.
+- Rides, page 25: an empty search lists nothing until something is typed.
+- Rides, page 28: "When the group is ready" stays, as a quiet button under "Pick another date", with its line
+  "The ride is created now and starts when you press Start Ride." A time that has passed disables Set and says so.
+- Rides, page 30: the message names the saved route and what it clears ('"Sunday Hills Loop" has its own stops.
+  Using it clears the 2 breakpoints and the destination you set.'); "on this map" is left out because the button
+  is also on the Details tab, where there is no map.
+- Rides, page 31: Ride details keeps v1's Overview, Participants and Route tabs on the sheet.
+- Rides, page 32: the sheet keeps v1's wording ("live for your community"), not "for all 18 riders", since the app
+  cannot say who will see it.
+- Live, page 38: the PDF's "Covered is blank because Groupify does not measure your distance yet" is not true of this
+  app, so the sheet says Covered is blank until the rider shares their location on this screen, and keeps the code's
+  lines on road and straight-line distances and on ETA.
+- Live, pages 43 and 44: the sheets keep v1's messages, which say what happens to SOS and unsent chat messages.
+- SOS, page 54: the sheet keeps "Resolve this SOS?" / "Resolve your SOS?" with Resolve and Keep active (the labels tests
+  find), not "Is Sana K. safe?" with "Resolve SOS" and "Keep it active", and adds the not-an-emergency line.
+- SOS, page 53: no Resolved rows, since the app keeps no resolved history; "Check again" shows only when a check
+  failed, as before, so nothing new calls the server.
+- SOS, page 50: the status card stays under the buttons, with the retry interval and what was saved; Close stays.
+  Refused and not-saved keep their own titles ("Not accepted", "Not sent") and never say it is trying on its own.
+- PTT, page 48: the message is the code's real reason (no voice service chosen yet, or the ride is closed); "Ride chat
+  reaches everyone who joined." and "Open ride chat" show only while chat is open.
+- Chat, page 42: the message quotes the draft (up to 120 characters) and keeps "Keep" as the cancel label, not
+  "Keep it".
+- Profile, pages 57 and 72: Saved Routes keeps v1's drawing of each route's real stops (a v1 decision) rather than
+  the design's road-art cards; the Geoapify and OpenStreetMap credit sits under the drawing.
+- Settings: the remove-picture sheet keeps "Keep" as its cancel label; the delete-route sheet uses page 58's "Keep it".
+- Sign in, pages 6–8 and 61: v2 draws each form under a road poster (alpine, dusk, night) with the back arrow and
+  wordmark on the art and the form on a sheet. The task's list of v2 changes names posters for Home and Ride details
+  only, so the forms keep v1's layout (the road at the bottom, giving way to the keyboard, short screens and large
+  text) and took the dark pass. Left for the owner to decide. The fields stay username and password, as in v1.
+- Motion, page 76: the only live dot is the live screen's "In Progress" chip, so that is what breathes; the LIVE sign
+  and NOW LIVE plates have no dot and stay still, and a rider's "Live" chip (their position, not the ride) does not
+  breathe. The SOS rings breathe out and back in the first half of each 1.6 s beat, then rest, so tests can settle.
+  Plates flip in ride lists (Rides, a community's Next out, Rides and Past); Home's next-ride plate and the Create Ride
+  preview are not lists. The route draws itself while planning; a saved route in a list and the live map draw at once.
+- Groups, page 18: the search and + buttons keep their v1 behaviour (search filters My Communities; there is no
+  community search for Discover to use).
+
+### Tests changed in v2, and why
+
+- `theme_test.dart`: tokens come from `GColors.light` / `GColors.dark`. The text pairs run in both themes, the 12 page-74
+  pairs keep their stated light ratios and pass 4.5:1 with their dark values, both themes take every colour from the
+  tokens, a selected tab is near-white with dark text in dark, and `LightOnly` keeps the night screens light.
+- `theme_test.dart`: white text over night at `posterScrim` (60%) passes 4.5:1 over every colour of every poster.
+- New `sheets_motion_test.dart`: the confirm sheet resolves true only for its soft-red `TextButton` confirm (56 px), a
+  swipe away is no, dark tokens in dark; the info sheet resolves true only for its action; a pulse settles between beats
+  (so `pumpAndSettle` returns) and never runs with reduced motion; sheets take 300 ms in and appear at once with reduced
+  motion; a poster starts under the status bar and keeps its text clear of the overlapping sheet; posters match each
+  ride's road scene.
+- `home_test`: "locked PTT and SOS explain on tap" now checks the page-14 sheet (behaviour 4.6) in place of the
+  snackbar: title, message and emergency line, nothing sent, Close dismisses, "See upcoming rides" selects Rides; still
+  no fading and two lock icons. New: the loading state shows skeleton blocks and its label, then the error notice and
+  the quick actions; the poster starts under the status bar with the greeting below it.
+- `description_test`: the sheet's copy follows page 22 ("About Mountain Riders", "Description", "Every member can see
+  this", "N of 300" in place of "N / 300"); it also checks nothing offers removal before there is a description and the
+  count is read as too long past 300. New: "Remove description" is its own soft-red FilledButton and removes the
+  description even with text typed. The existing remove-by-emptying check is unchanged.
+- `groups_test`: new test for Discover (page 18): the copy, no community listed, and "Create a community" opens the
+  create sheet.
+- `saved_routes_test`: the replace check expects the page-30 sheet ("Replace the stops you set?" and its message);
+  it now also taps "Keep my stops" first and checks nothing changed, then Replace as before.
+- New `rides_restyle_test.dart`: search across tabs with the count, the note, Clear and Close; "Who is riding?"
+  radio cards and the chosen result; the date sheet (week strip, ±15 minutes, the Set label, past days and times
+  refused, next week, the system picker, "When the group is ready", small phone with 1.6× text in both themes);
+  Ride details poster (under the status bar, Back not read as a header, title is); Start Ride sheet pieces and Not yet.
+- `home_test`: the poster test also checks the bell is not read as a header and the name is its own node.
+- `live_ride_test`: the SOS list title is now "SOS on this ride" (page 53), and the test also checks the
+  not-an-emergency line there. Everything else in the SOS flow is unchanged.
+- New `live_v2_test.dart`: the not-sent SOS screen (copy, the white card, Try now and Stop sending, deep red, no
+  pulse, the Stop sending sheet with the emergency note, small phone at 1.6×); a tap on the blank ETA opens "We do
+  not guess" with truthful lines; PTT off on a closed ride offers no chat and never mentions sound; Leave and Resolve
+  are confirm sheets, Resolve with the not-an-emergency line; the sheets fit a small phone at 1.6×.
+- `layout_test`: new case for Rides search, Ride details (live and planned) and the whole Create Ride form with
+  "Who is riding?" at 320×568 with 1.6× text in light and dark. It found two overflows in Create Ride ("Use a saved
+  route" beside the Route label, and the dashed Add Breakpoint label); both labels now wrap.
+- `layout_test`: new case for Discover and the description sheet at 320×568 with 1.6× text in light and dark.
+- `layout_test`: new case for the live, ended and member posters and the locked SOS sheet at 320×568 with 1.6× text,
+  in light and dark. `small()` now pumps a fresh tree first, so one call's state can't carry into the next.
+- `saved_routes_test`: the delete check expects the page-58 sheet (title, message, soft-red `TextButton` Delete),
+  taps "Keep it" first and checks the route stays, then deletes as before.
+- `layout_test`: new case for Profile, Settings, Saved Routes and the delete sheet at 320×568 with 1.6× text in dark;
+  it also checks the road credit is shown whole, under the drawing.
+- `sign_in_restyle_test`: new test that in dark every form shows the dark-ground logo (still read as "Groupify"), the
+  light theme keeps the ink logo, and a field's resting edge is iconMuted at 3:1 or more over the dark sheet.
+  `openSignIn` takes an optional brightness; existing calls are unchanged.
+- `layout_test`: new case for register, log in, recover and the code sheet at 320×568 with 1.6× text in dark.
+- `road_test`: the planning map's first check now expects the line to draw itself (page 76): nothing on the first
+  frame, then halfway through the draw, before the road is asked for, the straight dotted line from the first stop, cut
+  short. Every later check (the road, the distances, the new stop's straight line) is unchanged.
+- New `motion_test.dart`: the crew rolls in once, Leader first, on time, and is in place at once with reduced motion;
+  Ride details, live Home, the live screen and the rider's own active SOS settle with motion on; `drawnPart` and
+  `PlayOnce` (replays only when its trigger changes); plates flip in the first five cards only, the first time a ride
+  appears, without delaying a tap; the live dot breathes only while live; the SOS pulses every 1.6 s and its rings stay
+  still with reduced motion.
+- `theme_test`: new test with animations disabled: the formation, plates, live dot, pulses and a sheet are in their
+  final place on the first frame and nothing loops.
+- `home_test`, `live_restyle_test`, `profile_restyle_test`, `ride_details_test`, `shared_pieces_test`: token references
+  moved from `AppColors.x` to `GColors.light.x` (the tests run in the light theme). No check changed.
+
+---
+
+## Version 1 (`design/groupify-master-design-pages.pdf`, 50 pages)
+
 Restyling the Flutter app (`mobile/`) to `design/groupify-master-design-pages.pdf`, page by page, as one system.
 Branch: `design/pdf-restyle` (from `feature/TEST-TO-TEST`). One commit per step. Nothing is pushed.
 

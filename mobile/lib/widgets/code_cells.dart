@@ -56,15 +56,15 @@ class _CodeCellsState extends State<CodeCells> {
                   width: width,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: widget.enabled ? AppColors.surface : AppColors.surfaceMuted,
+                    color: widget.enabled ? context.colors.surface : context.colors.surfaceMuted,
                     borderRadius: BorderRadius.circular(Radii.field),
                     border: Border.all(
-                      color: _focus.hasFocus && i == text.length.clamp(0, widget.length - 1) ? AppColors.brand : AppColors.iconMuted,
+                      color: _focus.hasFocus && i == text.length.clamp(0, widget.length - 1) ? AppColors.brand : context.colors.iconMuted,
                       width: _focus.hasFocus && i == text.length.clamp(0, widget.length - 1) ? 2 : 1.5),
                   ),
                   child: i < text.length
-                      ? FittedBox(child: Text(text[i], style: const TextStyle(fontFamily: AppText.barlow, fontSize: 26,
-                          fontWeight: FontWeight.w700, color: AppColors.text)))
+                      ? FittedBox(child: Text(text[i], style: TextStyle(fontFamily: AppText.barlow, fontSize: 26,
+                          fontWeight: FontWeight.w700, color: context.colors.text)))
                       : null,
                 ),
             ]);

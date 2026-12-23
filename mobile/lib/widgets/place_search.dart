@@ -184,7 +184,7 @@ class _PlaceSearchFieldState extends State<PlaceSearchField> {
         },
         decoration: InputDecoration(
           hintText: widget.hint,
-          fillColor: AppColors.surface,
+          fillColor: context.colors.surface,
           prefixIcon: const Icon(Icons.search),
           suffixIcon: _state == _SearchState.searching
               ? const Padding(padding: EdgeInsets.all(14), child: SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)))
@@ -192,25 +192,25 @@ class _PlaceSearchFieldState extends State<PlaceSearchField> {
         ),
       ),
       if (_state == _SearchState.failed) Padding(padding: const EdgeInsets.only(top: Space.sm), child: Row(children: [
-        const Expanded(child: Text('Search is not available right now. Check the connection, or tap the map instead.', style: AppText.muted)),
+        Expanded(child: Text('Search is not available right now. Check the connection, or tap the map instead.', style: context.type.muted)),
         TextButton(onPressed: () => _run(_query), child: const Text('Try again')),
       ])),
       if (_state == _SearchState.done && _places.isEmpty) Padding(padding: const EdgeInsets.only(top: Space.sm),
-        child: Text('No places in Bangladesh match “$_query”.', style: AppText.muted)),
+        child: Text('No places in Bangladesh match “$_query”.', style: context.type.muted)),
       if (_state == _SearchState.done && _places.isNotEmpty) Padding(padding: const EdgeInsets.only(top: Space.sm), child: Material(
-        color: AppColors.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.md), side: const BorderSide(color: AppColors.border)),
+        color: context.colors.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.md), side: BorderSide(color: context.colors.border)),
         clipBehavior: Clip.antiAlias,
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           for (final place in _places) ListTile(
             leading: const Icon(Icons.place_outlined, color: AppColors.brand),
             title: Text(place.name, style: AppText.label),
-            subtitle: place.detail == null ? null : Text(place.detail!, style: AppText.caption),
+            subtitle: place.detail == null ? null : Text(place.detail!, style: context.type.caption),
             onTap: widget.enabled ? () => _pick(place) : null,
           ),
           // The free plan asks for "Powered by Geoapify" beside what it provides; the places come from OpenStreetMap.
-          const Padding(padding: EdgeInsets.fromLTRB(Space.lg, Space.xs, Space.lg, Space.md),
-            child: Text('Powered by Geoapify · © OpenStreetMap contributors', style: AppText.caption)),
+          Padding(padding: EdgeInsets.fromLTRB(Space.lg, Space.xs, Space.lg, Space.md),
+            child: Text('Powered by Geoapify · © OpenStreetMap contributors', style: context.type.caption)),
         ]),
       )),
     ]);

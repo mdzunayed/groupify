@@ -67,10 +67,16 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Add a description'));
     await tester.pumpAndSettle();
-    expect(find.text('Every member sees this under the community name.'), findsOneWidget);
+    // Design page 22: the community's name, the field's label, who sees it and the limit in view.
+    expect(find.text('About Mountain Riders'), findsOneWidget);
+    expect(find.text('Description'), findsOneWidget);
+    expect(find.text('Every member can see this'), findsOneWidget);
+    expect(find.text('0 of 300'), findsOneWidget);
+    expect(find.text('Remove description'), findsNothing, reason: 'there is nothing to remove yet');
     await tester.enterText(find.byType(TextField), '  $about  ');
     await tester.pump();
-    expect(find.text('${about.length} / 300'), findsOneWidget);
+    expect(find.text('${about.length} of 300'), findsOneWidget);
+    expect(find.bySemanticsLabel('${about.length} of 300 characters'), findsOneWidget);
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     expect(puts.last, about);
@@ -85,6 +91,7 @@ void main() {
     await tester.enterText(find.byType(TextField), 'x' * 301);
     await tester.pump();
     expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Save')).onPressed, isNull);
+    expect(find.bySemanticsLabel('301 of 300 characters, too long'), findsOneWidget);
 
     // Emptying it removes the description.
     await tester.enterText(find.byType(TextField), '');
@@ -93,5 +100,26 @@ void main() {
     await tester.pumpAndSettle();
     expect(puts.last, '');
     expect(find.text(about), findsNothing);
+  });
+
+  testWidgets('"Remove description" is its own soft-red button, and removes the description whatever is typed', (tester) async {
+    final puts = <Object?>[];
+    await open(tester, api(puts), Community(id: c, name: 'Mountain Riders', role: CommunityRole.leader, description: about));
+    await tester.tap(find.byTooltip('More'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit description'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(FilledButton, 'Save'), findsOneWidget);
+    final remove = tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Remove description'));
+    final context = tester.element(find.text('Remove description'));
+    expect(remove.style?.backgroundColor?.resolve({}), context.colors.dangerBackground);
+    expect(remove.style?.foregroundColor?.resolve({}), context.colors.dangerText);
+
+    await tester.enterText(find.byType(TextField), 'Half-typed change');
+    await tester.tap(find.text('Remove description'));
+    await tester.pumpAndSettle();
+    expect(puts, ['']);
+    expect(find.text(about), findsNothing);
+    expect(find.text('Description removed.'), findsOneWidget);
   });
 }

@@ -11,6 +11,7 @@ import 'package:groupify/main.dart';
 import 'package:groupify/screens/ride_screen.dart';
 import 'package:groupify/screens/route_edit_screen.dart';
 import 'package:groupify/theme.dart';
+import 'package:groupify/widgets/motion.dart';
 import 'package:groupify/widgets/common.dart';
 import 'package:groupify/widgets/live_map.dart';
 import 'package:groupify/widgets/map_imagery.dart';
@@ -331,9 +332,15 @@ void main() {
       expect(find.text('Finding the road between stops…'), findsOneWidget);
       expect(find.text('${km(straight)} straight-line'), findsOneWidget);
       expect(find.text('Distances are straight lines between stops, not road distances.'), findsOneWidget);
+      // The line draws itself (page 76): nothing on the first frame, then it grows from the first stop. Halfway through
+      // the draw, before the road is asked for, it is the straight dotted line, cut short.
+      expect(tester.widget<PolylineLayer>(find.byType(PolylineLayer)).polylines, isEmpty);
+      await tester.pump(Motion.routeDraw ~/ 2);
       var lines = tester.widget<PolylineLayer>(find.byType(PolylineLayer)).polylines;
       expect(lines.single.points, hasLength(2));
       expect(lines.single.pattern, isNot(const StrokePattern.solid()));
+      expect(lines.single.points.first.latitude, dhaka.latitude);
+      expect(lines.single.points.last.latitude, isNot(cafe.latitude));
 
       await findRoad(tester);
       await tester.pumpAndSettle();

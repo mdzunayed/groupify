@@ -74,13 +74,13 @@ class _RouteEditScreenState extends State<RouteEditScreen> {
         ))),
       ]),
       bottomNavigationBar: DecoratedBox(
-        decoration: const BoxDecoration(color: AppColors.surface, border: Border(top: BorderSide(color: AppColors.border))),
+        decoration: BoxDecoration(color: context.colors.surface, border: Border(top: BorderSide(color: context.colors.border))),
         child: SafeArea(top: false, child: Padding(
         padding: const EdgeInsets.fromLTRB(Space.lgPlus, Space.md, Space.lgPlus, Space.md),
         child: Center(heightFactor: 1, child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560), child: Column(
           mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             if (_error != null) Padding(padding: const EdgeInsets.only(bottom: Space.sm), child: Semantics(liveRegion: true,
-              child: Text(_error!, style: AppText.muted.copyWith(color: AppColors.dangerText)))),
+              child: Text(_error!, style: context.type.muted.copyWith(color: context.colors.dangerText)))),
             ListenableBuilder(listenable: Listenable.merge([_draft, _road]), builder: (context, _) => FilledButton(
               onPressed: _busy || !_changed ? null : _save,
               child: Text(_busy ? 'Saving…' : 'Save Route'))),

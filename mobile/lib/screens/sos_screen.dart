@@ -9,6 +9,8 @@ import '../live/navigation.dart';
 import '../live/sos.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/motion.dart';
+import '../widgets/sheets.dart';
 
 enum _Mark { done, working, problem, waiting }
 
@@ -37,8 +39,7 @@ class SosScreen extends StatefulWidget {
   State<SosScreen> createState() => _SosScreenState();
 }
 
-class _SosScreenState extends State<SosScreen> with SingleTickerProviderStateMixin {
-  late final AnimationController _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 1800));
+class _SosScreenState extends State<SosScreen> {
   Timer? _tick;
 
   SosController get _sos => widget.sos;
@@ -66,20 +67,16 @@ class _SosScreenState extends State<SosScreen> with SingleTickerProviderStateMix
     widget.sharing?.removeListener(_changed);
     // Unwatching notifies the live screen, which must not rebuild while this route is being torn down.
     scheduleMicrotask(_sos.unwatch);
-    _pulse.dispose();
     super.dispose();
   }
 
   Future<void> _stopSending() async {
-    final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-      title: const Text('Stop sending this SOS?'),
-      content: const Text('This phone stops trying to send it. If an earlier try reached the server, the SOS may still be '
-          'active until a ride Leader or Co-leader resolves it.'),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), style: GButtons.outlinedText(), child: const Text('Keep trying')),
-        TextButton(onPressed: () => Navigator.pop(context, true), style: GButtons.dangerText(), child: const Text('Stop sending')),
-      ]));
-    if (confirmed == true) await _sos.stopSending();
+    final confirmed = await showConfirmSheet(context, title: 'Stop sending this SOS?',
+      message: 'This phone stops trying to send it. If an earlier try reached the server, the SOS may still be active until a '
+          'ride Leader or Co-leader resolves it.',
+      extra: const EmergencyNote('This is not a call to emergency services. Call your local emergency number if you need them.'),
+      confirmLabel: 'Stop sending', cancelLabel: 'Keep trying');
+    if (confirmed) await _sos.stopSending();
   }
 
   @override
@@ -94,32 +91,34 @@ class _SosScreenState extends State<SosScreen> with SingleTickerProviderStateMix
     final String title, subtitle;
     final List<_Line> lines;
     String? footnote;
+    // Design page 50: an SOS that has not gone out says so plainly, with the way to try again at the foot of the screen.
+    final notSent = unsent && const [SosPhase.waiting, SosPhase.refused, SosPhase.notSaved].contains(sos.phase);
+    final retry = <Widget>[
+      if ((sos.phase == SosPhase.waiting || sos.phase == SosPhase.refused) && sos.closed == null)
+        FilledButton(onPressed: sos.tryNow, style: _white, child: Text(sos.phase == SosPhase.waiting ? 'Try now' : 'Try again')),
+      if (sos.phase == SosPhase.notSaved && sos.closed == null)
+        FilledButton(onPressed: () => unawaited(sos.activate()), style: _white, child: const Text('Try again')),
+      if (sos.phase == SosPhase.waiting || sos.phase == SosPhase.refused)
+        OutlinedButton(onPressed: _stopSending, style: _outline, child: const Text('Stop sending')),
+    ];
 
     if (unsent) {
-      final retry = <Widget>[
-        if ((sos.phase == SosPhase.waiting || sos.phase == SosPhase.refused) && sos.closed == null)
-          _ActionButton(label: sos.phase == SosPhase.waiting ? 'Try now' : 'Try again', onPressed: sos.tryNow),
-        if (sos.phase == SosPhase.waiting || sos.phase == SosPhase.refused)
-          _ActionButton(label: 'Stop sending', quiet: true, onPressed: _stopSending),
-        if (sos.phase == SosPhase.notSaved && sos.closed == null)
-          _ActionButton(label: 'Try again', onPressed: () => unawaited(sos.activate())),
-      ];
       (title, subtitle) = switch (sos.phase) {
-        SosPhase.waiting => ('SOS not sent yet', sos.persistent
-            ? 'It is saved on this phone and sent as soon as the server can be reached.'
-            : 'It is sent as soon as the server can be reached. Keep this page open until then.'),
-        SosPhase.refused => ('SOS not accepted', 'Automatic tries have stopped. ${sos.persistent ? 'The SOS is still saved on this phone.' : 'The SOS is still kept on this page.'}'),
-        SosPhase.notSaved => ('SOS not sent', 'Nothing was sent.'),
+        // "On its own" only while it really is trying again by itself.
+        SosPhase.waiting => ('Not sent yet', '${sos.problem == null ? '' : '${sos.problem} '}'
+            '${sos.closed == null ? 'Trying again on its own.' : 'Not trying while the ride is closed.'}'),
+        SosPhase.refused => ('Not accepted', 'Automatic tries have stopped. ${sos.persistent ? 'The SOS is still saved on this phone.' : 'The SOS is still kept on this page.'}'),
+        SosPhase.notSaved => ('Not sent', 'Nothing was sent.'),
         _ => ('Sending SOS…', 'Riders on this ride can see it once the server records it.'),
       };
       lines = [
         switch (sos.phase) {
           SosPhase.saving => const _Line(_Mark.working, 'Saving on this phone…'),
-          SosPhase.waiting => _Line(_Mark.problem, 'Not sent yet', '${sos.problem ?? ''} '
-              '${sos.closed == null ? 'Trying again every ${sos.interval.inSeconds} s' : 'Not trying while the ride is closed'}'
-              '${sos.lastTry == null ? '' : ' · last try ${agoShort(sos.lastTry!)}'}', retry),
-          SosPhase.refused => _Line(_Mark.problem, 'Not accepted', sos.problem, retry),
-          SosPhase.notSaved => _Line(_Mark.problem, 'Not saved, so not sent', sos.problem, retry),
+          SosPhase.waiting => _Line(_Mark.problem, sos.closed == null ? 'Trying again every ${sos.interval.inSeconds} s'
+              : 'Not trying while the ride is closed', '${sos.persistent ? 'Saved on this phone' : 'Kept on this page until it is sent'}'
+              '${sos.lastTry == null ? '' : ' · last try ${agoShort(sos.lastTry!)}'}'),
+          SosPhase.refused => _Line(_Mark.problem, 'Not accepted by the server', sos.problem),
+          SosPhase.notSaved => _Line(_Mark.problem, 'Not saved, so not sent', sos.problem),
           _ => const _Line(_Mark.working, 'Sending to the server…'),
         },
         const _Line(_Mark.waiting, 'Riders on this ride', 'They can see it once the server records it.'),
@@ -179,12 +178,8 @@ class _SosScreenState extends State<SosScreen> with SingleTickerProviderStateMix
       }
     }
 
-    final pulsing = !resolved && !MediaQuery.disableAnimationsOf(context) && (unsent || record != null);
-    if (pulsing && !_pulse.isAnimating) {
-      _pulse.repeat();
-    } else if (!pulsing && _pulse.isAnimating) {
-      _pulse.stop();
-    }
+    // Only the rider's own active SOS pulses (page 76); the pulse itself stays still with reduced motion.
+    final pulsing = !resolved && !notSent && (unsent || record != null);
     final media = MediaQuery.of(context);
     final pulseSize = math.min(236.0, math.max(150.0, media.size.height * 0.21));
 
@@ -194,16 +189,16 @@ class _SosScreenState extends State<SosScreen> with SingleTickerProviderStateMix
         'It is not an emergency call: for urgent help, call your local emergency number.';
 
     return AnnotatedRegion<SystemUiOverlayStyle>(value: SystemUiOverlayStyle.light, child: Scaffold(
-      backgroundColor: resolved ? AppColors.nightCard : AppColors.sosActive,
+      backgroundColor: resolved ? AppColors.nightCard : notSent ? AppColors.sosDeep : AppColors.sosActive,
       body: SafeArea(child: Column(children: [
         Align(alignment: Alignment.topLeft, child: Padding(padding: const EdgeInsets.fromLTRB(Space.md, Space.sm, 0, 0),
           child: IconButton(tooltip: 'Close', onPressed: () => Navigator.of(context).pop(),
             style: IconButton.styleFrom(backgroundColor: AppColors.shadow, fixedSize: const Size(44, 44)),
             icon: const Icon(Icons.close, color: Colors.white, size: 24)))),
-        Expanded(child: SingleChildScrollView(
+        Expanded(child: CustomScrollView(slivers: [SliverPadding(
           padding: const EdgeInsets.fromLTRB(Space.lgPlus, 0, Space.lgPlus, Space.lg),
-          child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 460), child: Column(children: [
-            _Pulse(animation: _pulse, resolved: resolved, size: pulseSize),
+          sliver: SliverToBoxAdapter(child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 460), child: Column(children: [
+            if (notSent) _NotSentDisc(size: pulseSize) else _Pulse(active: pulsing, resolved: resolved, size: pulseSize),
             const SizedBox(height: Space.lg),
             Semantics(header: true, liveRegion: true, child: Text(title, textAlign: TextAlign.center,
               style: AppText.display.copyWith(color: Colors.white))),
@@ -211,17 +206,26 @@ class _SosScreenState extends State<SosScreen> with SingleTickerProviderStateMix
             Text(subtitle, textAlign: TextAlign.center, style: const TextStyle(fontFamily: AppText.sans, fontSize: 14,
               height: 1.45, fontWeight: FontWeight.w600, color: Colors.white)),
             const SizedBox(height: Space.lg),
+            if (notSent) ...[
+              const _DoNotWait(),
+              const SizedBox(height: Space.md),
+              // Try now and Stop sending come straight after, so they are in view without scrolling.
+              for (final button in retry) Padding(padding: const EdgeInsets.only(bottom: Space.sm),
+                child: SizedBox(width: double.infinity, child: button)),
+              if (retry.isNotEmpty) const SizedBox(height: Space.sm),
+            ],
             if (lines.isNotEmpty) Container(
               padding: const EdgeInsets.fromLTRB(Space.lg, Space.lg, Space.lg, Space.xs),
-              decoration: BoxDecoration(color: resolved ? AppColors.nightRaised : AppColors.sosDeep,
-                borderRadius: BorderRadius.circular(Radii.card)),
+              decoration: BoxDecoration(color: resolved ? AppColors.nightRaised : notSent ? AppColors.night.withValues(alpha: 0.35)
+                : AppColors.sosDeep, borderRadius: BorderRadius.circular(Radii.card)),
               child: Column(children: [for (final line in lines) _CheckRow(line: line)])),
             if (sos.stopProblem != null) _Note(text: sos.stopProblem!, warning: true),
             if (footnote != null) _Note(text: footnote, warning: true),
             if (sos.cleanupFailed && !unsent) const _Note(text: 'This phone could not clear the sent SOS from its storage. '
                 'It is cleared the next time the ride screen opens, without sending a second SOS.'),
-          ]))),
-        )),
+          ])))),
+        ),
+        ])),
         Padding(padding: const EdgeInsets.fromLTRB(Space.lgPlus, Space.sm, Space.lgPlus, Space.lg), child: Center(child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 460), child: Column(mainAxisSize: MainAxisSize.min, children: [
             // Riders are always told that this is not an emergency call.
@@ -230,7 +234,7 @@ class _SosScreenState extends State<SosScreen> with SingleTickerProviderStateMix
             const SizedBox(height: Space.md),
             SizedBox(width: double.infinity, child: FilledButton(
               onPressed: () => Navigator.of(context).pop(),
-              style: FilledButton.styleFrom(backgroundColor: AppColors.ink, foregroundColor: Colors.white),
+              style: FilledButton.styleFrom(backgroundColor: AppColors.night, foregroundColor: Colors.white),
               child: const Text('Close'))),
           ]))),
         ),
@@ -239,27 +243,70 @@ class _SosScreenState extends State<SosScreen> with SingleTickerProviderStateMix
   }
 }
 
-/// The red disc with its rings. The rings breathe while the SOS is active, unless the system asks for less motion.
+/// "Try now": white with SOS-red text on the deep red screen (design page 50).
+final _white = FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: AppColors.lightDangerText,
+  minimumSize: const Size.fromHeight(56), textStyle: AppText.button,
+  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.button)));
+
+/// "Stop sending": outlined white.
+final _outline = OutlinedButton.styleFrom(foregroundColor: Colors.white, minimumSize: const Size.fromHeight(56),
+  textStyle: AppText.button, side: const BorderSide(color: Colors.white, width: 1.5),
+  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.button)));
+
+/// An SOS that has not gone out: a dashed ring, still (design page 50).
+class _NotSentDisc extends StatelessWidget {
+  const _NotSentDisc({required this.size});
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(child: Container(width: size, height: size, alignment: Alignment.center,
+    decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withValues(alpha: 0.10)),
+    child: CustomPaint(foregroundPainter: DashedBorder(color: Colors.white, radius: size * 0.27, width: 3, dash: 7, gap: 5),
+      child: SizedBox(width: size * 0.54, height: size * 0.54,
+        child: Icon(Icons.warning_amber_rounded, color: Colors.white, size: size * 0.24)))));
+}
+
+/// The white card: an SOS that has not gone out is no reason to wait for help.
+class _DoNotWait extends StatelessWidget {
+  const _DoNotWait();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(Space.lg),
+    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(Radii.card)),
+    child: const Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      ExcludeSemantics(child: Icon(Icons.info_outline, color: AppColors.lightDangerText, size: 22)),
+      SizedBox(width: Space.md),
+      Expanded(child: Text('Do not wait for this. If you are in danger, call your local emergency number now.',
+        style: TextStyle(fontFamily: AppText.sans, fontSize: 15, height: 1.4, fontWeight: FontWeight.w700,
+          color: AppColors.lightDangerText))),
+    ]));
+}
+
+/// The white disc with its rings. The rings breathe once every 1.6 s while the rider's own SOS is active (page 76), and
+/// stay still with reduced motion; the disc and the words never move.
 class _Pulse extends StatelessWidget {
-  const _Pulse({required this.animation, required this.resolved, required this.size});
-  final Animation<double> animation;
+  const _Pulse({required this.active, required this.resolved, required this.size});
+  final bool active;
   final bool resolved;
   final double size;
 
   @override
   Widget build(BuildContext context) {
-    return ExcludeSemantics(child: SizedBox(width: size, height: size, child: AnimatedBuilder(
-      animation: animation,
-      builder: (context, _) {
-        final t = Curves.easeInOut.transform(animation.value < 0.5 ? animation.value * 2 : (1 - animation.value) * 2);
-        final ring = resolved ? AppColors.successText : Colors.white;
+    return ExcludeSemantics(child: SizedBox(width: size, height: size, child: Beat(
+      period: Motion.sosPeriod,
+      active: active,
+      builder: (context, beat) {
+        // Out and back within the beat.
+        final t = Curves.easeInOut.transform(beat < 0.5 ? beat * 2 : (1 - beat) * 2);
+        final ring = resolved ? AppColors.liveSign : Colors.white;
         return Stack(alignment: Alignment.center, children: [
           Container(width: size * (0.94 + 0.06 * t), height: size * (0.94 + 0.06 * t),
             decoration: BoxDecoration(shape: BoxShape.circle, color: ring.withValues(alpha: 0.10))),
           Container(width: size * (0.72 + 0.04 * t), height: size * (0.72 + 0.04 * t),
             decoration: BoxDecoration(shape: BoxShape.circle, color: ring.withValues(alpha: 0.16))),
           Container(width: size * 0.48, height: size * 0.48, decoration: BoxDecoration(shape: BoxShape.circle,
-            color: resolved ? AppColors.successText : Colors.white, boxShadow: const [BoxShadow(color: AppColors.shadow, blurRadius: 24)]),
+            color: resolved ? AppColors.liveSign : Colors.white, boxShadow: const [BoxShadow(color: AppColors.shadow, blurRadius: 24)]),
             child: Icon(resolved ? Icons.check_rounded : Icons.warning_amber_rounded,
               color: resolved ? Colors.white : AppColors.sos, size: size * 0.24)),
         ]);
@@ -281,7 +328,7 @@ class _CheckRow extends StatelessWidget {
         decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: AppColors.onSosLine, width: 1.5)),
         child: const CircularProgressIndicator(strokeWidth: 2, color: Colors.white)),
       _Mark.problem => Container(width: 28, height: 28, decoration: const BoxDecoration(color: AppColors.notice, shape: BoxShape.circle),
-        child: const Icon(Icons.priority_high_rounded, color: AppColors.ink, size: 18)),
+        child: const Icon(Icons.priority_high_rounded, color: AppColors.night, size: 18)),
       _Mark.waiting => Container(width: 28, height: 28, decoration: BoxDecoration(shape: BoxShape.circle,
         border: Border.all(color: AppColors.onSosEdge, width: 2))),
     };
@@ -314,10 +361,9 @@ class _CheckRow extends StatelessWidget {
 }
 
 class _ActionButton extends StatelessWidget {
-  const _ActionButton({required this.label, required this.onPressed, this.quiet = false, this.icon});
+  const _ActionButton({required this.label, required this.onPressed, this.icon});
   final String label;
   final VoidCallback onPressed;
-  final bool quiet;
   final IconData? icon;
 
   @override
@@ -325,7 +371,7 @@ class _ActionButton extends StatelessWidget {
     final style = OutlinedButton.styleFrom(
       foregroundColor: Colors.white,
       minimumSize: const Size(120, 48),
-      side: BorderSide(color: quiet ? Colors.transparent : Colors.white, width: 1.5),
+      side: const BorderSide(color: Colors.white, width: 1.5),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.field)),
       textStyle: AppText.title);
     return icon == null

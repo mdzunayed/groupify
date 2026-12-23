@@ -131,8 +131,8 @@ class LiveMap extends StatelessWidget {
         ]),
         MarkerLayer(markers: [
           for (var i = 0; i < breakpoints.length; i++) Marker(point: latLng(breakpoints[i]), width: 30, height: 30,
-            child: _Dot(child: Text('${i + 1}', style: const TextStyle(fontFamily: AppText.barlow,
-              fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.text)))),
+            child: _Dot(child: Text('${i + 1}', style: TextStyle(fontFamily: AppText.barlow,
+              fontSize: 15, fontWeight: FontWeight.w700, color: context.colors.text)))),
           if (destination != null) Marker(point: latLng(destination), width: 48, height: 48, alignment: Alignment.topCenter,
             child: const _FlagPin()),
           // The disc sits on the rider's point and the label hangs under it.
@@ -174,9 +174,9 @@ class _FlagPin extends StatelessWidget {
   const _FlagPin();
 
   @override
-  Widget build(BuildContext context) => const Stack(alignment: Alignment.topCenter, children: [
+  Widget build(BuildContext context) => Stack(alignment: Alignment.topCenter, children: [
     Icon(Icons.location_on, size: 48, color: Colors.white, shadows: [Shadow(color: AppColors.shadowStrong, blurRadius: 8, offset: Offset(0, 2))]),
-    Padding(padding: EdgeInsets.only(top: 9), child: Icon(Icons.flag, size: 18, color: AppColors.text)),
+    Padding(padding: EdgeInsets.only(top: 9), child: Icon(Icons.flag, size: 18, color: context.colors.text)),
   ]);
 }
 
@@ -216,9 +216,9 @@ class _RiderMarker extends StatelessWidget {
           border: Border.all(color: LiveMapColors.background, width: 2),
           boxShadow: const [BoxShadow(color: AppColors.shadowStrong, blurRadius: 8, offset: Offset(0, 2))]),
         child: initials == null
-            ? Icon(vehicle == RiderType.bicycle ? Icons.pedal_bike : Icons.two_wheeler, size: size * 0.5, color: AppColors.text)
+            ? Icon(vehicle == RiderType.bicycle ? Icons.pedal_bike : Icons.two_wheeler, size: size * 0.5, color: context.colors.text)
             : Text(initials, style: TextStyle(fontFamily: AppText.barlow, fontSize: live ? 16 : 14, fontWeight: FontWeight.w700,
-                color: AppColors.text)))))),
+                color: context.colors.text)))))),
       const SizedBox(height: 4),
       _MarkerLabel(text: about.label),
     ]);

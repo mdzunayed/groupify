@@ -9,6 +9,7 @@ import '../widgets/ride_art.dart';
 import '../widgets/road_sign.dart';
 import '../widgets/route_line.dart';
 import '../widgets/map_imagery.dart';
+import '../widgets/plan_sheets.dart';
 import '../widgets/road_planner.dart';
 import '../widgets/route_editor.dart';
 import '../widgets/saved_routes.dart';
@@ -80,44 +81,17 @@ class _CreateRideScreenState extends State<CreateRideScreen> {
     if (_titleError != null) setState(() => _titleError = null);
   }
 
+  /// Design page 28: one sheet for the day and time, or "When the group is ready".
   Future<void> _chooseTime() async {
-    final choice = await showModalBottomSheet<bool>(context: context, showDragHandle: true, backgroundColor: AppColors.surface,
-      builder: (context) => SafeArea(child: Padding(padding: const EdgeInsets.only(bottom: Space.lg), child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Semantics(header: true, child: const Padding(padding: EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.sm),
-          child: Align(alignment: Alignment.centerLeft, child: Text('When does the ride start?', style: AppText.title)))),
-        ListTile(leading: const Icon(Icons.calendar_today_outlined, color: AppColors.brand), title: const Text('Pick a date and time'),
-          onTap: () => Navigator.pop(context, false)),
-        ListTile(leading: const Icon(Icons.bolt_outlined, color: AppColors.brand), title: const Text('When the group is ready'),
-          subtitle: const Text('The ride is created now and starts when you press Start Ride.'), onTap: () => Navigator.pop(context, true)),
-      ]))));
+    final choice = await showRollOut(context, initial: _when);
     if (choice == null || !mounted) return;
-    if (choice) {
-      setState(() { _startNow = true; _when = null; _timeError = null; });
-      _changed();
-      return;
-    }
-    final now = DateTime.now();
-    final initial = _when ?? DateTime(now.year, now.month, now.day + 1, 7);
-    final date = await showDatePicker(context: context, firstDate: DateTime(now.year, now.month, now.day),
-      lastDate: now.add(const Duration(days: 365)), initialDate: initial.isBefore(now) ? now : initial);
-    if (date == null || !mounted) return;
-    final time = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(initial));
-    if (time == null || !mounted) return;
-    setState(() { _startNow = false; _when = DateTime(date.year, date.month, date.day, time.hour, time.minute); _timeError = null; });
+    setState(() { _startNow = choice.ready; _when = choice.at; _timeError = null; });
     _changed();
   }
 
+  /// Design page 27: only the communities this rider leads.
   Future<void> _chooseCommunity() async {
-    final picked = await showModalBottomSheet<Community>(context: context, showDragHandle: true, backgroundColor: AppColors.surface,
-      isScrollControlled: true, builder: (context) => SafeArea(child: ListView(shrinkWrap: true, children: [
-        const Padding(padding: EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.sm), child: Text('Plan the ride in', style: AppText.title)),
-        for (final community in widget.communities) ListTile(
-          leading: ClubPatch(id: community.id, size: 40),
-          title: Text(community.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-          subtitle: Text('You are the ${community.role.label}'),
-          trailing: community.id == _community.id ? const Icon(Icons.check, color: AppColors.brand) : null,
-          onTap: () => Navigator.pop(context, community)),
-      ])));
+    final picked = await showCommunityChoice(context, communities: widget.communities, current: _community);
     if (picked != null && mounted) {
       setState(() => _community = picked);
       _changed();
@@ -206,13 +180,13 @@ class _CreateRideScreenState extends State<CreateRideScreen> {
         ))),
       ]),
       bottomNavigationBar: DecoratedBox(
-        decoration: const BoxDecoration(color: AppColors.surface, border: Border(top: BorderSide(color: AppColors.border))),
+        decoration: BoxDecoration(color: context.colors.surface, border: Border(top: BorderSide(color: context.colors.border))),
         child: SafeArea(top: false, child: Padding(
         padding: const EdgeInsets.fromLTRB(Space.lgPlus, Space.md, Space.lgPlus, Space.md),
         child: Center(heightFactor: 1, child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560), child: Column(
           mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             if (_error != null) Padding(padding: const EdgeInsets.only(bottom: Space.sm), child: Semantics(liveRegion: true,
-              child: Text(_error!, style: AppText.muted.copyWith(color: AppColors.dangerText)))),
+              child: Text(_error!, style: context.type.muted.copyWith(color: context.colors.dangerText)))),
             FilledButton(onPressed: _busy ? null : _submit, child: Text(_busy ? (_rideId == null ? 'Creating…' : 'Saving the route…')
                 : _routeFailed ? 'Save the route again' : _uncertain ? 'Retry' : 'Create Ride')),
             if (_routeFailed && !_busy) TextButton(onPressed: () => Navigator.of(context).pop<CreatedRide>((community: _community, rideId: _rideId!)),
@@ -268,19 +242,20 @@ class _CreateRideScreenState extends State<CreateRideScreen> {
       _FieldButton(icon: Icons.calendar_today_outlined, onTap: _locked ? null : _chooseTime, trailing: Icons.chevron_right,
         text: _startNow ? 'When the group is ready' : _when == null ? 'Choose date & time' : rideWhen(_when!), placeholder: !_startNow && _when == null),
       if (_timeError != null) Padding(padding: const EdgeInsets.only(top: Space.sm, left: Space.md),
-        child: Text(_timeError!, style: AppText.caption.copyWith(color: AppColors.dangerText))),
+        child: Text(_timeError!, style: context.type.caption.copyWith(color: context.colors.dangerText))),
       const SizedBox(height: Space.lg),
       Row(children: [
         const Expanded(child: _Label('Route')),
-        Padding(padding: const EdgeInsets.only(bottom: Space.sm), child: TextButton(onPressed: _busy ? null : () async {
+        // Large text wraps the button's label rather than pushing it off the screen.
+        Flexible(child: Padding(padding: const EdgeInsets.only(bottom: Space.sm), child: TextButton(onPressed: _busy ? null : () async {
           await useSavedRoute(context, _draft, _road);
           if (mounted) setState(() {});
-        }, child: const Text('Use a saved route'))),
+        }, child: const Text('Use a saved route', textAlign: TextAlign.end)))),
       ]),
       Container(
         padding: const EdgeInsets.all(Space.md),
-        decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(Radii.card),
-          border: Border.all(color: AppColors.border)),
+        decoration: BoxDecoration(color: context.colors.surface, borderRadius: BorderRadius.circular(Radii.card),
+          border: Border.all(color: context.colors.border)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if (!hasRoute) _FieldButton(icon: Icons.location_on_outlined, trailing: Icons.chevron_right, onTap: () => _openRoute(),
             text: mapImagery != null ? 'Set Route on Map' : 'Set Route')
@@ -296,7 +271,7 @@ class _CreateRideScreenState extends State<CreateRideScreen> {
             if (_draft.stops.length > 1) Text(switch (_road.road) {
               final road? => '${km(road.km)} by road',
               null => '${km(_draft.directKmTotal)} in straight lines between stops',
-            }, style: AppText.muted.copyWith(fontSize: 12)),
+            }, style: context.type.muted.copyWith(fontSize: 12)),
             const SizedBox(height: Space.md),
             RouteLine(dense: true, stops: [
               for (var i = 0; i < breakpoints.length; i++)
@@ -304,7 +279,7 @@ class _CreateRideScreenState extends State<CreateRideScreen> {
                   kind: i == 0 ? StopKind.start : StopKind.breakpoint,
                   trailing: IconButton(tooltip: 'Remove breakpoint ${i + 1}', visualDensity: VisualDensity.compact,
                     onPressed: _busy ? null : () => setState(() => _draft.removeBreakpoint(i)),
-                    icon: const Icon(Icons.close, size: 20, color: AppColors.iconMuted))),
+                    icon: Icon(Icons.close, size: 20, color: context.colors.iconMuted))),
               if (_draft.destination case final destination?)
                 RouteStopItem(name: destination.name ?? coordinates(destination), detail: 'Destination', kind: StopKind.destination),
             ]),
@@ -341,19 +316,19 @@ class _FieldButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Semantics(button: onTap != null, enabled: onTap != null, child: Material(
-    color: AppColors.surface,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.field), side: const BorderSide(color: AppColors.iconMuted)),
+    color: context.colors.surface,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.field), side: BorderSide(color: context.colors.iconMuted)),
     clipBehavior: Clip.antiAlias,
     child: InkWell(onTap: onTap, child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 56), child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: Space.sm),
       child: Row(children: [
-        Icon(icon, size: 20, color: AppColors.text),
+        Icon(icon, size: 20, color: context.colors.text),
         const SizedBox(width: Space.md),
         Expanded(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(text, style: AppText.body.copyWith(color: placeholder ? AppColors.textMuted : AppColors.text)),
-          if (detail != null) Text(detail!, style: AppText.muted.copyWith(fontSize: 12)),
+          Text(text, style: AppText.body.copyWith(color: placeholder ? context.colors.textMuted : context.colors.text)),
+          if (detail != null) Text(detail!, style: context.type.muted.copyWith(fontSize: 12)),
         ])),
-        if (trailing != null) Icon(trailing, color: AppColors.iconMuted),
+        if (trailing != null) Icon(trailing, color: context.colors.iconMuted),
       ]),
     ))),
   ));
@@ -368,11 +343,11 @@ class _TypeCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = selected ? AppColors.brandText : AppColors.text;
+    final color = selected ? context.colors.brandText : context.colors.text;
     return Semantics(selected: selected, button: true, child: Material(
-      color: selected ? AppColors.accentSoft : AppColors.surface,
+      color: selected ? context.colors.accentSoft : context.colors.surface,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.field),
-        side: BorderSide(color: selected ? AppColors.brand : AppColors.iconMuted, width: selected ? 2 : 1)),
+        side: BorderSide(color: selected ? AppColors.brand : context.colors.iconMuted, width: selected ? 2 : 1)),
       clipBehavior: Clip.antiAlias,
       child: InkWell(onTap: onTap, child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 56), child: Row(
         mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -392,13 +367,13 @@ class _DashedButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Semantics(button: true, label: label, excludeSemantics: true, child: Material(
-    color: AppColors.accentSoft, borderRadius: BorderRadius.circular(Radii.button), clipBehavior: Clip.antiAlias,
+    color: context.colors.accentSoft, borderRadius: BorderRadius.circular(Radii.button), clipBehavior: Clip.antiAlias,
     child: InkWell(onTap: onTap, child: CustomPaint(
       foregroundPainter: const DashedBorder(color: AppColors.brand, radius: Radii.button),
       child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 48), child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-        const Icon(Icons.add, size: 20, color: AppColors.brandText),
+        Icon(Icons.add, size: 20, color: context.colors.brandText),
         const SizedBox(width: Space.sm),
-        Text(label, style: AppText.label.copyWith(fontSize: 14, color: AppColors.brandText)),
+        Flexible(child: Text(label, textAlign: TextAlign.center, style: AppText.label.copyWith(fontSize: 14, color: context.colors.brandText))),
       ])),
     )),
   ));

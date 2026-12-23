@@ -99,7 +99,7 @@ class GroupifyTabBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DecoratedBox(
-      decoration: const BoxDecoration(color: AppColors.surface, border: Border(top: BorderSide(color: AppColors.border))),
+      decoration: BoxDecoration(color: context.colors.surface, border: Border(top: BorderSide(color: context.colors.border))),
       child: SafeArea(top: false, child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 64), child: IntrinsicHeight(child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         for (final (tab, label, icon, _) in _items)
@@ -110,10 +110,10 @@ class GroupifyTabBar extends StatelessWidget {
                 decoration: BoxDecoration(color: tab == current ? AppColors.brand : Colors.transparent,
                   borderRadius: const BorderRadius.vertical(bottom: Radius.circular(3)))),
               const SizedBox(height: Space.sm),
-              Icon(icon, size: 24, color: tab == current ? AppColors.brand : AppColors.textMuted),
+              Icon(icon, size: 24, color: tab == current ? AppColors.brand : context.colors.textMuted),
               const SizedBox(height: 2),
               Text(label, maxLines: 1, style: TextStyle(fontFamily: AppText.sans, fontSize: 12, fontWeight: FontWeight.w700,
-                color: tab == current ? AppColors.brand : AppColors.textMuted)),
+                color: tab == current ? AppColors.brand : context.colors.textMuted)),
               const SizedBox(height: Space.sm),
             ]),
           ))),
