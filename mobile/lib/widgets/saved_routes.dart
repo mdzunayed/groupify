@@ -4,6 +4,7 @@ import '../api/api_client.dart';
 import '../api/models.dart';
 import '../main.dart';
 import '../theme.dart';
+import 'motion.dart';
 import 'common.dart';
 import 'road_planner.dart';
 import 'route_editor.dart';
@@ -30,7 +31,7 @@ String savedRouteSummary(SavedRoute route) {
 Future<void> saveRouteForLater(BuildContext context, RoutePlan route, {String? suggested}) async {
   final api = AuthScope.read(context).api;
   final messenger = ScaffoldMessenger.of(context);
-  final name = await showModalBottomSheet<String>(context: context, isScrollControlled: true, showDragHandle: true,
+  final name = await showModalBottomSheet<String>(context: context, sheetAnimationStyle: Motion.sheetFor(context), isScrollControlled: true, showDragHandle: true,
     backgroundColor: context.colors.surface, builder: (_) => _RouteNameSheet(name: suggested));
   if (name == null) return;
   try {
@@ -46,7 +47,7 @@ Future<void> saveRouteForLater(BuildContext context, RoutePlan route, {String? s
 /// Lets the rider pick one of their saved routes and puts its stops, and its road when it has one, in [draft]. Stops
 /// already there are replaced, after the rider agrees.
 Future<void> useSavedRoute(BuildContext context, RouteDraft draft, RoadPlanner? road) async {
-  final route = await showModalBottomSheet<SavedRoute>(context: context, isScrollControlled: true, showDragHandle: true,
+  final route = await showModalBottomSheet<SavedRoute>(context: context, sheetAnimationStyle: Motion.sheetFor(context), isScrollControlled: true, showDragHandle: true,
     backgroundColor: context.colors.surface, builder: (_) => const _SavedRoutePicker());
   if (route == null || !context.mounted) return;
   if (!draft.isEmpty) {

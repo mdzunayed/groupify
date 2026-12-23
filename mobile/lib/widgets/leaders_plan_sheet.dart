@@ -2,13 +2,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../screens/shell.dart';
 import '../theme.dart';
+import 'motion.dart';
 import 'member_avatar.dart';
 
 /// Design page 14: a Member who taps Create Ride or Plan learns why they cannot plan one, with two ways forward. Role
 /// checks are unchanged: only Leaders and Co-leaders reach Create Ride. A rider in no community yet is told that instead.
 Future<void> showLeadersPlanSheet(BuildContext context, {bool inCommunities = true}) {
   final shell = ShellScope.of(context);
-  return showModalBottomSheet<void>(context: context, isScrollControlled: true, builder: (sheet) => SafeArea(child: SingleChildScrollView(
+  return showModalBottomSheet<void>(context: context, sheetAnimationStyle: Motion.sheetFor(context), isScrollControlled: true, builder: (sheet) => SafeArea(child: SingleChildScrollView(
     padding: const EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.xl),
     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
       Align(alignment: Alignment.centerLeft, child: Container(width: 56, height: 56, alignment: Alignment.center,

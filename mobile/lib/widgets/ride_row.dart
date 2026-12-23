@@ -20,8 +20,11 @@ String rideLine(Ride ride) {
 
 /// A ride in a list ("Next out", design page 18): the date plate, the name, its line and the sign.
 class RideRow extends StatelessWidget {
-  const RideRow({super.key, required this.ride, required this.onTap, this.divider = true});
+  const RideRow({super.key, required this.ride, required this.onTap, this.divider = true, this.index});
   final Ride ride;
+
+  /// The row's place in its list, from 0, so its plate can flip up the first time (page 76).
+  final int? index;
   final VoidCallback onTap;
   final bool divider;
 
@@ -33,7 +36,7 @@ class RideRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: Space.md),
       decoration: BoxDecoration(border: divider ? Border(bottom: BorderSide(color: context.colors.border)) : null),
       child: Row(children: [
-        RidePlate(ride: ride, size: 48),
+        RidePlate(ride: ride, size: 48, listIndex: index),
         const SizedBox(width: Space.md),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(ride.title, style: AppText.section.copyWith(fontSize: 20, height: 1.1), maxLines: 2, overflow: TextOverflow.ellipsis),

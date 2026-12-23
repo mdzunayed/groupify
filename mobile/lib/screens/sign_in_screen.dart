@@ -5,6 +5,7 @@ import '../auth/auth_controller.dart';
 import '../config.dart';
 import '../main.dart';
 import '../theme.dart';
+import '../widgets/motion.dart';
 import '../widgets/code_cells.dart';
 import '../widgets/common.dart';
 import '../widgets/ride_art.dart';
@@ -100,7 +101,7 @@ class _SignInScreenState extends State<SignInScreen> {
     }
   }
 
-  Future<bool?> _askCode(_OtpSheet sheet) => showModalBottomSheet<bool>(context: context, isScrollControlled: true,
+  Future<bool?> _askCode(_OtpSheet sheet) => showModalBottomSheet<bool>(context: context, sheetAnimationStyle: Motion.sheetFor(context), isScrollControlled: true,
     showDragHandle: true, backgroundColor: context.colors.surface, builder: (_) => sheet);
 
   static String _recoveryFailure(ApiException error) => switch (error.kind) {

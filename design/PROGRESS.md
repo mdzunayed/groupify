@@ -57,10 +57,16 @@ fonts and artwork in light and dark, using the fake APIs of the widget tests. Ru
 - [x] 8. Sign in: dark pass on register, log in, recover and the code sheet (page 61). Fields keep their iconMuted
       edge on the dark sheet, and the form shows the logo drawn for dark grounds in dark (the ink logo disappeared there).
       Splash and Welcome are night in both themes and took the new art in step 2
-- [ ] 9. Motion
+- [x] 9. Motion (page 76): the formation rolls in once on Ride details (420 ms each, 60 ms apart, easeOutCubic, the
+      Leader first); the route draws itself in 900 ms (easeInOutCubic) on the planning map and the no-tiles canvas when it
+      first shows, when the road lookup returns and when a stop moves; plates flip up (260 ms, easeOutBack) the first time
+      a ride appears in a list, in the first five cards only; every bottom sheet rises in 300 ms and leaves in 200 ms; the
+      live screen's "In Progress" dot breathes every 2.4 s while the ride is open; the rider's own active SOS pulses every
+      1.6 s in place of the 1.8 s endless loop. Loops are one short beat on a timer (`Beat`), so `pumpAndSettle` returns;
+      with reduced motion everything is in its final place on the first frame and nothing loops
 - [ ] Final: full analyze and test, report
 
-Last finished step: **8**.
+Last finished step: **9**.
 
 ### Notes for the next session
 
@@ -70,6 +76,9 @@ Last finished step: **8**.
   both themes. Ride chat is themed (page 69).
 - The LIVE sign uses `AppColors.liveSign` (white on it passes in both themes); `successText` is live *text*.
 - Buttons and the More menu over artwork are a dark glass disc with a white icon in both themes (pages 10, 31).
+- Motion lives in `widgets/motion.dart`: `Beat` (one beat per period, then still), `Pulse`, `PlayOnce` (plays when it
+  appears and when its trigger changes), `PlateFlip`, `drawnPart` and `Motion.sheetFor` for every bottom sheet. All of
+  them read `Motion.of(context)`, which is false with reduced motion.
 
 ### Where v2 differs from the PDF, and why
 
@@ -110,6 +119,11 @@ Last finished step: **8**.
   wordmark on the art and the form on a sheet. The task's list of v2 changes names posters for Home and Ride details
   only, so the forms keep v1's layout (the road at the bottom, giving way to the keyboard, short screens and large
   text) and took the dark pass. Left for the owner to decide. The fields stay username and password, as in v1.
+- Motion, page 76: the only live dot is the live screen's "In Progress" chip, so that is what breathes; the LIVE sign
+  and NOW LIVE plates have no dot and stay still, and a rider's "Live" chip (their position, not the ride) does not
+  breathe. The SOS rings breathe out and back in the first half of each 1.6 s beat, then rest, so tests can settle.
+  Plates flip in ride lists (Rides, a community's Next out, Rides and Past); Home's next-ride plate and the Create Ride
+  preview are not lists. The route draws itself while planning; a saved route in a list and the live map draw at once.
 - Groups, page 18: the search and + buttons keep their v1 behaviour (search filters My Communities; there is no
   community search for Discover to use).
 
@@ -161,6 +175,16 @@ Last finished step: **8**.
   light theme keeps the ink logo, and a field's resting edge is iconMuted at 3:1 or more over the dark sheet.
   `openSignIn` takes an optional brightness; existing calls are unchanged.
 - `layout_test`: new case for register, log in, recover and the code sheet at 320×568 with 1.6× text in dark.
+- `road_test`: the planning map's first check now expects the line to draw itself (page 76): nothing on the first
+  frame, then halfway through the draw, before the road is asked for, the straight dotted line from the first stop, cut
+  short. Every later check (the road, the distances, the new stop's straight line) is unchanged.
+- New `motion_test.dart`: the crew rolls in once, Leader first, on time, and is in place at once with reduced motion;
+  Ride details, live Home, the live screen and the rider's own active SOS settle with motion on; `drawnPart` and
+  `PlayOnce` (replays only when its trigger changes); plates flip in the first five cards only, the first time a ride
+  appears, without delaying a tap; the live dot breathes only while live; the SOS pulses every 1.6 s and its rings stay
+  still with reduced motion.
+- `theme_test`: new test with animations disabled: the formation, plates, live dot, pulses and a sheet are in their
+  final place on the first frame and nothing loops.
 - `home_test`, `live_restyle_test`, `profile_restyle_test`, `ride_details_test`, `shared_pieces_test`: token references
   moved from `AppColors.x` to `GColors.light.x` (the tests run in the light theme). No check changed.
 

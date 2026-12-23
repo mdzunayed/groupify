@@ -5,6 +5,7 @@ import '../api/api_client.dart';
 import '../api/models.dart';
 import '../main.dart';
 import '../theme.dart';
+import '../widgets/motion.dart';
 import '../widgets/common.dart';
 import '../widgets/ride_art.dart';
 import '../widgets/road_sign.dart';
@@ -82,7 +83,7 @@ class _GroupsScreenState extends State<GroupsScreen> {
   }
 
   Future<void> _create() async {
-    final created = await showModalBottomSheet<Community>(context: context, isScrollControlled: true, showDragHandle: true,
+    final created = await showModalBottomSheet<Community>(context: context, sheetAnimationStyle: Motion.sheetFor(context), isScrollControlled: true, showDragHandle: true,
       backgroundColor: context.colors.surface, builder: (_) => const _CreateCommunitySheet());
     if (created == null || !mounted) return;
     setState(() => _communities = [...?_communities?.where((c) => c.id != created.id), created]);

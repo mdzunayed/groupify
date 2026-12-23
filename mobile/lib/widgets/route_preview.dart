@@ -4,13 +4,18 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../theme.dart';
+import 'motion.dart';
 
 /// Draws the saved stops on a plain coordinate canvas: numbered breakpoints in order and the destination, joined by the
 /// saved road route when there is one and by dotted straight lines otherwise. It loads no map tiles.
 class RoutePreview extends StatelessWidget {
-  const RoutePreview({super.key, required this.plan, this.height = 260});
+  const RoutePreview({super.key, required this.plan, this.height = 260, this.drawIn = false});
   final RoutePlan plan;
   final double height;
+
+  /// Whether the lines draw themselves (page 76) when they first show and again when a stop or the road changes, as
+  /// they do while planning. A saved route in a list is drawn at once.
+  final bool drawIn;
 
   @override
   Widget build(BuildContext context) {
@@ -24,7 +29,9 @@ class RoutePreview extends StatelessWidget {
           decoration: BoxDecoration(color: context.colors.surfaceMuted, border: Border.all(color: context.colors.border), borderRadius: BorderRadius.circular(Radii.xl)),
           child: stops == 0
               ? Center(child: Text('No route saved yet', style: context.type.muted))
-              : CustomPaint(painter: _RoutePainter(plan, context.colors)),
+              : !drawIn ? CustomPaint(painter: _RoutePainter(plan, context.colors))
+              : PlayOnce(trigger: routeDrawKey(plan.stops, plan.road?.legs ?? const []), duration: Motion.routeDraw,
+                  curve: Curves.easeInOutCubic, builder: (context, t) => CustomPaint(painter: _RoutePainter(plan, context.colors, t))),
         )),
         // The road comes from Geoapify, built on OpenStreetMap data, whose terms ask for this credit. It sits under the
         // drawing, so it never hides a stop and is never cut off.
@@ -35,10 +42,19 @@ class RoutePreview extends StatelessWidget {
   }
 }
 
+/// What makes a planned route draw itself again: a stop that moved, or a road that came back different.
+Object routeDrawKey(List<RidePoint> stops, List<RoadLeg?> legs) => Object.hashAll([
+  for (final stop in stops) ...[stop.latitude, stop.longitude],
+  for (final leg in legs) leg == null ? null : Object.hash(leg.distanceMeters, leg.points.length),
+]);
+
 class _RoutePainter extends CustomPainter {
-  _RoutePainter(this.plan, this.colors);
+  _RoutePainter(this.plan, this.colors, [this.progress = 1]);
   final RoutePlan plan;
   final GColors colors;
+
+  /// How much of the lines is drawn, from 0 to 1; the stops always show.
+  final double progress;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -69,9 +85,12 @@ class _RoutePainter extends CustomPainter {
     final line = Paint()..color = AppColors.brand..strokeWidth = 3..strokeCap = StrokeCap.round;
     final roadLine = Paint()..color = AppColors.brand..strokeWidth = 4..style = PaintingStyle.stroke..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
-    for (var i = 0; i + 1 < points.length; i++) {
+    final lines = [
+      for (var i = 0; i + 1 < points.length; i++) road != null ? road.legs[i].points.map(at).toList() : [at(points[i]), at(points[i + 1])],
+    ];
+    for (final leg in drawnPart(lines, progress, distance: (a, b) => (b - a).distance, lerp: (a, b, f) => Offset.lerp(a, b, f)!)) {
+      if (leg.length < 2) continue;
       if (road != null) {
-        final leg = road.legs[i].points.map(at).toList();
         final path = Path()..moveTo(leg.first.dx, leg.first.dy);
         for (final point in leg.skip(1)) {
           path.lineTo(point.dx, point.dy);
@@ -79,7 +98,7 @@ class _RoutePainter extends CustomPainter {
         canvas.drawPath(path, roadLine);
         continue;
       }
-      final a = at(points[i]), b = at(points[i + 1]);
+      final a = leg.first, b = leg.last;
       final length = (b - a).distance;
       final direction = (b - a) / math.max(length, 1);
       for (double d = 0; d < length; d += 12) {
@@ -112,5 +131,6 @@ class _RoutePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_RoutePainter oldDelegate) => oldDelegate.plan != plan || oldDelegate.colors != colors;
+  bool shouldRepaint(_RoutePainter oldDelegate) => oldDelegate.plan != plan || oldDelegate.colors != colors ||
+      oldDelegate.progress != progress;
 }

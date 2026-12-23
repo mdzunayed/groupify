@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,6 +8,7 @@ import '../api/models.dart';
 import '../theme.dart';
 import 'common.dart';
 import 'map_imagery.dart';
+import 'motion.dart';
 import 'place_search.dart';
 import 'road_planner.dart';
 import 'route_preview.dart';
@@ -227,7 +230,7 @@ class RoutePlannerState extends State<RoutePlanner> {
   }
 
   Future<void> enterCoordinates() async {
-    final point = await showModalBottomSheet<RidePoint>(context: context, isScrollControlled: true, showDragHandle: true,
+    final point = await showModalBottomSheet<RidePoint>(context: context, sheetAnimationStyle: Motion.sheetFor(context), isScrollControlled: true, showDragHandle: true,
       backgroundColor: context.colors.surface, builder: (_) => _CoordinateSheet(target: _target));
     if (point != null && mounted) _place(point);
   }
@@ -274,7 +277,7 @@ class RoutePlannerState extends State<RoutePlanner> {
           _TileMap(draft: draft, legs: legs, imagery: imagery, controller: _map, onReady: () => _mapReady = true, onTap: _place)
         else
           RoutePreview(plan: RoutePlan(revision: 0, destination: draft.destination, breakpoints: draft.breakpoints, road: road?.road),
-            height: 240),
+            height: 240, drawIn: true),
         const SizedBox(height: Space.sm),
         if (imagery != null) _RoadStatusLine(road: road)
         else Text('Map imagery is not set up in this build, so the canvas only shows your stops. Copy coordinates from any '
@@ -330,7 +333,7 @@ class RouteStopList extends StatelessWidget {
   final bool enabled;
 
   Future<void> _name(BuildContext context, String title, String? name, ValueChanged<String?> apply) async {
-    final result = await showModalBottomSheet<({String? name})>(context: context, isScrollControlled: true, showDragHandle: true,
+    final result = await showModalBottomSheet<({String? name})>(context: context, sheetAnimationStyle: Motion.sheetFor(context), isScrollControlled: true, showDragHandle: true,
       backgroundColor: context.colors.surface, builder: (_) => _NameSheet(title: title, name: name));
     if (result != null) apply(result.name);
   }
@@ -521,15 +524,28 @@ class _TileMap extends StatelessWidget {
         ),
         children: [
           mapTileLayer(context, imagery, MapStyle.light),
-          if (stops.length > 1) PolylineLayer(polylines: [
-            for (var i = 0; i + 1 < stops.length; i++)
-              if (i < legs.length && legs[i] != null)
-                Polyline(points: [for (final point in legs[i]!.points) at(point)], color: AppColors.brand, strokeWidth: 5,
-                  borderColor: Colors.white, borderStrokeWidth: 2, strokeCap: StrokeCap.round, strokeJoin: StrokeJoin.round)
-              else
-                Polyline(points: [stops[i], stops[i + 1]], color: AppColors.brand, strokeWidth: 4,
-                  pattern: StrokePattern.dotted(spacingFactor: 2)),
-          ]),
+          // The route draws itself (page 76) once the road lookup returns, and again when a stop moves.
+          if (stops.length > 1) PlayOnce(trigger: routeDrawKey(draft.stops, legs), duration: Motion.routeDraw,
+            curve: Curves.easeInOutCubic, builder: (context, t) {
+              final road = [for (var i = 0; i + 1 < stops.length; i++) i < legs.length && legs[i] != null];
+              final lines = [
+                for (var i = 0; i + 1 < stops.length; i++)
+                  road[i] ? [for (final point in legs[i]!.points) at(point)] : [stops[i], stops[i + 1]],
+              ];
+              final drawn = drawnPart(lines, t, distance: (a, b) => math.sqrt(math.pow(a.latitude - b.latitude, 2) +
+                math.pow((a.longitude - b.longitude) * math.cos(a.latitude * math.pi / 180), 2)),
+                lerp: (a, b, f) => LatLng(a.latitude + (b.latitude - a.latitude) * f, a.longitude + (b.longitude - a.longitude) * f));
+              return PolylineLayer(polylines: [
+                for (var i = 0; i < drawn.length; i++)
+                  if (drawn[i].length > 1)
+                    if (road[i])
+                      Polyline(points: drawn[i], color: AppColors.brand, strokeWidth: 5,
+                        borderColor: Colors.white, borderStrokeWidth: 2, strokeCap: StrokeCap.round, strokeJoin: StrokeJoin.round)
+                    else
+                      Polyline(points: drawn[i], color: AppColors.brand, strokeWidth: 4,
+                        pattern: StrokePattern.dotted(spacingFactor: 2)),
+              ]);
+            }),
           MarkerLayer(markers: [
             // Numbered rings for breakpoints and an ink pin for the destination (design page 22).
             for (var i = 0; i < breakpoints.length; i++) Marker(point: at(breakpoints[i]), width: 32, height: 32, child: _Pin(

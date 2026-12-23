@@ -125,7 +125,7 @@ class _RidesScreenState extends State<RidesScreen> {
       if (overview?.partial ?? false)
         InlineState(kind: StateKind.error, title: 'Some communities did not load', message: 'Rides from those communities are missing.',
           actionLabel: 'Retry', onAction: _load),
-      for (final card in visible) _RideCard(ride: card.ride, when: card.when,
+      for (final (index, card) in visible.indexed) _RideCard(ride: card.ride, when: card.when, index: index,
         // "18 joined" ("18 going" for a planned ride) as in the design; the green tick says when the rider is one of them.
         detail: [?(joinedCount(card.ride) ?? (card.ride.joined ? 'Joined' : card.ride.going ? 'Going' : null)), card.detail].join(' · '),
         onTap: () async {
@@ -148,8 +148,9 @@ typedef _Card = ({Ride ride, Community community, String when, String detail});
 
 /// A ride card (design page 20): the date plate (or NOW LIVE), the name, its time, who is going and its road scene.
 class _RideCard extends StatelessWidget {
-  const _RideCard({required this.ride, required this.when, required this.detail, required this.onTap});
+  const _RideCard({required this.ride, required this.when, required this.detail, required this.onTap, required this.index});
   final Ride ride;
+  final int index;
   final String when;
   final String detail;
   final VoidCallback onTap;
@@ -159,7 +160,7 @@ class _RideCard extends StatelessWidget {
     return OutlineCard(onTap: onTap, semanticLabel: '${ride.title}, ${plateLabel(ride)}, $when, '
         '${ride.joined ? 'you joined, ' : ride.going ? "you're going, " : ''}$detail',
         padding: const EdgeInsets.all(Space.sm + 2), child: Row(children: [
-      RidePlate(ride: ride, size: 52),
+      RidePlate(ride: ride, size: 52, listIndex: index),
       const SizedBox(width: Space.md),
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(ride.title, style: AppText.section.copyWith(fontSize: 21, height: 1.1), maxLines: 2, overflow: TextOverflow.ellipsis),

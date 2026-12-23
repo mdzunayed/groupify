@@ -465,7 +465,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
         'You can start sharing from the SOS screen.'),
     };
     final ride = _ride?.title;
-    return showModalBottomSheet<bool>(context: context, isScrollControlled: true, showDragHandle: true,
+    return showModalBottomSheet<bool>(context: context, sheetAnimationStyle: Motion.sheetFor(context), isScrollControlled: true, showDragHandle: true,
       builder: (context) => SafeArea(child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.lg),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
@@ -864,7 +864,9 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
   Widget _header(Ride ride) {
     final open = _closed == null;
     return Row(children: [
-      Flexible(child: StatusChip(label: open ? 'In Progress' : 'Ended', tone: open ? ChipTone.live : ChipTone.neutral, dot: true)),
+      // The live dot breathes while the ride is open and stops when it ends (page 76).
+      Flexible(child: StatusChip(label: open ? 'In Progress' : 'Ended', tone: open ? ChipTone.live : ChipTone.neutral, dot: true,
+        breathe: open)),
       const SizedBox(width: Space.sm),
       // As in the design ("To Lakeview Point") when the destination has a name.
       Expanded(child: Text(switch (_route?.destination?.name) { final name? => 'To $name', null => widget.community.name },

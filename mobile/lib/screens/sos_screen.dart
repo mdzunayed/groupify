@@ -9,6 +9,7 @@ import '../live/navigation.dart';
 import '../live/sos.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/motion.dart';
 import '../widgets/sheets.dart';
 
 enum _Mark { done, working, problem, waiting }
@@ -38,8 +39,7 @@ class SosScreen extends StatefulWidget {
   State<SosScreen> createState() => _SosScreenState();
 }
 
-class _SosScreenState extends State<SosScreen> with SingleTickerProviderStateMixin {
-  late final AnimationController _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 1800));
+class _SosScreenState extends State<SosScreen> {
   Timer? _tick;
 
   SosController get _sos => widget.sos;
@@ -67,7 +67,6 @@ class _SosScreenState extends State<SosScreen> with SingleTickerProviderStateMix
     widget.sharing?.removeListener(_changed);
     // Unwatching notifies the live screen, which must not rebuild while this route is being torn down.
     scheduleMicrotask(_sos.unwatch);
-    _pulse.dispose();
     super.dispose();
   }
 
@@ -179,12 +178,8 @@ class _SosScreenState extends State<SosScreen> with SingleTickerProviderStateMix
       }
     }
 
-    final pulsing = !resolved && !notSent && !MediaQuery.disableAnimationsOf(context) && (unsent || record != null);
-    if (pulsing && !_pulse.isAnimating) {
-      _pulse.repeat();
-    } else if (!pulsing && _pulse.isAnimating) {
-      _pulse.stop();
-    }
+    // Only the rider's own active SOS pulses (page 76); the pulse itself stays still with reduced motion.
+    final pulsing = !resolved && !notSent && (unsent || record != null);
     final media = MediaQuery.of(context);
     final pulseSize = math.min(236.0, math.max(150.0, media.size.height * 0.21));
 
@@ -203,7 +198,7 @@ class _SosScreenState extends State<SosScreen> with SingleTickerProviderStateMix
         Expanded(child: CustomScrollView(slivers: [SliverPadding(
           padding: const EdgeInsets.fromLTRB(Space.lgPlus, 0, Space.lgPlus, Space.lg),
           sliver: SliverToBoxAdapter(child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 460), child: Column(children: [
-            if (notSent) _NotSentDisc(size: pulseSize) else _Pulse(animation: _pulse, resolved: resolved, size: pulseSize),
+            if (notSent) _NotSentDisc(size: pulseSize) else _Pulse(active: pulsing, resolved: resolved, size: pulseSize),
             const SizedBox(height: Space.lg),
             Semantics(header: true, liveRegion: true, child: Text(title, textAlign: TextAlign.center,
               style: AppText.display.copyWith(color: Colors.white))),
@@ -288,19 +283,22 @@ class _DoNotWait extends StatelessWidget {
     ]));
 }
 
-/// The red disc with its rings. The rings breathe while the SOS is active, unless the system asks for less motion.
+/// The white disc with its rings. The rings breathe once every 1.6 s while the rider's own SOS is active (page 76), and
+/// stay still with reduced motion; the disc and the words never move.
 class _Pulse extends StatelessWidget {
-  const _Pulse({required this.animation, required this.resolved, required this.size});
-  final Animation<double> animation;
+  const _Pulse({required this.active, required this.resolved, required this.size});
+  final bool active;
   final bool resolved;
   final double size;
 
   @override
   Widget build(BuildContext context) {
-    return ExcludeSemantics(child: SizedBox(width: size, height: size, child: AnimatedBuilder(
-      animation: animation,
-      builder: (context, _) {
-        final t = Curves.easeInOut.transform(animation.value < 0.5 ? animation.value * 2 : (1 - animation.value) * 2);
+    return ExcludeSemantics(child: SizedBox(width: size, height: size, child: Beat(
+      period: Motion.sosPeriod,
+      active: active,
+      builder: (context, beat) {
+        // Out and back within the beat.
+        final t = Curves.easeInOut.transform(beat < 0.5 ? beat * 2 : (1 - beat) * 2);
         final ring = resolved ? AppColors.liveSign : Colors.white;
         return Stack(alignment: Alignment.center, children: [
           Container(width: size * (0.94 + 0.06 * t), height: size * (0.94 + 0.06 * t),

@@ -4,8 +4,15 @@ import 'dart:math' as math;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:groupify/theme.dart';
 import 'package:groupify/widgets/common.dart';
+import 'package:groupify/widgets/formation.dart';
+import 'package:groupify/widgets/member_avatar.dart';
+import 'package:groupify/widgets/motion.dart';
+import 'package:groupify/widgets/road_sign.dart';
+import 'package:groupify/widgets/sheets.dart';
 import 'package:groupify/widgets/ride_art.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'motion_test.dart' as motion;
 
 /// WCAG 2 relative luminance.
 double luminance(Color color) {
@@ -218,5 +225,45 @@ void main() {
         expect(contrast(Colors.white, dimmed), greaterThanOrEqualTo(4.5), reason: '$scene: $color');
       }
     }
+  });
+
+  testWidgets('with animations disabled every moving piece is in its final place on the first frame and nothing runs',
+      (tester) async {
+    // Page 76: "With reduced motion on, everything appears in its final place, with no loops."
+    PlateFlip.forgetSeen();
+    final opened = <bool>[];
+    Widget page() => MaterialApp(theme: buildTheme(Brightness.dark), darkTheme: buildTheme(Brightness.dark),
+      builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(disableAnimations: true), child: child!),
+      home: Scaffold(body: ListView(children: [
+        SizedBox(width: 360, child: FormationStrip(communityId: 'c', riders: motion.crew, leader: motion.crew.first, total: 6)),
+        for (var i = 0; i < 3; i++) RidePlate(ride: motion.ride(i), listIndex: i),
+        const StatusChip(label: 'In Progress', tone: ChipTone.live, dot: true, breathe: true),
+        Pulse.live(),
+        Pulse(period: Motion.sosPeriod, color: AppColors.sos, child: const Text('SOS')),
+        Builder(builder: (context) => TextButton(child: const Text('Open'), onPressed: () async =>
+          opened.add(await showConfirmSheet(context, title: 'Leave this ride?', message: 'Your position stops.',
+            confirmLabel: 'Leave ride', cancelLabel: 'Stay')))),
+      ])));
+    await tester.pumpWidget(page());
+    expect(tester.hasRunningAnimations, isFalse);
+    expect(find.descendant(of: find.byType(PlateFlip), matching: find.byType(Transform)), findsNothing);
+    final strip = tester.getTopLeft(find.byType(FormationStrip)).dx;
+    final avatars = find.byType(MemberAvatar);
+    expect(avatars, findsNWidgets(motion.crew.length));
+    for (var i = 0; i < motion.crew.length; i++) {
+      expect(tester.getTopLeft(avatars.at(i)).dx, greaterThanOrEqualTo(strip), reason: 'rider $i is on the road');
+    }
+    await tester.pump(Motion.livePeriod * 2);
+    expect(tester.hasRunningAnimations, isFalse, reason: 'no loops');
+    // A sheet is up on the next frame, in its final place (only the tap's own ink still spreads).
+    await tester.tap(find.text('Open'));
+    await tester.pump();
+    final up = tester.getRect(find.text('Leave this ride?'));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.text('Leave this ride?')), up);
+    await tester.tap(find.widgetWithText(TextButton, 'Stay'));
+    await tester.pump();
+    expect(opened, [false]);
+    expect(find.text('Leave this ride?'), findsNothing);
   });
 }

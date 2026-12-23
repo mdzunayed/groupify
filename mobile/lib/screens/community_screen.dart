@@ -239,7 +239,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
           ? _ViewAll(onTap: () => setState(() => _tab = _CommunityTab.rides)) : null),
       const SizedBox(height: Space.xs),
       ..._rideStates(),
-      for (final ride in next) RideRow(ride: ride, onTap: () => _openRide(ride.id), divider: ride != next.last),
+      for (final (index, ride) in next.indexed) RideRow(ride: ride, index: index, onTap: () => _openRide(ride.id), divider: ride != next.last),
       if (rides != null && upcoming.isEmpty) Padding(padding: EdgeInsets.only(top: next.isEmpty ? 0 : Space.md), child: InlineState(icon: Icons.calendar_today_outlined, title: 'No rides planned',
         message: role.canManage ? 'Plan the next ride for your group.' : 'Your leaders have not planned a ride yet.',
         actionLabel: role.canManage ? 'Plan' : null, onAction: _createRide)),
@@ -272,7 +272,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
       ..._rideStates(),
       if (rides != null && rides.isEmpty) InlineState(icon: Icons.calendar_today_outlined, title: 'No rides yet',
         message: role.canManage ? 'Plan the first ride for your group.' : 'Your leaders have not planned a ride yet.'),
-      for (final ride in rides ?? const <Ride>[]) RideRow(ride: ride, onTap: () => _openRide(ride.id)),
+      for (final (index, ride) in (rides ?? const <Ride>[]).indexed) RideRow(ride: ride, index: index, onTap: () => _openRide(ride.id)),
       if (_ridesCursor != null) const SizedBox(height: Space.md),
       if (_ridesCursor != null) OutlinedButton(onPressed: _loadingMore ? null : _loadMore, child: Text(_loadingMore ? 'Loading…' : 'More rides')),
     ];
@@ -313,12 +313,12 @@ class _CommunityScreenState extends State<CommunityScreen> {
       if (stats != null) const SizedBox(height: Space.lg),
       if (history != null && history.isEmpty) const InlineState(icon: Icons.history, title: 'No past rides yet',
         message: 'Rides you join here show up once they finish.'),
-      for (final entry in history ?? const <RideHistoryEntry>[]) Padding(padding: const EdgeInsets.only(bottom: Space.md), child: OutlineCard(
+      for (final (index, entry) in (history ?? const <RideHistoryEntry>[]).indexed) Padding(padding: const EdgeInsets.only(bottom: Space.md), child: OutlineCard(
         onTap: () => _openRide(entry.ride.id),
         semanticLabel: 'Completed ${entry.ride.title}, ${rideWhen(entry.ride.endedAt!)}, ${duration(entry.durationSeconds)}'
             '${entry.distanceMeters == null ? '' : ', ${km(entry.distanceMeters! / 1000)}'}',
         child: Row(children: [
-          RidePlate(ride: entry.ride, size: 48),
+          RidePlate(ride: entry.ride, size: 48, listIndex: index),
           const SizedBox(width: Space.md),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(entry.ride.title, style: AppText.section.copyWith(fontSize: 20, height: 1.1)),

@@ -7,6 +7,7 @@ import '../api/models.dart';
 import '../api/ride_names.dart';
 import '../live/ride_chat.dart';
 import '../theme.dart';
+import '../widgets/motion.dart';
 import '../widgets/common.dart';
 import '../widgets/member_avatar.dart';
 import '../widgets/ride_art.dart';
@@ -105,7 +106,7 @@ class _RideChatScreenState extends State<RideChatScreen> {
   }
 
   Future<void> _showReceipts(ChatMessage message) async {
-    await showModalBottomSheet<void>(context: context, showDragHandle: true, builder: (context) => _ReceiptSheet(chat: _chat, message: message));
+    await showModalBottomSheet<void>(context: context, sheetAnimationStyle: Motion.sheetFor(context), showDragHandle: true, builder: (context) => _ReceiptSheet(chat: _chat, message: message));
   }
 
   @override

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../theme.dart';
 import 'member_avatar.dart';
+import 'motion.dart';
 
 /// Riders staggered on a road with the Leader at the front (design pages 23 and 46). It shows who is going or joined,
 /// never where anyone is: the order is the list order, and screen readers hear the names and the count only.
@@ -41,21 +42,32 @@ class FormationStrip extends StatelessWidget {
       child: SizedBox(height: 96, child: LayoutBuilder(builder: (context, box) {
         const disc = 36.0;
         final width = box.maxWidth;
-        Widget place(double fraction, int lane, Widget child) =>
-            Positioned(left: (width * fraction - disc / 2).clamp(4.0, width - disc - 4), top: lane == 0 ? 10 : 50, child: child);
-        return Stack(clipBehavior: Clip.none, children: [
-          const Positioned.fill(child: CustomPaint(painter: _RoadPainter())),
-          for (var i = 0; i < shown.length; i++)
-            place(positions[i].$1, positions[i].$2, Stack(clipBehavior: Clip.none, children: [
-              Container(decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: AppColors.night, width: 2)),
-                child: MemberAvatar(communityId: communityId, member: shown[i], radius: disc / 2 - 2)),
-              if (shown[i].accountId == leaderId) const Positioned(right: -6, top: -9, child: Crown(size: 16)),
-            ])),
-          if (more > 0) place(0.08, 1, Container(width: disc, height: disc, alignment: Alignment.center,
-            decoration: BoxDecoration(color: AppColors.nightRaised, shape: BoxShape.circle, border: Border.all(color: AppColors.nightBorder)),
-            child: FittedBox(child: Padding(padding: const EdgeInsets.all(4), child: Text('+$more',
-              style: const TextStyle(fontFamily: AppText.barlow, fontSize: 15, fontWeight: FontWeight.w700, color: Colors.white)))))),
-        ]);
+        // The crew rolls in once (page 76): each rider takes 420 ms, 60 ms after the one in front, the Leader first.
+        final arrivals = shown.length + (more > 0 ? 1 : 0);
+        final step = Motion.formationStep.inMilliseconds, gap = Motion.formationGap.inMilliseconds;
+        final total = step + gap * (arrivals - 1);
+        return PlayOnce(duration: Duration(milliseconds: total), builder: (context, t) {
+          Widget place(int order, double fraction, int lane, Widget child) {
+            final left = (width * fraction - disc / 2).clamp(4.0, width - disc - 4);
+            final start = gap * order / total, end = (gap * order + step) / total;
+            final arrived = Curves.easeOutCubic.transform(Interval(start, end).transform(t));
+            // From just off the road's left edge to the rider's place.
+            return Positioned(left: left - (left + disc) * (1 - arrived), top: lane == 0 ? 10 : 50, child: child);
+          }
+          return Stack(clipBehavior: Clip.none, children: [
+            const Positioned.fill(child: CustomPaint(painter: _RoadPainter())),
+            for (var i = 0; i < shown.length; i++)
+              place(i, positions[i].$1, positions[i].$2, Stack(clipBehavior: Clip.none, children: [
+                Container(decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: AppColors.night, width: 2)),
+                  child: MemberAvatar(communityId: communityId, member: shown[i], radius: disc / 2 - 2)),
+                if (shown[i].accountId == leaderId) const Positioned(right: -6, top: -9, child: Crown(size: 16)),
+              ])),
+            if (more > 0) place(shown.length, 0.08, 1, Container(width: disc, height: disc, alignment: Alignment.center,
+              decoration: BoxDecoration(color: AppColors.nightRaised, shape: BoxShape.circle, border: Border.all(color: AppColors.nightBorder)),
+              child: FittedBox(child: Padding(padding: const EdgeInsets.all(4), child: Text('+$more',
+                style: const TextStyle(fontFamily: AppText.barlow, fontSize: 15, fontWeight: FontWeight.w700, color: Colors.white)))))),
+          ]);
+        });
       })),
     ));
   }
