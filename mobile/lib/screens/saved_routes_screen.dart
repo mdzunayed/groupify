@@ -45,9 +45,8 @@ class _SavedRoutesScreenState extends State<SavedRoutesScreen> {
       title: const Text('Delete this route?'),
       content: Text('"${route.name}" is removed from your saved routes. Rides already planned on it keep their route.'),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Keep')),
-        TextButton(onPressed: () => Navigator.pop(context, true), style: TextButton.styleFrom(foregroundColor: AppColors.dangerText),
-          child: const Text('Delete')),
+        TextButton(onPressed: () => Navigator.pop(context, false), style: GButtons.outlinedText(), child: const Text('Keep')),
+        TextButton(onPressed: () => Navigator.pop(context, true), style: GButtons.dangerText(), child: const Text('Delete')),
       ]));
     if (confirmed != true || !mounted) return;
     final api = AuthScope.read(context).api;
@@ -82,24 +81,27 @@ class _SavedRoutesScreenState extends State<SavedRoutesScreen> {
           message: 'Open a ride, go to its Route tab and tap Save route. Then use it when you plan the next ride.')
       else ...[
         Text('${routes.length} of $savedRouteLimit · Only you see these. Use one when you plan a ride.', style: AppText.muted),
+        // Design page 44: the name in Barlow, its stops and distance, and a delete button. The drawing keeps the real
+        // stops and the road's credit, so it stays full width under the name.
         for (final route in routes) OutlineCard(padding: const EdgeInsets.all(Space.md), child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            RoutePreview(plan: RoutePlan(revision: 0, destination: route.destination, breakpoints: route.breakpoints, road: route.road), height: 140),
-            const SizedBox(height: Space.md),
-            Row(children: [
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(route.name, style: AppText.title, maxLines: 2, overflow: TextOverflow.ellipsis),
-                const SizedBox(height: 2),
-                Text(savedRouteSummary(route), style: AppText.muted),
+                Text(route.name, style: AppText.section, maxLines: 2, overflow: TextOverflow.ellipsis),
+                Text(savedRouteSummary(route), style: AppText.title.copyWith(color: AppColors.textMuted)),
                 Text(switch (route.destination) {
                   RidePoint(name: final name?) => 'To $name · Saved ${shortDate(route.createdAt.toLocal())}',
                   null => 'No destination · Saved ${shortDate(route.createdAt.toLocal())}',
                   _ => 'Saved ${shortDate(route.createdAt.toLocal())}',
                 }, style: AppText.caption, maxLines: 1, overflow: TextOverflow.ellipsis),
               ])),
+              const SizedBox(width: Space.sm),
               IconButton(tooltip: 'Delete ${route.name}', onPressed: _deleting.contains(route.id) ? null : () => _delete(route),
-                icon: const Icon(Icons.delete_outline, color: AppColors.iconMuted)),
+                style: IconButton.styleFrom(backgroundColor: AppColors.surfaceMuted, minimumSize: const Size(44, 44)),
+                icon: const Icon(Icons.delete_outline, color: AppColors.dangerText)),
             ]),
+            const SizedBox(height: Space.md),
+            RoutePreview(plan: RoutePlan(revision: 0, destination: route.destination, breakpoints: route.breakpoints, road: route.road), height: 120),
           ])),
       ],
     ]));

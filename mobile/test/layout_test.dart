@@ -2,8 +2,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:groupify/api/api_client.dart';
 import 'package:groupify/auth/auth_controller.dart';
 import 'package:groupify/main.dart';
+import 'package:groupify/screens/account_closure_screen.dart';
 import 'package:groupify/screens/home_screen.dart';
+import 'package:groupify/screens/profile_screen.dart';
 import 'package:groupify/screens/ride_screen.dart';
+import 'package:groupify/screens/saved_routes_screen.dart';
+import 'package:groupify/screens/settings_screen.dart';
 import 'package:groupify/screens/shell.dart';
 import 'package:groupify/theme.dart';
 import 'package:material_ui/material_ui.dart';
@@ -12,6 +16,7 @@ import 'counts_test.dart' as counts;
 import 'going_test.dart' as going;
 import 'live_restyle_test.dart' as live;
 import 'names_test.dart' as names;
+import 'profile_restyle_test.dart' as profile;
 import 'ride_details_test.dart' as details;
 
 /// A small phone with large system text: nothing may overflow (overflow throws in tests).
@@ -73,5 +78,16 @@ void main() {
     expect(find.widgetWithText(FilledButton, 'Close'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await live.close(tester);
+  });
+
+  testWidgets('Profile, Settings, Saved Routes and Delete account fit a small phone with large text', (tester) async {
+    final groups = [
+      {'id': '44444444-4444-4444-8444-444444444444', 'name': 'Mountain Riders', 'role': 'Leader'},
+      {'id': '55555555-5555-4555-8555-555555555555', 'name': 'City Cyclists', 'role': 'Member'},
+    ];
+    await small(tester, profile.Server(communities: groups).api(), const ProfileScreen());
+    await small(tester, profile.Server().api(), SettingsScreen(pickPhoto: () async => null, lifecycle: true));
+    await small(tester, profile.Server().api(), const SavedRoutesScreen());
+    await small(tester, profile.Server().api(), const AccountClosureScreen(closure: AccountClosure.delete));
   });
 }

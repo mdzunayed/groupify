@@ -9,6 +9,8 @@ import '../config.dart';
 import '../main.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/member_avatar.dart';
+import '../widgets/ride_art.dart';
 import 'account_closure_screen.dart';
 
 /// Picks a picture from the phone's gallery, or returns null when the rider cancels.
@@ -51,6 +53,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _photoBusy = false;
   bool _photoUnknown = false;
 
+  /// The last save was refused because the details changed on another device; shown until they are reloaded.
+  bool _conflict = false;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -66,7 +71,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _load() async {
     final auth = AuthScope.read(context);
-    setState(() { _error = null; _loaded = false; });
+    setState(() { _error = null; _loaded = false; _conflict = false; });
     try {
       await auth.api.bootstrap();
       final profile = await auth.api.profile();
@@ -110,8 +115,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
       setState(() => _profile = saved);
       messenger.showSnackBar(const SnackBar(content: Text('Details saved')));
     } on ApiException catch (error) {
-      messenger.showSnackBar(SnackBar(content: Text(error.kind == ApiFailure.conflict
-          ? 'Your details changed on another device. Reload before saving again.' : error.message)));
+      // A conflict stays on the page (design page 43), so the rider sees it until they reload.
+      if (error.kind == ApiFailure.conflict) {
+        if (mounted) setState(() => _conflict = true);
+      } else {
+        messenger.showSnackBar(SnackBar(content: Text(error.message)));
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -159,7 +168,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       content: const Text('Riders will see your initial instead. You can add a picture again at any time.'),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Keep')),
-        TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Remove')),
+        TextButton(onPressed: () => Navigator.pop(context, true), style: GButtons.dangerText(), child: const Text('Remove')),
       ]));
     if (confirmed != true || !mounted) return;
     setState(() => _photoBusy = true);
@@ -176,21 +185,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Widget _photoSection() {
-    final name = _name.text.trim();
+    final initials = memberInitials(_name.text.trim());
+    final seed = AuthScope.of(context).account?.accountId ?? _name.text.trim();
     final canEdit = _profile != null && !_photoBusy && !_saving;
     return Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
       Semantics(image: true, label: _photo == null ? 'No profile picture' : 'Your profile picture', excludeSemantics: true,
-        child: CircleAvatar(radius: 40, backgroundColor: AppColors.accentSoft,
+        child: CircleAvatar(radius: 40, backgroundColor: AppColors.avatars[stableHash(seed) % AppColors.avatars.length],
           foregroundImage: _photo == null ? null : MemoryImage(_photo!),
-          child: _photoBusy ? const SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 2.5))
-              : Text(name.isEmpty ? 'R' : name.characters.first.toUpperCase(),
-                style: const TextStyle(fontFamily: 'Montserrat', fontSize: 32, fontWeight: FontWeight.w800, color: AppColors.brand)))),
+          child: _photoBusy ? const SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
+              : initials == null ? const Icon(Icons.person, size: 36, color: Colors.white)
+              : Text(initials, style: const TextStyle(fontFamily: AppText.barlow, fontSize: 30, fontWeight: FontWeight.w700,
+                  color: Colors.white)))),
       const SizedBox(width: Space.lg),
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Wrap(spacing: Space.sm, runSpacing: Space.xs, children: [
           OutlinedButton.icon(onPressed: canEdit ? _choosePhoto : null, icon: const Icon(Icons.photo_library_outlined),
             label: Text(_photoBusy ? 'Saving…' : _photo == null ? 'Add picture' : 'Change picture')),
-          if (_photo != null) TextButton(onPressed: canEdit ? _removePhoto : null, child: const Text('Remove')),
+          if (_photo != null) TextButton(onPressed: canEdit ? _removePhoto : null, style: GButtons.dangerText(),
+            child: const Text('Remove')),
         ]),
         const SizedBox(height: Space.xs),
         Text(_profile == null ? 'Save your rider details first, then add a picture.'
@@ -212,39 +224,60 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Design page 43.
     return Scaffold(body: PageBody(children: [
       ScreenTitle('Settings', onBack: () => Navigator.of(context).pop()),
-      const Text('Rider details', style: AppText.section),
       if (!_loaded && _error == null) const InlineState(kind: StateKind.loading, title: 'Loading your details…'),
-      if (_error != null) InlineState(kind: StateKind.error, title: 'Rider details unavailable', message: _error!.message,
-        actionLabel: 'Retry', onAction: _load),
+      if (_error != null) InlineState.forError(_error!, title: 'Rider details unavailable', onRetry: _load),
       if (_loaded) ...[
         _photoSection(),
-        TextField(controller: _name, enabled: !_saving, maxLength: 80, textCapitalization: TextCapitalization.words,
-          decoration: const InputDecoration(labelText: 'Display name')),
-        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Riding type', style: AppText.label),
-          const SizedBox(height: Space.sm),
-          SegmentTabs<RiderType?>(value: _type, onChanged: _saving ? (_) {} : (value) => setState(() => _type = value),
-            options: const [(RiderType.motorcycle, 'Motorcycle'), (RiderType.bicycle, 'Bicycle')]),
-        ]),
-        TextField(controller: _vehicle, enabled: !_saving, maxLength: 160,
-          decoration: const InputDecoration(labelText: 'Vehicle (optional)', hintText: 'e.g. Royal Enfield Classic 350')),
+        _Labelled(label: 'Rider name', child: TextField(controller: _name, enabled: !_saving, maxLength: 80,
+          textCapitalization: TextCapitalization.words, onChanged: (_) => setState(() {}),
+          decoration: const InputDecoration(hintText: 'Your name'))),
+        _Labelled(label: 'You ride', merge: false, child: SegmentTabs<RiderType?>(value: _type,
+          onChanged: _saving ? (_) {} : (value) => setState(() => _type = value),
+          options: const [(RiderType.motorcycle, 'Motorcycle'), (RiderType.bicycle, 'Bicycle')])),
+        _Labelled(label: 'Vehicle (optional)', child: TextField(controller: _vehicle, enabled: !_saving, maxLength: 160,
+          decoration: const InputDecoration(hintText: 'e.g. Royal Enfield Classic 350'))),
         FilledButton(onPressed: _saving ? null : _save, child: Text(_saving ? 'Saving…' : 'Save details')),
+        if (_conflict) InlineState(kind: StateKind.error, icon: Icons.refresh, title: 'Changed on another device',
+          message: 'Load the latest details before you save.', actionLabel: 'Reload', onAction: _load),
       ],
-      const SizedBox(height: Space.lg),
-      const Text('Account', style: AppText.section),
+      const SizedBox(height: Space.xs),
       OutlinedButton.icon(onPressed: _signingOut ? null : _signOut, icon: const Icon(Icons.logout),
         label: Text(_signingOut ? 'Signing out…' : 'Sign out')),
-      if (widget.lifecycle) Column(children: [
-        MenuRow(icon: Icons.pause_circle_outline, label: 'Deactivate account',
+      if (widget.lifecycle) Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const SubHeading('Your account'),
+        const SizedBox(height: Space.sm),
+        MenuRow(icon: Icons.lock_outline, label: 'Deactivate account',
           onTap: _signingOut ? null : () => _close(AccountClosure.deactivate)),
         MenuRow(icon: Icons.delete_outline, label: 'Delete account', danger: true,
           onTap: _signingOut ? null : () => _close(AccountClosure.delete)),
       ]),
+      const Text('Sign out works offline too.', style: AppText.caption),
     ]));
   }
 
   void _close(AccountClosure closure) =>
       Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => AccountClosureScreen(closure: closure)));
+}
+
+/// A field with its label above it, as the design draws them. The label and the field are read together.
+class _Labelled extends StatelessWidget {
+  const _Labelled({required this.label, required this.child, this.merge = true});
+  final String label;
+  final Widget child;
+
+  /// Off for a group of choices, which keep their own selected states.
+  final bool merge;
+
+  @override
+  Widget build(BuildContext context) {
+    final column = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text(label, style: AppText.label),
+      const SizedBox(height: Space.sm),
+      child,
+    ]);
+    return merge ? MergeSemantics(child: column) : column;
+  }
 }

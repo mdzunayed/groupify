@@ -25,11 +25,12 @@ waits 5 s and captures a 1100×915 screenshot. Re-create it in a scratch folder 
 - [x] 5. Rides (Rides tab, Create Ride, route planner, Ride details, action bar, Start Ride sheet)
 - [x] 6. Live ride, SOS, PTT, chat (night top bar with the ride's name, sharing card with the cleared notice, labelled
       markers, PTT off, SOS in the top bar, SOS confirm, active screen and banner, soft-red Resolve, PTT channel, chat)
-- [ ] 7. Profile and Settings
+- [x] 7. Profile and Settings (art hero with the avatar over it, Barlow stats, "Your patches"; labelled Settings fields
+  with the conflict kept on the page; Saved Routes cards; Delete account headline with code boxes and "Keep my account")
 - [ ] 8. Sign in
 - [ ] Final: full `flutter analyze` + `flutter test`, report
 
-Last finished step: **6**.
+Last finished step: **7**.
 
 ## Where the app differs from the PDF, and why
 
@@ -107,6 +108,16 @@ Last finished step: **6**.
   button stays "Tap to stop" (the PDF says "Release") because the floor is tap to talk, tap to stop, not hold; the
   holder card with role and time is kept under the text.
 - **Chat** (p. 32): announcements read "Announcement from <name> · time"; the composer hint is "Message your ride".
+- **Profile** (p. 42): the rider line stays "Motorcycle rider · Joined Jan 2024" (the PDF says "Rider since Jan 2024"),
+  which the existing tests check. Unknown stats stay "—" and read "not available", with the caption saying why.
+- **Settings** (p. 43): "Add picture" stays until there is a picture. The picture help line, the counters and the vehicle
+  field are kept. A save refused because the details changed on another device used to be a snackbar; it is now the
+  page-43 amber notice with Reload, which reloads the details (the same request as Retry). Other save errors stay
+  snackbars.
+- **Saved Routes** (p. 44): each card keeps the drawing of its real stops, full width under the name, instead of a small
+  road picture, because the road's OpenStreetMap credit must stay readable. The count line keeps "Only you see these".
+- **Delete account** (p. 45): the password step and the four points about what happens are kept above the code; the code
+  is six boxes over one field. "Deactivate account" gets the headline "Taking a break from riding?".
 - **Artwork** was already unzipped at `design/groupify-artwork/groupify-artwork/` (no zip file). `desert.svg` is "Canyon".
 
 ## Tests changed and why
@@ -167,3 +178,11 @@ Last finished step: **6**.
   positions are off; chat discard asks first and Keep keeps the message (4.9); announcements are ink cards with the crown.
 - `layout_test.dart`: the live ride (every tab), the SOS confirm and the SOS screen render at 320×568 with 1.6× text.
 - `theme_test.dart`: pairs for the new SOS card colour and the step-6 text on SOS red, white and night.
+- `account_test.dart`: Delete account now has the page-45 headline, so in the test font the page runs past the window and
+  the test scrolls to "Request deletion" before tapping it. The rest of the flow and its checks are unchanged.
+- New `profile_restyle_test.dart`: Profile's settings button is on the art; the avatar shows initials; unknown distance
+  reads "Distance: not available"; one labelled patch per group and none without groups; Settings labels are read with
+  their fields; a conflict stays on the page until Reload, which loads the details again; Saved Routes names are Barlow and
+  delete is 44 px with a soft-red confirm; "Keep my account" leaves and sends nothing; the code boxes sit over one field
+  with one-time-code autofill and show each digit.
+- `layout_test.dart`: Profile, Settings, Saved Routes and Delete account render at 320×568 with 1.6× text.

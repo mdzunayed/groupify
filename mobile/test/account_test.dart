@@ -265,6 +265,9 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Continue'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), '222222');
+      // With design page 45's headline the page runs past this window in the test font's wide letters, so it scrolls to the button.
+      await tester.scrollUntilVisible(find.widgetWithText(FilledButton, 'Request deletion'), 200,
+        scrollable: find.descendant(of: find.byType(AccountClosureScreen), matching: find.byType(Scrollable)).first);
       await tester.tap(find.widgetWithText(FilledButton, 'Request deletion'));
       await tester.pumpAndSettle();
       expect(server.requests.last.url.path, '/v1/auth/deletion/confirm');
