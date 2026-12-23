@@ -174,7 +174,7 @@ class OutlineCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.card), side: BorderSide(color: borderColor));
-    return Semantics(label: semanticLabel, button: onTap != null, child: Material(color: color, shape: shape, clipBehavior: Clip.antiAlias,
+    return Semantics(container: true, label: semanticLabel, button: onTap != null, child: Material(color: color, shape: shape, clipBehavior: Clip.antiAlias,
       child: InkWell(onTap: onTap, child: Padding(padding: padding, child: child))));
   }
 }
@@ -422,8 +422,8 @@ class QuickAction extends StatelessWidget {
           ]))),
       )),
     );
-    return Semantics(button: true, label: label, hint: locked ? lockedHint : null, excludeSemantics: true, child: Stack(
-      clipBehavior: Clip.none, children: [
+    return Semantics(container: true, button: true, label: label, hint: locked ? lockedHint : null, excludeSemantics: true, child: Stack(
+      clipBehavior: Clip.none, fit: StackFit.passthrough, children: [
         tile,
         if (locked) Positioned(top: -8, right: -6, child: Container(width: 24, height: 24, alignment: Alignment.center,
           decoration: BoxDecoration(color: AppColors.surface, shape: BoxShape.circle, border: Border.all(color: AppColors.iconMuted)),

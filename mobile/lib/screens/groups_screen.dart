@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/api_client.dart';
@@ -11,7 +12,10 @@ enum _GroupsTab { mine, discover }
 
 /// 05 · My Communities.
 class GroupsScreen extends StatefulWidget {
-  const GroupsScreen({super.key});
+  const GroupsScreen({super.key, this.createRequests});
+
+  /// Each change opens "Start a community" (from the Leaders-plan sheet on Home).
+  final ValueListenable<int>? createRequests;
 
   @override
   State<GroupsScreen> createState() => _GroupsScreenState();
@@ -26,6 +30,18 @@ class _GroupsScreenState extends State<GroupsScreen> {
   bool _loadingMore = false;
   bool _searching = false;
   String _query = '';
+
+  @override
+  void initState() {
+    super.initState();
+    widget.createRequests?.addListener(_create);
+  }
+
+  @override
+  void dispose() {
+    widget.createRequests?.removeListener(_create);
+    super.dispose();
+  }
 
   @override
   void didChangeDependencies() {

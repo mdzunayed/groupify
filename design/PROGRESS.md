@@ -19,7 +19,7 @@ waits 5 s and captures a 1100×915 screenshot. Re-create it in a scratch folder 
 - [x] 2. Shared pieces (flutter_svg, ride art, club patch, plate and sign, formation strip, route line, InlineState kinds,
       buttons, locked quick action). Sign-out order (4.1) and `AuthController.endSession()` for 401s (4.2) are in here too,
       because the shared session-ended state needs them.
-- [ ] 3. Home and tab bar (sign-out order, 401 → Sign in again, Leaders-plan sheet, locked PTT/SOS explain)
+- [x] 3. Home and tab bar (poster, locked quick actions that explain, static map card, Leaders-plan sheet, session-ended card)
 - [ ] 4. Groups
 - [ ] 5. Rides (Rides tab, Create Ride, route planner, Ride details, action bar, Start Ride sheet)
 - [ ] 6. Live ride, SOS, PTT, chat
@@ -27,7 +27,7 @@ waits 5 s and captures a 1100×915 screenshot. Re-create it in a scratch folder 
 - [ ] 8. Sign in
 - [ ] Final: full `flutter analyze` + `flutter test`, report
 
-Last finished step: **2**.
+Last finished step: **3**.
 
 ## Where the app differs from the PDF, and why
 
@@ -44,6 +44,12 @@ Last finished step: **2**.
 - **OTP boxes** (pp. 9, 45): drawn as six cells over a single text field, so autofill and existing tests keep working.
 - **Leave, End and Resolve** (pp. 33, 34, 41): drawn as sheets in the PDF; they stay dialogs with their `TextButton`s, styled
   with the soft-red confirm and an outlined cancel.
+- **Home activity rows** (p. 11): the PDF titles each row with the ride name and puts "Planned in Mountain Riders" under it.
+  The app keeps its existing activity line ("Ride started: Riverside Cycle", which never invents a name for an untitled
+  ride) as the title and the community name under it.
+- **Home name line**: the waving-hand emoji is gone, as in the PDF.
+- **Create Ride with no community at all**: the page-14 sheet is written for Members; a rider in no community gets the same
+  sheet with "Rides are planned inside a community, and you are not in one yet."
 - **Club patches**: the artwork has four reference patches. Every community gets its own from a stable hash of its id:
   one of the four shapes, one of eight field/trim palettes (the first four are the reference ones) and one of six symbols,
   built as SVG in code, so patches are not limited to four.
@@ -64,3 +70,10 @@ Last finished step: **2**.
   ride art and patches are stable; plates say the state and date in words and fit at 320 px and 1.6× text; initials; the
   locked quick action is not faded and explains on tap; selected tabs are ink and keep their selected state.
 - `theme_test.dart`: white on every avatar disc ≥ 4.5:1.
+- `counts_test.dart`: the Home map card now reads "Your live map" with the ride name and "Open the live map" (page 12) in
+  place of "Live · Riverside Cycle" / "Tap to see riders on the live map". The test checks the new copy and the card's
+  screen-reader label "Open the live map of Riverside Cycle".
+- New `home_test.dart`: a Member's Create Ride and Plan open the Leaders-plan sheet and do not switch tabs (4.3); its two
+  buttons go to Groups and open "Start a community"; locked PTT and SOS explain on tap and send nothing, with no fading
+  (4.6); a live ride turns the poster live, unlocks PTT and SOS and keeps the map free of pins and avatars; a 401 shows
+  "Your session ended." with "Sign in again", locks all four actions and drops Retry (4.2); the tab bar's selected state.

@@ -135,8 +135,10 @@ void main() {
     expect(find.text('Ride started: Sunday Hills Ride'), findsOneWidget);
     expect(find.text('New ride planned: Sunday Hills Ride'), findsNothing);
     expect(find.text('New ride planned: Hilltop Sunrise Ride'), findsOneWidget);
-    expect(find.text('Live · Riverside Cycle'), findsOneWidget);
-    expect(find.text('Tap to see riders on the live map'), findsOneWidget);
+    // The map card names the live ride and leads to its live map (design page 12); it stays an illustration.
+    expect(find.text('Your live map'), findsOneWidget);
+    expect(find.bySemanticsLabel('Open the live map of Riverside Cycle'), findsOneWidget);
+    expect(find.text('Open the live map'), findsOneWidget);
     expect(find.textContaining('Scheduled ride'), findsNothing);
   });
 

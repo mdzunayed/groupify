@@ -218,7 +218,7 @@ void main() {
       SegmentTabs<int>(options: const [(0, 'Upcoming'), (1, 'Past')], value: 0, onChanged: (_) {}),
       ChipTabs<int>(options: const [(0, 'Overview'), (1, 'Members')], value: 1, onChanged: (_) {}),
     ]))));
-    expect(tester.getSemantics(find.text('Upcoming')), containsSemantics(isSelected: true, isButton: true, label: 'Upcoming'));
+    expect(tester.getSemantics(find.text('Upcoming')), isSemantics(isSelected: true, isButton: true, label: 'Upcoming'));
     expect(tester.widget<Text>(find.text('Upcoming')).style!.color, Colors.white);
     expect(tester.widget<Text>(find.text('Past')).style!.color, AppColors.textMuted);
     expect(tester.widget<Text>(find.text('Members')).style!.color, Colors.white);

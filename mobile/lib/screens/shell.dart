@@ -10,8 +10,11 @@ enum AppTab { home, groups, rides, profile }
 
 /// Lets any screen inside the shell switch tabs (e.g. Home → Rides, Profile → My Rides).
 class ShellScope extends InheritedWidget {
-  const ShellScope({super.key, required this.select, required super.child});
+  const ShellScope({super.key, required this.select, this.createCommunity, required super.child});
   final void Function(AppTab tab, {RidesFilter? rides}) select;
+
+  /// Opens "Start a community" on Groups (from the Leaders-plan sheet, design page 14).
+  final VoidCallback? createCommunity;
 
   static ShellScope of(BuildContext context) => context.getInheritedWidgetOfExactType<ShellScope>()!;
 
@@ -32,6 +35,19 @@ class _AppShellState extends State<AppShell> {
   int _ridesVersion = 0;
   // Each tab keeps its own page stack, so pages such as Community details keep the tab bar (as in design 06).
   final _navigators = {for (final tab in AppTab.values) tab: GlobalKey<NavigatorState>()};
+  final _createCommunity = ValueNotifier<int>(0);
+
+  @override
+  void dispose() {
+    _createCommunity.dispose();
+    super.dispose();
+  }
+
+  void _startCommunity() {
+    _select(AppTab.groups);
+    _navigators[AppTab.groups]!.currentState?.popUntil((route) => route.isFirst);
+    _createCommunity.value++;
+  }
 
   void _select(AppTab tab, {RidesFilter? rides}) {
     setState(() {
@@ -52,12 +68,12 @@ class _AppShellState extends State<AppShell> {
 
   @override
   Widget build(BuildContext context) {
-    return ShellScope(select: _select, child: NavigatorPopHandler(
+    return ShellScope(select: _select, createCommunity: _startCommunity, child: NavigatorPopHandler(
       onPopWithResult: (_) => _navigators[_tab]!.currentState?.maybePop(),
       child: Scaffold(
         body: IndexedStack(index: _tab.index, children: [
           _tabNavigator(AppTab.home, const HomeScreen()),
-          _tabNavigator(AppTab.groups, const GroupsScreen()),
+          _tabNavigator(AppTab.groups, GroupsScreen(createRequests: _createCommunity)),
           KeyedSubtree(key: ValueKey(_ridesVersion), child: _tabNavigator(AppTab.rides, RidesScreen(initialFilter: _ridesFilter))),
           _tabNavigator(AppTab.profile, const ProfileScreen()),
         ]),
@@ -79,22 +95,29 @@ class GroupifyTabBar extends StatelessWidget {
     (AppTab.profile, 'Profile', Icons.person_outline, Icons.person_outline),
   ];
 
+  /// Design pages 10–12: a brand bar over the selected tab, brand icon and label; the others are muted.
   @override
   Widget build(BuildContext context) {
     return DecoratedBox(
       decoration: const BoxDecoration(color: AppColors.surface, border: Border(top: BorderSide(color: AppColors.border))),
-      child: SafeArea(top: false, child: SizedBox(height: 68, child: Row(children: [
+      child: SafeArea(top: false, child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 64), child: IntrinsicHeight(child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         for (final (tab, label, icon, _) in _items)
           Expanded(child: Semantics(selected: tab == current, button: true, label: label, excludeSemantics: true, child: InkWell(
             onTap: () => onSelect(tab),
-            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Icon(icon, size: 28, color: tab == current ? AppColors.brand : AppColors.textMuted),
+            child: Column(children: [
+              AnimatedContainer(duration: const Duration(milliseconds: 180), width: 28, height: 3,
+                decoration: BoxDecoration(color: tab == current ? AppColors.brand : Colors.transparent,
+                  borderRadius: const BorderRadius.vertical(bottom: Radius.circular(3)))),
+              const SizedBox(height: Space.sm),
+              Icon(icon, size: 24, color: tab == current ? AppColors.brand : AppColors.textMuted),
               const SizedBox(height: 2),
-              Text(label, style: TextStyle(fontFamily: 'Montserrat', fontSize: 13, fontWeight: tab == current ? FontWeight.w700 : FontWeight.w600,
+              Text(label, maxLines: 1, style: TextStyle(fontFamily: AppText.sans, fontSize: 12, fontWeight: FontWeight.w700,
                 color: tab == current ? AppColors.brand : AppColors.textMuted)),
+              const SizedBox(height: Space.sm),
             ]),
           ))),
-      ]))),
+      ])))),
     );
   }
 }
