@@ -43,6 +43,9 @@ class AppColors {
   /// The SOS active screen.
   static const sosActive = Color(0xFFA80D18);
 
+  /// The status card on the SOS active screen (design page 39).
+  static const sosDeep = Color(0xFF7E0A12);
+
   /// Delete, leave, end, resolve and field errors.
   static const dangerText = Color(0xFFB3121D);
   static const dangerBackground = Color(0xFFFDECEC);

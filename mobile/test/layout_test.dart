@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'counts_test.dart' as counts;
 import 'going_test.dart' as going;
+import 'live_restyle_test.dart' as live;
 import 'names_test.dart' as names;
 import 'ride_details_test.dart' as details;
 
@@ -49,5 +50,28 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Ready to roll out?'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the live ride, every tab, the SOS confirm and the SOS screen fit a small phone with large text', (tester) async {
+    await live.openAt(tester, live.api(sos: true), size: const Size(320, 568), scale: 1.6);
+    expect(tester.takeException(), isNull);
+    for (final tab in ['Participants', 'Ride Info', 'Navigation']) {
+      await tester.ensureVisible(find.text(tab));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(tab));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: tab);
+    }
+    await tester.tap(find.text('SOS'));
+    await tester.pumpAndSettle();
+    expect(find.text('Send SOS to your ride?'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Send SOS'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Send SOS'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(FilledButton, 'Close'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await live.close(tester);
   });
 }

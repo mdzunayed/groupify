@@ -23,12 +23,13 @@ waits 5 s and captures a 1100×915 screenshot. Re-create it in a scratch folder 
 - [x] 4. Groups (patch cards, role chip only where the rider leads, Start a community sheet with the amber retry notice,
       Community details with the overlapping patch, Joined label, Next out road-sign rows, crowned member avatars)
 - [x] 5. Rides (Rides tab, Create Ride, route planner, Ride details, action bar, Start Ride sheet)
-- [ ] 6. Live ride, SOS, PTT, chat
+- [x] 6. Live ride, SOS, PTT, chat (night top bar with the ride's name, sharing card with the cleared notice, labelled
+      markers, PTT off, SOS in the top bar, SOS confirm, active screen and banner, soft-red Resolve, PTT channel, chat)
 - [ ] 7. Profile and Settings
 - [ ] 8. Sign in
 - [ ] Final: full `flutter analyze` + `flutter test`, report
 
-Last finished step: **5**.
+Last finished step: **6**.
 
 ## Where the app differs from the PDF, and why
 
@@ -75,6 +76,37 @@ Last finished step: **5**.
   kept, since tests and riders rely on them.
 - **Section headings** with an action ("The route" / "Edit the route") put the action under the heading when both do not
   fit, as on a 320 px phone with large text.
+- **Live map controls** (pp. 28–31): the riders button stays at the bottom left and the talk button sits just above the
+  panel (the PDF puts riders in the right column and lets PTT overlap the panel's edge), so the map credits, scale bar
+  and panel stay clear. On a short screen or with large text the talk button gets smaller and the follow button joins
+  its row.
+- **SOS in the top bar** (4.8, pp. 30–31): in this app the panel never covers the map; the map gets shorter instead. So
+  SOS moves to the top bar whenever the map area has no room for the SOS and talk buttons under the top bar and sharing
+  card (a short phone, large text, or the panel with an SOS banner). It calls the same SOS action, so every guard and the
+  confirmation sheet stay. With large text it sits beside "Live · N riders" so the ride's name keeps its room.
+- **Sharing card** (p. 28): keeps the app's lines (distance to the next stop, when the server last received a point)
+  instead of "Your ride can see you", which the app cannot confirm. After Groupify left the screen, the card itself turns
+  amber with "Sharing stopped" and the full notice (p. 29); a notice about rider positions only stays as its own amber card.
+- **Live figures** (p. 28): "Covered", "Remaining" (or "To destination") and "ETA", as the code measures them, not
+  "Route"; unknown figures stay "—" and read as "not available".
+- **Participants** (p. 30): riders who share get initials, role and a Live or Last seen chip; riders who do not share stay
+  in the existing list below ("Not sharing their location" / "On this ride").
+- **Ride Info** (p. 31): the route line starts at "Breakpoint 1" (no start point is stored) with no start time per stop;
+  one line keeps community, ride type, start time and the rider's role.
+- **Map pins**: breakpoints keep their numbers (white with a route-blue ring) so riders can match them to the stop list.
+- **SOS confirm** (p. 38): "Riders on <ride> see it when Groupify is open on their phone…" instead of "All riders … will
+  see it", and the location line says what is really attached (or that it is unavailable) instead of "Your current
+  location goes with it".
+- **SOS active** (p. 39): the subtitle stays the server-recorded line; "Shown on 12 of 17 riders' apps" stays a check
+  row with when it was checked. Sending, retry, stop and share-location actions are unchanged.
+- **SOS banner** (p. 40): "<name> needs help" with Show on map and Resolve when one other rider's SOS is active (Resolve
+  only for Leaders and Co-leaders, as before); several show a count and open the list.
+- **Resolve** (p. 41): stays the dialog "Resolve this SOS?" with "Resolve" (the PDF says "Is Sana K. safe?" / "Resolve
+  SOS"), now with the soft-red confirm (4.7) and an outlined "Keep active".
+- **PTT** (pp. 35–37): the open channel reads "The channel is open" as in the PDF. While the rider holds the floor the
+  button stays "Tap to stop" (the PDF says "Release") because the floor is tap to talk, tap to stop, not hold; the
+  holder card with role and time is kept under the text.
+- **Chat** (p. 32): announcements read "Announcement from <name> · time"; the composer hint is "Message your ride".
 - **Artwork** was already unzipped at `design/groupify-artwork/groupify-artwork/` (no zip file). `desert.svg` is "Canyon".
 
 ## Tests changed and why
@@ -120,3 +152,18 @@ Last finished step: **5**.
   finished ride has no action bar (4.10).
 - New `layout_test.dart`: Home, Ride details (live, planned, finished) and the Start Ride sheet render at 320×568 with text
   at 1.6× without overflow. Live ride and SOS confirm get the same check in step 6.
+- `live_ride_test.dart`: the live screen's title is now the ride's name (page 28), so "Active Ride" checks became a header
+  check on the ride's name and "In Progress" for "still on the screen". After Groupify comes back, the sharing card reads
+  "Sharing stopped" with Share beside the full cleared notice (page 29), in place of "Share your location". The SOS
+  confirm is "Send SOS to your ride?" with the not-an-emergency box (page 38); the active screen is "SOS is active"
+  (page 39); another rider's SOS reads "Rider ·abcd needs help" (page 40), and its map marker now says "SOS · Rider ·abcd",
+  so "SOS" alone is only the button. PTT reads "Group channel" and "Voice not connected" (page 35); announcements read
+  "Announcement from …" (page 32). Every other check is unchanged.
+- `ptt_test.dart`: the same PTT header and voice pill; the free floor reads "The channel is open" (page 35).
+- New `live_restyle_test.dart`: PTT off on a closed ride shows "PTT off" and a tap explains (4.5); SOS moves to the top bar
+  on a 320×568 phone at 1.6× text, sends nothing before confirming and keeps the not-an-emergency line (4.8), and stays over
+  the map when there is room; the Resolve, End and Leave confirms use dangerBackground (4.7); the banner's Resolve opens the
+  same dialog; markers and rows say Live or Last seen with initials; SOS markers are named and no rider marker shows while
+  positions are off; chat discard asks first and Keep keeps the message (4.9); announcements are ink cards with the crown.
+- `layout_test.dart`: the live ride (every tab), the SOS confirm and the SOS screen render at 320×568 with 1.6× text.
+- `theme_test.dart`: pairs for the new SOS card colour and the step-6 text on SOS red, white and night.

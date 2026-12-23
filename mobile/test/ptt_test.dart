@@ -297,10 +297,10 @@ void main() {
 
     testWidgets('says voice is not connected, takes the floor on tap and gives it back on the second tap', (tester) async {
       final floor = await open(tester);
-      expect(find.text('PTT — Group Channel'), findsOneWidget);
+      expect(find.text('Group channel'), findsOneWidget);
       expect(find.text('Sunday Hills Ride'), findsOneWidget);
-      expect(find.text('Voice not connected — floor control only'), findsOneWidget);
-      expect(find.text('No one has the floor'), findsOneWidget);
+      expect(find.text('Voice not connected'), findsOneWidget);
+      expect(find.text('The channel is open'), findsOneWidget);
       expect(find.textContaining(RegExp(r'\d+ connected')), findsNothing);
 
       await tester.tap(find.widgetWithText(FilledButton, 'Tap to talk'));
@@ -313,7 +313,7 @@ void main() {
 
       await tester.tap(find.widgetWithText(FilledButton, 'Tap to stop'));
       await tester.pumpAndSettle();
-      expect(find.text('No one has the floor'), findsOneWidget);
+      expect(find.text('The channel is open'), findsOneWidget);
       expect(floor.account, isNull);
     });
 
@@ -355,7 +355,7 @@ void main() {
       floor.free();
       await tester.pump(const Duration(seconds: 2));
       await tester.pumpAndSettle();
-      expect(find.text('No one has the floor'), findsOneWidget);
+      expect(find.text('The channel is open'), findsOneWidget);
       await tester.tap(find.byTooltip('Close'));
       await tester.pumpAndSettle();
       expect(floor.calls.where((call) => call.endsWith('/release')), isEmpty, reason: 'the interrupted claim is over');

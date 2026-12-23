@@ -11,6 +11,8 @@ import '../live/ptt.dart';
 import '../main.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/member_avatar.dart';
+import '../widgets/ride_art.dart';
 
 /// 11 · PTT — Communication, as floor control only. No voice service is chosen yet (OD-06), so this screen takes and gives
 /// back the ride's single speaker slot and says plainly that riders do not hear anything. Tap to talk, tap to stop (D3).
@@ -104,7 +106,7 @@ class _PttScreenState extends State<PttScreen> {
 
     final (String title, String detail) = switch (phase) {
       PttPhase.loading => ('Checking the floor…', 'One rider at a time has the floor.'),
-      PttPhase.idle => ('No one has the floor', 'Tap to talk to take it, and tap again to stop.'),
+      PttPhase.idle => ('The channel is open', 'Take the floor to go first. It holds your turn, but does not carry sound yet.'),
       PttPhase.requesting => ('Asking for the floor…', ptt.canInterrupt ? 'This interrupts the Member who has it.' : ''),
       PttPhase.speaking => ('You have the floor', 'Voice is not connected yet, so riders do not hear you. Tap to stop when you are done.'),
       PttPhase.stopping => ('Giving back the floor…', ''),
@@ -136,70 +138,77 @@ class _PttScreenState extends State<PttScreen> {
     final showHolder = holder != null && (phase == PttPhase.speaking || phase == PttPhase.listening ||
         phase == PttPhase.preempted || phase == PttPhase.elsewhere || phase == PttPhase.stopping);
 
+    final other = holder != null && !holder.mine && (phase == PttPhase.listening || phase == PttPhase.preempted) ? holder : null;
+    final muted = const TextStyle(fontFamily: AppText.sans, fontSize: 14, height: 1.45, fontWeight: FontWeight.w500,
+      color: AppColors.nightMuted);
+
     return AnnotatedRegion<SystemUiOverlayStyle>(value: SystemUiOverlayStyle.light, child: Scaffold(
       backgroundColor: _Ptt.night,
-      body: DecoratedBox(
-        decoration: const BoxDecoration(gradient: RadialGradient(center: Alignment(0, -0.2), radius: 0.95,
-          colors: [AppColors.nightCard, AppColors.night, _Ptt.night])),
-        child: SafeArea(child: Column(children: [
-          Align(alignment: Alignment.topLeft, child: Padding(padding: const EdgeInsets.fromLTRB(Space.sm, Space.sm, 0, 0),
-            child: IconButton(tooltip: 'Close', onPressed: () => Navigator.of(context).pop(),
-              icon: const Icon(Icons.close, color: Colors.white, size: 30)))),
-          Expanded(child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.lg),
-            child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 460), child: Column(children: [
-              Semantics(header: true, child: const Text('PTT — Group Channel', textAlign: TextAlign.center,
-                style: TextStyle(fontFamily: 'Montserrat', fontSize: 28, fontWeight: FontWeight.w800, color: Colors.white, height: 1.2))),
-              const SizedBox(height: Space.sm),
-              // Design 11's "Lakeside Loop Ride · 18 connected". The app knows who is on the ride, not who has this screen
-              // open, so it counts riders.
-              Text('${widget.rideTitle}${_riderCount == null ? '' : ' · ${_riderCount == 1 ? '1 rider' : '$_riderCount riders'}'}',
-                textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontFamily: 'Montserrat', fontSize: 17, color: AppColors.nightMuted, height: 1.35)),
-              const SizedBox(height: Space.md),
-              const _VoicePill(),
-              SizedBox(height: media.size.height < 760 ? Space.lg : Space.xxl),
-              _Disc(phase: phase, size: discSize, onTap: enabled && phase != PttPhase.closed && phase != PttPhase.disconnected
-                  ? _primary : null),
-              SizedBox(height: media.size.height < 760 ? Space.lg : Space.xxl),
-              Semantics(liveRegion: true, child: Text(title, textAlign: TextAlign.center,
-                style: const TextStyle(fontFamily: 'Montserrat', fontSize: 26, fontWeight: FontWeight.w700, color: Colors.white, height: 1.25))),
-              if (detail.isNotEmpty) Padding(padding: const EdgeInsets.only(top: Space.sm), child: Text(detail, textAlign: TextAlign.center,
-                style: const TextStyle(fontFamily: 'Montserrat', fontSize: 15, height: 1.45, color: AppColors.nightMuted))),
-              if (phase == PttPhase.speaking && ptt.statusError != null)
-                _Note(text: 'Floor status not checked: ${_short(ptt.statusError!)} You may have lost the floor.', warning: true),
-              if (ptt.problem != null) _Note(text: ptt.problem!, warning: true),
-              if (ptt.notice != null) _Note(text: ptt.notice!),
-              if (showHolder) Padding(padding: const EdgeInsets.only(top: Space.xl), child: _HolderCard(
-                name: _who(holder), detail: '${holder.role.label} · since ${clockTime(holder.claimedAt)}')),
-            ]))),
-          )),
-          Padding(padding: const EdgeInsets.fromLTRB(Space.xl, Space.sm, Space.xl, Space.lg), child: Center(child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 460), child: Column(mainAxisSize: MainAxisSize.min, children: [
-              SizedBox(width: double.infinity, child: FilledButton(
-                onPressed: enabled ? _primary : null,
-                style: FilledButton.styleFrom(
-                  backgroundColor: emphasis ? AppColors.brand : AppColors.nightRaised,
-                  foregroundColor: Colors.white,
-                  disabledBackgroundColor: AppColors.nightCard,
-                  disabledForegroundColor: AppColors.nightMuted,
-                  minimumSize: const Size.fromHeight(60),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18),
-                    side: BorderSide(color: emphasis && enabled ? AppColors.brand : AppColors.nightBorder)),
-                  textStyle: const TextStyle(fontFamily: 'Montserrat', fontSize: 19, fontWeight: FontWeight.w700)),
-                child: Text(action))),
-              const SizedBox(height: Space.md),
-              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Padding(padding: EdgeInsets.only(top: 1), child: Icon(Icons.info_outline, color: AppColors.nightMuted, size: 18)),
-                const SizedBox(width: Space.sm),
-                Expanded(child: Text('This shows who has the floor; it does not carry voice yet.'
-                    '${phase == PttPhase.elsewhere ? '' : ' Closing this screen or leaving Groupify gives your floor back.'}',
-                  style: const TextStyle(fontFamily: 'Montserrat', fontSize: 13, height: 1.4, color: AppColors.nightMuted))),
-              ]),
-            ]))),
-          ),
+      body: SafeArea(child: Column(children: [
+        Padding(padding: const EdgeInsets.fromLTRB(Space.md, Space.sm, Space.md, 0), child: Row(children: [
+          IconButton(tooltip: 'Close', onPressed: () => Navigator.of(context).pop(),
+            style: IconButton.styleFrom(backgroundColor: AppColors.nightRaised, fixedSize: const Size(44, 44)),
+            icon: const Icon(Icons.close, color: Colors.white, size: 22)),
+          Expanded(child: Column(children: [
+            Semantics(header: true, child: Text('Group channel', textAlign: TextAlign.center,
+              style: AppText.section.copyWith(color: Colors.white))),
+            // Design 11's "Lakeside Loop Ride · 18 connected". The app knows who is on the ride, not who has this screen
+            // open, so it counts riders.
+            Text('${widget.rideTitle}${_riderCount == null ? '' : ' · ${_riderCount == 1 ? '1 rider' : '$_riderCount riders'}'}',
+              textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontFamily: AppText.sans, fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.nightMuted,
+                height: 1.35)),
+          ])),
+          const SizedBox(width: 44 + Space.sm),
         ])),
-      ),
+        const SizedBox(height: Space.md),
+        // Always visible: there is no voice yet.
+        const _VoicePill(),
+        Expanded(child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.lg),
+          child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 460), child: Column(children: [
+            SizedBox(height: media.size.height < 760 ? Space.lg : Space.xxl),
+            _Disc(phase: phase, size: discSize,
+              holder: other == null ? null : (
+                initials: memberInitials(_names.member(other.accountId)?.displayName),
+                color: AppColors.avatars[stableHash(other.accountId) % AppColors.avatars.length],
+                leader: other.role == CommunityRole.leader),
+              onTap: enabled && phase != PttPhase.closed && phase != PttPhase.disconnected ? _primary : null),
+            SizedBox(height: media.size.height < 760 ? Space.lg : Space.xxl),
+            Semantics(liveRegion: true, child: Text(title, textAlign: TextAlign.center,
+              style: AppText.name.copyWith(color: Colors.white))),
+            if (detail.isNotEmpty) Padding(padding: const EdgeInsets.only(top: Space.sm), child: Text(detail,
+              textAlign: TextAlign.center, style: muted)),
+            if (phase == PttPhase.speaking && ptt.statusError != null)
+              _Note(text: 'Floor status not checked: ${_short(ptt.statusError!)} You may have lost the floor.', warning: true),
+            if (ptt.problem != null) _Note(text: ptt.problem!, warning: true),
+            if (ptt.notice != null) _Note(text: ptt.notice!),
+            if (showHolder) Padding(padding: const EdgeInsets.only(top: Space.xl), child: _HolderCard(
+              name: _who(holder), detail: '${holder.role.label} · since ${clockTime(holder.claimedAt)}')),
+          ]))),
+        )),
+        Padding(padding: const EdgeInsets.fromLTRB(Space.lgPlus, Space.sm, Space.lgPlus, Space.lg), child: Center(child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460), child: Column(mainAxisSize: MainAxisSize.min, children: [
+            SizedBox(width: double.infinity, child: FilledButton(
+              onPressed: enabled ? _primary : null,
+              style: (emphasis ? FilledButton.styleFrom(backgroundColor: AppColors.brand, foregroundColor: Colors.white)
+                  : GButtons.onNight()).copyWith(
+                backgroundColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.disabled)
+                    ? AppColors.nightRaised : emphasis ? AppColors.brand : AppColors.nightRaised),
+                foregroundColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.disabled)
+                    ? AppColors.nightMuted : Colors.white)),
+              child: Text(action))),
+            const SizedBox(height: Space.md),
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Padding(padding: EdgeInsets.only(top: 1), child: Icon(Icons.info_outline, color: AppColors.nightMuted, size: 18)),
+              const SizedBox(width: Space.sm),
+              Expanded(child: Text('This shows who has the floor; it does not carry voice yet.'
+                  '${phase == PttPhase.elsewhere ? '' : ' Closing this screen or leaving Groupify gives your floor back.'}',
+                style: muted.copyWith(fontSize: 13))),
+            ]),
+          ]))),
+        ),
+      ])),
     ));
   }
 }
@@ -212,7 +221,7 @@ class _Ptt {
   static const amber = AppColors.notice;
 }
 
-/// Always visible: there is no voice yet.
+/// Always visible: there is no voice yet (design pages 35 to 37).
 class _VoicePill extends StatelessWidget {
   const _VoicePill();
 
@@ -222,19 +231,21 @@ class _VoicePill extends StatelessWidget {
     decoration: BoxDecoration(color: AppColors.nightNotice, borderRadius: BorderRadius.circular(999),
       border: Border.all(color: AppColors.notice)),
     child: const Row(mainAxisSize: MainAxisSize.min, children: [
-      Icon(Icons.volume_off_outlined, size: 16, color: AppColors.nightNoticeText),
+      Icon(Icons.mic_off_outlined, size: 16, color: AppColors.nightNoticeText),
       SizedBox(width: 6),
-      Flexible(child: Text('Voice not connected — floor control only',
-        style: TextStyle(fontFamily: 'Montserrat', fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.nightNoticeText))),
+      Flexible(child: Text('Voice not connected',
+        style: TextStyle(fontFamily: AppText.sans, fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.nightNoticeText))),
     ]),
   );
 }
 
-/// The mic disc with its rings. It does not animate: nothing is being recorded or sent.
+/// The disc with its rings. Open: a blue mic inside thin rings. Yours: the rings fill. Someone else's: their initials,
+/// with the crown when they lead. It does not animate: nothing is being recorded or sent.
 class _Disc extends StatelessWidget {
-  const _Disc({required this.phase, required this.size, this.onTap});
+  const _Disc({required this.phase, required this.size, this.holder, this.onTap});
   final PttPhase phase;
   final double size;
+  final ({String? initials, Color color, bool leader})? holder;
   final VoidCallback? onTap;
 
   @override
@@ -242,36 +253,44 @@ class _Disc extends StatelessWidget {
     final mine = phase == PttPhase.speaking || phase == PttPhase.stopping;
     final busy = phase == PttPhase.listening || phase == PttPhase.preempted || phase == PttPhase.elsewhere;
     final quiet = phase == PttPhase.closed || phase == PttPhase.disconnected || phase == PttPhase.loading;
-    final fill = busy || quiet ? _Ptt.slate : _Ptt.blue;
-    final rim = mine ? _Ptt.ring : phase == PttPhase.disconnected ? _Ptt.amber : busy || quiet ? AppColors.iconMuted : AppColors.brand;
-    final ring = busy || quiet ? AppColors.nightBorder : AppColors.brand;
+    final other = holder;
+    final fill = other?.color ?? (busy || quiet ? _Ptt.slate : _Ptt.blue);
+    final rim = other != null ? _Ptt.ring : phase == PttPhase.disconnected ? _Ptt.amber : null;
     final icon = switch (phase) {
       PttPhase.listening || PttPhase.preempted => Icons.record_voice_over_outlined,
       PttPhase.elsewhere => Icons.devices_outlined,
       PttPhase.disconnected => Icons.cloud_off_outlined,
       PttPhase.closed => Icons.mic_off_outlined,
-      PttPhase.speaking => Icons.mic,
       _ => Icons.mic_none_rounded,
     };
     final working = phase == PttPhase.requesting || phase == PttPhase.stopping || phase == PttPhase.loading;
+    final inner = size * 0.55;
+    final face = other?.initials != null
+        ? Text(other!.initials!, style: TextStyle(fontFamily: AppText.barlow, fontSize: inner * 0.36, fontWeight: FontWeight.w700,
+            color: Colors.white))
+        : Icon(icon, color: Colors.white.withValues(alpha: quiet ? 0.7 : 1), size: size * 0.2);
     return ExcludeSemantics(child: SizedBox(width: size, height: size, child: Stack(alignment: Alignment.center, children: [
       Container(width: size, height: size, decoration: BoxDecoration(shape: BoxShape.circle,
-        border: Border.all(color: ring.withValues(alpha: mine ? 0.45 : 0.25), width: 1.5))),
-      Container(width: size * 0.76, height: size * 0.76, decoration: BoxDecoration(shape: BoxShape.circle,
-        color: ring.withValues(alpha: mine ? 0.12 : 0.06), border: Border.all(color: ring.withValues(alpha: mine ? 0.55 : 0.3), width: 1.5))),
+        color: mine ? AppColors.brand.withValues(alpha: 0.14) : null,
+        border: mine ? null : Border.all(color: AppColors.nightBorder, width: 1.5))),
+      Container(width: size * 0.79, height: size * 0.79, decoration: BoxDecoration(shape: BoxShape.circle,
+        color: mine ? AppColors.brand.withValues(alpha: 0.28) : null,
+        border: mine ? null : Border.all(color: AppColors.nightBorder, width: 1.5))),
       Material(
         color: fill,
-        shape: CircleBorder(side: BorderSide(color: rim, width: mine ? 5 : 3)),
-        elevation: mine ? 12 : 4,
-        shadowColor: mine ? AppColors.brand : Colors.black54,
+        shape: CircleBorder(side: rim == null ? BorderSide.none : BorderSide(color: rim, width: 5)),
+        elevation: mine ? 10 : 4,
+        shadowColor: mine ? AppColors.brand : AppColors.shadowStrong,
         clipBehavior: Clip.antiAlias,
-        child: InkWell(onTap: onTap, child: SizedBox(width: size * 0.5, height: size * 0.5, child: Stack(alignment: Alignment.center,
+        child: InkWell(onTap: onTap, child: SizedBox(width: inner, height: inner, child: Stack(alignment: Alignment.center,
           children: [
-            Icon(icon, color: Colors.white.withValues(alpha: quiet ? 0.7 : 1), size: size * 0.2),
-            if (working) SizedBox(width: size * 0.42, height: size * 0.42,
+            face,
+            if (working) SizedBox(width: inner * 0.84, height: inner * 0.84,
               child: const CircularProgressIndicator(strokeWidth: 2.5, color: AppColors.nightMuted)),
           ]))),
       ),
+      if (other != null && other.leader) Positioned(top: (size - inner) / 2 - 6, right: (size - inner) / 2 - 6,
+        child: Crown(size: size * 0.12)),
     ])));
   }
 }
@@ -285,17 +304,18 @@ class _HolderCard extends StatelessWidget {
   Widget build(BuildContext context) => Semantics(container: true, label: '$name. $detail. No audio.', excludeSemantics: true,
     child: Container(
       padding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.md + 2),
-      decoration: BoxDecoration(color: AppColors.nightCard, borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: AppColors.nightRaised)),
+      decoration: BoxDecoration(color: AppColors.nightCard, borderRadius: BorderRadius.circular(Radii.card),
+        border: Border.all(color: AppColors.nightBorder)),
       child: Row(children: [
-        Container(width: 52, height: 52, decoration: const BoxDecoration(color: AppColors.nightRaised, shape: BoxShape.circle),
-          child: const Icon(Icons.person, color: AppColors.nightMuted, size: 30)),
+        Container(width: 44, height: 44, decoration: const BoxDecoration(color: AppColors.nightRaised, shape: BoxShape.circle),
+          child: const Icon(Icons.person, color: AppColors.nightMuted, size: 26)),
         const SizedBox(width: Space.lg),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontFamily: 'Montserrat', fontSize: 18, fontWeight: FontWeight.w700, color: Colors.white)),
+            style: const TextStyle(fontFamily: AppText.sans, fontSize: 15, fontWeight: FontWeight.w700, color: Colors.white)),
           const SizedBox(height: 2),
-          Text(detail, style: const TextStyle(fontFamily: 'Montserrat', fontSize: 14, height: 1.35, color: AppColors.nightMuted)),
+          Text(detail, style: const TextStyle(fontFamily: AppText.sans, fontSize: 13, height: 1.35, fontWeight: FontWeight.w500,
+            color: AppColors.nightMuted)),
         ])),
         const SizedBox(width: Space.sm),
         const Tooltip(message: 'No audio: voice is not connected',
@@ -315,9 +335,10 @@ class _Note extends StatelessWidget {
     padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: Space.sm + 2),
     decoration: BoxDecoration(
       color: warning ? AppColors.nightNotice : AppColors.nightCard,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(Radii.field),
       border: Border.all(color: warning ? AppColors.notice : AppColors.nightBorder)),
     child: Text(text, textAlign: TextAlign.center,
-      style: TextStyle(fontFamily: 'Montserrat', fontSize: 13.5, height: 1.4, color: warning ? AppColors.nightNoticeText : Colors.white)),
+      style: TextStyle(fontFamily: AppText.sans, fontSize: 13, height: 1.4, fontWeight: FontWeight.w600,
+        color: warning ? AppColors.nightNoticeText : Colors.white)),
   ));
 }
