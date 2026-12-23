@@ -31,7 +31,13 @@ class GroupifyApp extends StatelessWidget {
     return AuthScope(auth: auth, child: MaterialApp(
       title: 'Groupify',
       debugShowCheckedModeBanner: false,
-      theme: buildTheme(),
+      theme: buildTheme(Brightness.light),
+      darkTheme: buildTheme(Brightness.dark),
+      themeMode: ThemeMode.system,
+      // Status bar icons follow the theme; screens with art behind the status bar set their own.
+      builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: Theme.of(context).brightness == Brightness.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+        child: child!),
       home: const _AuthGate(),
     ));
   }
@@ -97,7 +103,7 @@ class _Splash extends StatelessWidget {
                     Text(message!, style: AppText.title.copyWith(color: Colors.white)),
                     const SizedBox(height: 2),
                     Text('You are still signed in on this phone. Check your connection and try again.',
-                      style: AppText.muted.copyWith(color: AppColors.nightMuted)),
+                      style: context.type.muted.copyWith(color: AppColors.nightMuted)),
                   ])),
                 ]),
                 const SizedBox(height: Space.lg),

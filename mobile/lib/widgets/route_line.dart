@@ -35,7 +35,7 @@ class RouteLine extends StatelessWidget {
           child: Semantics(container: true, label: '${stops[i].name}, ${stops[i].detail ?? _kindLabel(stops[i].kind)}', excludeSemantics: true,
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(stops[i].name, style: AppText.title.copyWith(fontSize: 14), maxLines: 2, overflow: TextOverflow.ellipsis),
-              if (stops[i].detail != null) Text(stops[i].detail!, style: AppText.muted.copyWith(fontSize: 12)),
+              if (stops[i].detail != null) Text(stops[i].detail!, style: context.type.muted.copyWith(fontSize: 12)),
             ])))),
         if (stops[i].trailing != null) Padding(padding: EdgeInsets.only(bottom: i < stops.length - 1 ? Space.xs : 0),
           child: Align(alignment: Alignment.topCenter, child: stops[i].trailing)),
@@ -57,7 +57,7 @@ class _Marker extends StatelessWidget {
   @override
   Widget build(BuildContext context) => switch (kind) {
     StopKind.start => Container(width: 12, height: 12, decoration: const BoxDecoration(color: AppColors.brand, shape: BoxShape.circle)),
-    StopKind.breakpoint => Container(width: 12, height: 12, decoration: BoxDecoration(color: AppColors.surface, shape: BoxShape.circle,
+    StopKind.breakpoint => Container(width: 12, height: 12, decoration: BoxDecoration(color: context.colors.surface, shape: BoxShape.circle,
       border: Border.all(color: AppColors.brand, width: 2.5))),
     StopKind.destination => const Icon(Icons.flag_outlined, size: 18, color: AppColors.brand),
   };

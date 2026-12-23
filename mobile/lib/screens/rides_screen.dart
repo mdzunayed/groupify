@@ -102,9 +102,9 @@ class _RidesScreenState extends State<RidesScreen> {
       if (overview != null && cards.isEmpty)
         InlineState(icon: _filter == RidesFilter.past ? Icons.history : Icons.calendar_today_outlined, title: empty.$1, message: empty.$2,
           actionLabel: _filter == RidesFilter.past ? null : 'Groups', onAction: () => ShellScope.of(context).select(AppTab.groups)),
-      if (cards.isNotEmpty && filter.isNotEmpty && visible.isEmpty) Text('No rides match “${_query.trim()}”.', style: AppText.muted),
+      if (cards.isNotEmpty && filter.isNotEmpty && visible.isEmpty) Text('No rides match “${_query.trim()}”.', style: context.type.muted),
       if (overview?.moreCommunities ?? false)
-        const Text('Showing rides from your first 10 communities. Open a community in Groups to see the rest.', style: AppText.muted),
+        Text('Showing rides from your first 10 communities. Open a community in Groups to see the rest.', style: context.type.muted),
     ]);
   }
 }
@@ -130,8 +130,8 @@ class _RideCard extends StatelessWidget {
         Text(when, style: AppText.label.copyWith(fontSize: 13), maxLines: 2, overflow: TextOverflow.ellipsis),
         const SizedBox(height: 2),
         Row(children: [
-          if (ride.yours) const Padding(padding: EdgeInsets.only(right: Space.xs), child: Icon(Icons.check, size: 16, color: AppColors.successText)),
-          Expanded(child: Text(detail, style: AppText.muted.copyWith(fontSize: 12), maxLines: 2, overflow: TextOverflow.ellipsis)),
+          if (ride.yours) Padding(padding: EdgeInsets.only(right: Space.xs), child: Icon(Icons.check, size: 16, color: context.colors.successText)),
+          Expanded(child: Text(detail, style: context.type.muted.copyWith(fontSize: 12), maxLines: 2, overflow: TextOverflow.ellipsis)),
         ]),
       ])),
       const SizedBox(width: Space.sm),

@@ -12,7 +12,7 @@ Future<void> showLeadersPlanSheet(BuildContext context, {bool inCommunities = tr
     padding: const EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.xl),
     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
       Align(alignment: Alignment.centerLeft, child: Container(width: 56, height: 56, alignment: Alignment.center,
-        decoration: BoxDecoration(color: AppColors.accentSoft, borderRadius: BorderRadius.circular(Radii.button)),
+        decoration: BoxDecoration(color: context.colors.accentSoft, borderRadius: BorderRadius.circular(Radii.button)),
         child: const Crown(size: 28))),
       const SizedBox(height: Space.lg),
       Semantics(header: true, child: const Text('Leaders plan the rides.', style: AppText.section)),

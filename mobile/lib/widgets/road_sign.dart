@@ -12,7 +12,7 @@ const _longMonths = ['January', 'February', 'March', 'April', 'May', 'June', 'Ju
 /// Blue is planned, green is live, grey is finished (design page 49).
 Color signColor(RideState state) => switch (state) {
   RideState.draft => AppColors.brand,
-  RideState.active => AppColors.successText,
+  RideState.active => AppColors.liveSign,
   RideState.completed => AppColors.finished,
 };
 
@@ -125,11 +125,11 @@ class StatusChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (background, foreground, dotColor) = switch (tone) {
-      ChipTone.live => (AppColors.successBackground, AppColors.successText, AppColors.live),
-      ChipTone.brand => (AppColors.accentSoft, AppColors.brandText, AppColors.brand),
-      ChipTone.neutral => (AppColors.surfaceMuted, AppColors.textMuted, AppColors.iconMuted),
-      ChipTone.notice => (AppColors.noticeBackground, AppColors.noticeText, AppColors.notice),
-      ChipTone.danger => (AppColors.dangerBackground, AppColors.dangerText, AppColors.sos),
+      ChipTone.live => (context.colors.successBackground, context.colors.successText, AppColors.live),
+      ChipTone.brand => (context.colors.accentSoft, context.colors.brandText, AppColors.brand),
+      ChipTone.neutral => (context.colors.surfaceMuted, context.colors.textMuted, context.colors.iconMuted),
+      ChipTone.notice => (context.colors.noticeBackground, context.colors.noticeText, AppColors.notice),
+      ChipTone.danger => (context.colors.dangerBackground, context.colors.dangerText, AppColors.sos),
     };
     return Semantics(container: true, label: semanticLabel ?? label, excludeSemantics: true, child: Container(
       padding: const EdgeInsets.symmetric(horizontal: Space.sm + 2, vertical: Space.xs),

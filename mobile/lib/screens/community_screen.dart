@@ -154,8 +154,9 @@ class _CommunityScreenState extends State<CommunityScreen> {
     return Scaffold(body: RefreshIndicator(onRefresh: _load, child: ListView(padding: EdgeInsets.zero, children: [
       HeroHeader(seed: widget.community.id, height: 170, onBack: () => Navigator.of(context).pop(), menu: PopupMenuButton<String>(
         tooltip: 'More',
-        icon: const Icon(Icons.more_vert, color: AppColors.text),
-        style: IconButton.styleFrom(backgroundColor: Colors.white.withValues(alpha: 0.92), minimumSize: const Size(44, 44)),
+        icon: const Icon(Icons.more_vert, color: Colors.white),
+        // The same dark glass disc as Back over the art (RoundIcon).
+        style: IconButton.styleFrom(backgroundColor: AppColors.night.withValues(alpha: 0.55), minimumSize: const Size(44, 44)),
         onSelected: (value) => switch (value) { 'plan' => _createRide(), 'describe' => _editDescription(), _ => _load() },
         itemBuilder: (_) => [
           if (role.canManage) const PopupMenuItem(value: 'plan', child: Text('Plan a ride')),
@@ -175,9 +176,9 @@ class _CommunityScreenState extends State<CommunityScreen> {
           const SizedBox(height: Space.xs),
           Wrap(spacing: Space.sm, runSpacing: Space.xs, crossAxisAlignment: WrapCrossAlignment.center, children: [
             Row(mainAxisSize: MainAxisSize.min, children: [
-              const Icon(Icons.people_outline, size: 16, color: AppColors.textMuted),
+              Icon(Icons.people_outline, size: 16, color: context.colors.textMuted),
               const SizedBox(width: Space.xs),
-              Text(count == null ? role.label : members(count), style: AppText.muted.copyWith(fontSize: 12)),
+              Text(count == null ? role.label : members(count), style: context.type.muted.copyWith(fontSize: 12)),
             ]),
             // A status label, not a disabled button (4.10).
             StatusChip(label: 'Joined', icon: Icons.check, semanticLabel: 'Joined. You are a ${role.label} of this community'),
@@ -248,14 +249,14 @@ class _CommunityScreenState extends State<CommunityScreen> {
         onTap: () => _openRide(item.ride.id),
         semanticLabel: '${item.ride.title}, ${shortDate(item.at)}, ${item.text}',
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Container(width: 44, height: 44, decoration: BoxDecoration(color: AppColors.accentSoft, borderRadius: BorderRadius.circular(Radii.field)),
+          Container(width: 44, height: 44, decoration: BoxDecoration(color: context.colors.accentSoft, borderRadius: BorderRadius.circular(Radii.field)),
             child: Icon(item.icon, color: AppColors.brand)),
           const SizedBox(width: Space.md),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(item.ride.title, style: AppText.title),
-            Text('${shortDate(item.at)} · ${timeAgo(item.at)}', style: AppText.caption.copyWith(fontWeight: FontWeight.w400)),
+            Text('${shortDate(item.at)} · ${timeAgo(item.at)}', style: context.type.caption.copyWith(fontWeight: FontWeight.w400)),
             const SizedBox(height: Space.xs),
-            Text(item.text, style: AppText.muted.copyWith(color: AppColors.text)),
+            Text(item.text, style: context.type.muted.copyWith(color: context.colors.text)),
           ])),
         ]),
       )),
@@ -284,13 +285,13 @@ class _CommunityScreenState extends State<CommunityScreen> {
       for (final member in members ?? const <Member>[])
         MemberRow(communityId: widget.community.id, member: member, you: member.accountId == me),
       if (_membersError != null && members != null) Padding(padding: const EdgeInsets.only(top: Space.sm),
-        child: Text(_membersError!.message, style: AppText.muted.copyWith(color: AppColors.dangerText))),
+        child: Text(_membersError!.message, style: context.type.muted.copyWith(color: context.colors.dangerText))),
       if (_membersCursor != null) Padding(padding: const EdgeInsets.only(top: Space.md), child: OutlinedButton(
         onPressed: _loadingMembers ? null : () => _loadMembers(more: true),
         child: Text(_loadingMembers ? 'Loading…' : 'More members'))),
       if (members != null) Padding(padding: const EdgeInsets.only(top: Space.md), child: Text(
         'Names and pictures come from each rider\'s own profile and are shown only to members of this community.',
-        style: AppText.caption.copyWith(fontWeight: FontWeight.w400, height: 1.4))),
+        style: context.type.caption.copyWith(fontWeight: FontWeight.w400, height: 1.4))),
     ];
   }
 
@@ -303,7 +304,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
         InlineState.forError(_historyError!, title: 'Past rides could not be loaded', onRetry: _load),
       if (stats != null) OutlineCard(padding: const EdgeInsets.symmetric(vertical: Space.lg), child: IntrinsicHeight(child: Row(children: [
         _Stat(value: '${stats.completedRides}', label: stats.completedRides == 1 ? 'Ride' : 'Rides'),
-        const VerticalDivider(width: 1, color: AppColors.border),
+        VerticalDivider(width: 1, color: context.colors.border),
         _Stat(value: duration(stats.totalDurationSeconds), label: 'Riding time'),
       ]))),
       if (stats != null) const SizedBox(height: Space.lg),
@@ -318,15 +319,15 @@ class _CommunityScreenState extends State<CommunityScreen> {
           const SizedBox(width: Space.md),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(entry.ride.title, style: AppText.section.copyWith(fontSize: 20, height: 1.1)),
-            Text(rideWhen(entry.ride.endedAt!), style: AppText.muted),
+            Text(rideWhen(entry.ride.endedAt!), style: context.type.muted),
             Text([duration(entry.durationSeconds), if (entry.distanceMeters != null) km(entry.distanceMeters! / 1000),
               '${entry.breakpointCount} ${entry.breakpointCount == 1 ? 'breakpoint' : 'breakpoints'}'].join(' · '),
-              style: AppText.muted),
+              style: context.type.muted),
           ])),
-          const Icon(Icons.chevron_right, color: AppColors.iconMuted),
+          Icon(Icons.chevron_right, color: context.colors.iconMuted),
         ]),
       )),
-      if (history != null && history.isNotEmpty) const Text('Only rides you joined are listed here.', style: AppText.caption),
+      if (history != null && history.isNotEmpty) Text('Only rides you joined are listed here.', style: context.type.caption),
     ];
   }
 }
@@ -347,7 +348,7 @@ class _Stat extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Expanded(child: Column(children: [
     Text(value, style: AppText.figure.copyWith(fontSize: 28)),
-    Text(label, style: AppText.muted),
+    Text(label, style: context.type.muted),
   ]));
 }
 
@@ -392,7 +393,7 @@ class _DescriptionSheetState extends State<_DescriptionSheet> {
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Semantics(header: true, child: const Text('Community description', style: AppText.section)),
         const SizedBox(height: Space.xs),
-        const Text('Every member sees this under the community name.', style: AppText.muted),
+        Text('Every member sees this under the community name.', style: context.type.muted),
         const SizedBox(height: Space.lg),
         TextField(controller: _text, autofocus: true, minLines: 3, maxLines: 6, enabled: !_saving,
           textCapitalization: TextCapitalization.sentences,

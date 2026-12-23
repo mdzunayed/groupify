@@ -142,7 +142,7 @@ void main() {
       onSelect: (tab) => picked = tab))));
     expect(tester.getSemantics(find.bySemanticsLabel('Rides')), isSemantics(isSelected: true, isButton: true, label: 'Rides'));
     expect(tester.widget<Text>(find.text('Rides')).style!.color, AppColors.brand);
-    expect(tester.widget<Text>(find.text('Home')).style!.color, AppColors.textMuted);
+    expect(tester.widget<Text>(find.text('Home')).style!.color, GColors.light.textMuted);
     expect(tester.getSize(find.bySemanticsLabel('Home')).height, greaterThanOrEqualTo(44));
     await tester.tap(find.text('Groups'));
     expect(picked, AppTab.groups);

@@ -1,5 +1,59 @@
 # Design restyle progress
 
+## Version 2 (`design/groupify-master-design-pages-v2.pdf`, 78 pages)
+
+Applies only what v2 adds to the v1 work below: full-bleed posters on Home and Ride details, the new sheets and states
+(pages 12, 14, 18, 22, 24, 25, 27, 28, 30, 38, 42, 48, 50, 53, 58), the dark theme (pages 60–72) and motion (page 76).
+Branch: `design/v2-restyle` (from `redesign-v2`). One commit per step. Nothing is pushed.
+
+Seeing the pages: the same headless-Chrome rendering as v1 (below), all 78 pages at 1100×915. Screens are compared with a
+local screenshot harness (`mobile/shots/`, excluded from git in `.git/info/exclude`): it renders scenes with the real
+fonts and artwork in light and dark, using the fake APIs of the widget tests. Run `flutter test shots/shots_test.dart`
+(add `--dart-define=SCENE=<prefix>` for one scene); PNGs go to the scratchpad.
+
+### Steps
+
+- [x] 1. Tokens with both themes: `GColors` ThemeExtension (light and dark values, `context.colors`), `GText`
+      (`context.type.muted/caption/greeting`), colourless `AppText`, fixed tokens only in `AppColors`, `buildTheme(Brightness)`
+      with every component themed, `ThemeMode.system`, `LightOnly` for the live, PTT and SOS screens, theme_test for the
+      12 page-74 pairs in light and dark
+- [ ] 2. Shared pieces (v2 art and posters, Poster, ConfirmSheet, InfoSheet, SkeletonBlock, motion helpers)
+- [ ] 3. Home and tab bar
+- [ ] 4. Groups
+- [ ] 5. Rides
+- [ ] 6. Live ride, SOS, PTT, chat
+- [ ] 7. Profile and Settings
+- [ ] 8. Sign in
+- [ ] 9. Motion
+- [ ] Final: full analyze and test, report
+
+Last finished step: **1**.
+
+### Notes for the next session
+
+- Theme-dependent colours come from `context.colors` (`GColors`); `AppColors` holds only colours that are the same in
+  both themes. Removing a light-only name from `AppColors` makes the compiler list every use.
+- The live, PTT and SOS active screens are pushed inside `LightOnly`, so they and the sheets they open look the same in
+  both themes. Ride chat is themed (page 69).
+- The LIVE sign uses `AppColors.liveSign` (white on it passes in both themes); `successText` is live *text*.
+- Buttons and the More menu over artwork are a dark glass disc with a white icon in both themes (pages 10, 31).
+
+### Where v2 differs from the PDF, and why
+
+(Filled in step by step.)
+
+### Tests changed in v2, and why
+
+- `theme_test.dart`: tokens come from `GColors.light` / `GColors.dark`. The text pairs run in both themes, the 12 page-74
+  pairs keep their stated light ratios and pass 4.5:1 with their dark values, both themes take every colour from the
+  tokens, a selected tab is near-white with dark text in dark, and `LightOnly` keeps the night screens light.
+- `home_test`, `live_restyle_test`, `profile_restyle_test`, `ride_details_test`, `shared_pieces_test`: token references
+  moved from `AppColors.x` to `GColors.light.x` (the tests run in the light theme). No check changed.
+
+---
+
+## Version 1 (`design/groupify-master-design-pages.pdf`, 50 pages)
+
 Restyling the Flutter app (`mobile/`) to `design/groupify-master-design-pages.pdf`, page by page, as one system.
 Branch: `design/pdf-restyle` (from `feature/TEST-TO-TEST`). One commit per step. Nothing is pushed.
 

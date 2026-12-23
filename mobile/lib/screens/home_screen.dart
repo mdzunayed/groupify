@@ -65,7 +65,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _openLive(CommunityRide item, {bool sos = false, bool ptt = false}) async {
     await Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<LiveRideExit>(
-      builder: (_) => LiveRideScreen(community: item.community, rideId: item.ride.id, openSos: sos, openPtt: ptt)));
+      builder: (_) => LightOnly(child: LiveRideScreen(community: item.community, rideId: item.ride.id, openSos: sos, openPtt: ptt))));
     if (mounted) _load();
   }
 
@@ -112,7 +112,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return PageBody(onRefresh: _load, gap: Space.xl, children: [
       Row(children: [
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(greeting(), style: AppText.greeting),
+          Text(greeting(), style: context.type.greeting),
           Semantics(header: true, child: Text(firstName, style: AppText.name, maxLines: 1, overflow: TextOverflow.ellipsis)),
         ])),
         RoundIcon(icon: Icons.notifications_none_rounded, label: 'Ride updates', onPressed: () => shell.select(AppTab.rides)),
@@ -159,7 +159,7 @@ class _HomeScreenState extends State<HomeScreen> {
         Text(ended ? 'In an emergency, call your local emergency number.'
             : live != null ? 'SOS alerts your ride, not emergency services. In an emergency, call your local emergency number.'
             : 'PTT and SOS turn on when you join a live ride. In an emergency, call your local emergency number.',
-          style: AppText.muted.copyWith(fontSize: 12, color: AppColors.textMuted)),
+          style: context.type.muted.copyWith(fontSize: 12, color: context.colors.textMuted)),
       ]),
 
       if (!ended) Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -200,17 +200,17 @@ class _HomeScreenState extends State<HomeScreen> {
         child: InkWell(onTap: () => _openRide(entry.item), child: Container(
           constraints: const BoxConstraints(minHeight: 64),
           padding: const EdgeInsets.symmetric(vertical: Space.sm),
-          decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: AppColors.border))),
+          decoration: BoxDecoration(border: Border(bottom: BorderSide(color: context.colors.border))),
           child: Row(children: [
             RideArt(seed: entry.item.ride.id, width: 48, height: 48, radius: Radii.md),
             const SizedBox(width: Space.md),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(entry.text, style: AppText.title.copyWith(fontSize: 14), maxLines: 1, overflow: TextOverflow.ellipsis),
               const SizedBox(height: 2),
-              Text(entry.item.community.name, style: AppText.muted, maxLines: 1, overflow: TextOverflow.ellipsis),
+              Text(entry.item.community.name, style: context.type.muted, maxLines: 1, overflow: TextOverflow.ellipsis),
             ])),
             const SizedBox(width: Space.sm),
-            Text(timeAgo(entry.at), style: AppText.caption.copyWith(color: AppColors.textMuted)),
+            Text(timeAgo(entry.at), style: context.type.caption.copyWith(color: context.colors.textMuted)),
           ]),
         ))),
     ];
@@ -247,9 +247,9 @@ class _SessionEndedCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Semantics(liveRegion: true, child: Container(
     padding: const EdgeInsets.all(Space.lgPlus),
-    decoration: BoxDecoration(color: AppColors.noticeBackground, borderRadius: BorderRadius.circular(Radii.card)),
+    decoration: BoxDecoration(color: context.colors.noticeBackground, borderRadius: BorderRadius.circular(Radii.card)),
     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      const Align(alignment: Alignment.centerLeft, child: Icon(Icons.lock_outline, color: AppColors.noticeText)),
+      Align(alignment: Alignment.centerLeft, child: Icon(Icons.lock_outline, color: context.colors.noticeText)),
       const SizedBox(height: Space.md),
       Semantics(header: true, child: const Text('Your session ended.', style: AppText.section)),
       const SizedBox(height: Space.sm),
@@ -277,14 +277,14 @@ class _MapCard extends StatelessWidget {
         Container(
           constraints: const BoxConstraints(minHeight: 48),
           padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: Space.sm),
-          decoration: const BoxDecoration(border: Border(top: BorderSide(color: AppColors.border))),
+          decoration: BoxDecoration(border: Border(top: BorderSide(color: context.colors.border))),
           child: Row(children: [
             Flexible(child: Text(ride?.title ?? 'Nearby Riders', maxLines: 1, overflow: TextOverflow.ellipsis,
               style: AppText.title.copyWith(fontSize: 14))),
             const SizedBox(width: Space.md),
             Expanded(child: Text(ride == null ? 'Shown on live rides only' : 'Open the live map', maxLines: 2,
-              textAlign: TextAlign.end, style: AppText.muted.copyWith(fontSize: 12))),
-            const Icon(Icons.chevron_right, color: AppColors.iconMuted),
+              textAlign: TextAlign.end, style: context.type.muted.copyWith(fontSize: 12))),
+            Icon(Icons.chevron_right, color: context.colors.iconMuted),
           ]),
         ),
       ])));
@@ -322,7 +322,7 @@ class _Poster extends StatelessWidget {
                 Text(ride.title, maxLines: 2, overflow: TextOverflow.ellipsis,
                   style: AppText.section.copyWith(fontSize: 26, height: 1.05, color: Colors.white)),
                 const SizedBox(height: 2),
-                Text(line, maxLines: 2, overflow: TextOverflow.ellipsis, style: AppText.caption.copyWith(color: Colors.white)),
+                Text(line, maxLines: 2, overflow: TextOverflow.ellipsis, style: context.type.caption.copyWith(color: Colors.white)),
               ])),
               const SizedBox(width: Space.md),
               Container(width: 44, height: 44, decoration: BoxDecoration(color: AppColors.brand, borderRadius: BorderRadius.circular(Radii.field)),

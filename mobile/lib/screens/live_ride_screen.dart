@@ -381,8 +381,8 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
       _soon('Push-to-talk is getting ready. Try again in a moment.');
       return;
     }
-    await Navigator.of(context).push(MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => PttScreen(
-      communityId: _c, rideId: _r, rideTitle: ride.title, role: _myRole)));
+    await Navigator.of(context).push(MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => LightOnly(child: PttScreen(
+      communityId: _c, rideId: _r, rideTitle: ride.title, role: _myRole))));
   }
 
   Future<void> _openChat() async {
@@ -441,7 +441,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
   }
 
   Future<void> _openSosScreen() => Navigator.of(context).push(MaterialPageRoute<void>(fullscreenDialog: true,
-    builder: (_) => SosScreen(sos: _sos, sharing: _sharing)));
+    builder: (_) => LightOnly(child: SosScreen(sos: _sos, sharing: _sharing))));
 
   /// The deliberate step before an SOS: what it does and does not do.
   Future<bool?> _confirmSos() {
@@ -473,7 +473,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
           const SizedBox(height: Space.lg),
           FilledButton(onPressed: () => Navigator.pop(context, true), style: GButtons.sos(), child: const Text('Send SOS')),
           const SizedBox(height: Space.sm),
-          TextButton(onPressed: () => Navigator.pop(context, false), style: TextButton.styleFrom(foregroundColor: AppColors.text),
+          TextButton(onPressed: () => Navigator.pop(context, false), style: TextButton.styleFrom(foregroundColor: context.colors.text),
             child: const Text('Cancel')),
         ]))));
   }
@@ -492,8 +492,8 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
       content: Text('${mine ? 'Resolve it once you are safe.' : 'Resolve it once the rider is safe or getting help.'} '
           'It closes the SOS for every rider on this ride. The record stays in the ride history.'),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), style: GButtons.outlinedText(), child: const Text('Keep active')),
-        TextButton(onPressed: () => Navigator.pop(context, true), style: GButtons.dangerText(), child: const Text('Resolve')),
+        TextButton(onPressed: () => Navigator.pop(context, false), style: GButtons.outlinedText(context), child: const Text('Keep active')),
+        TextButton(onPressed: () => Navigator.pop(context, true), style: GButtons.dangerText(context), child: const Text('Resolve')),
       ]));
     if (confirmed == true) await _sos.resolve(sos.id);
   }
@@ -516,7 +516,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
             const SizedBox(height: Space.xs),
             Text(sos.statusError != null ? 'Status could not be checked. ${sos.statusError!.message}'
                 : sos.checkedAt == null ? 'Checking…' : 'Checked ${agoShort(sos.checkedAt!)} · every ${sos.interval.inSeconds} s while this screen is open',
-              style: AppText.muted),
+              style: context.type.muted),
             const SizedBox(height: Space.md),
             for (final record in mine) _SosItem(
               title: 'Your SOS',
@@ -549,12 +549,12 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
             if (mine.isEmpty && sos.others.isEmpty && sos.statusError == null && sos.checkedAt != null)
               Text('No SOS is active on this ride.', style: AppText.body),
             if (sos.resolveProblem != null) Padding(padding: const EdgeInsets.only(bottom: Space.md), child: Text(sos.resolveProblem!,
-              style: AppText.muted.copyWith(color: AppColors.dangerText))),
+              style: context.type.muted.copyWith(color: context.colors.dangerText))),
             if (sos.acknowledgeProblem) Padding(padding: const EdgeInsets.only(bottom: Space.md), child: Text(
               'This phone could not confirm to the server that it showed an SOS. It tries again with the next check.',
-              style: AppText.muted)),
+              style: context.type.muted)),
             Text('Seeing an SOS here does not mean anyone is helping yet. Check on the rider directly, and call your local '
-              'emergency number if someone needs urgent help.', style: AppText.caption.copyWith(fontWeight: FontWeight.w400, height: 1.4)),
+              'emergency number if someone needs urgent help.', style: context.type.caption.copyWith(fontWeight: FontWeight.w400, height: 1.4)),
             if (sos.statusError != null) Padding(padding: const EdgeInsets.only(top: Space.md), child: OutlinedButton(
               onPressed: sos.refreshStatus, child: const Text('Check again'))),
           ])));
@@ -564,7 +564,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
   Widget _resolveButton(EmergencyRecord record) => _sos.resolving == record.id
       ? const Padding(padding: EdgeInsets.all(Space.md), child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)))
       : TextButton(onPressed: _sos.canResolve(record.id) ? () => _resolveSos(record) : null,
-          style: TextButton.styleFrom(foregroundColor: AppColors.dangerText), child: const Text('Resolve'));
+          style: TextButton.styleFrom(foregroundColor: context.colors.dangerText), child: const Text('Resolve'));
 
   static const _notEmergency = 'Not a call to emergency services. Call your local emergency number if someone needs urgent help.';
 
@@ -622,9 +622,9 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
           ? 'Your location sharing stops and you leave the ride. You can join again while it is live.${_sosLeaveNote()}${_chatNote()}'
           : 'Ending the ride stops it for every rider, closes ride chat and adds it to ride history.${_sosEndNote()}${_chatNote()}'),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), style: GButtons.outlinedText(),
+        TextButton(onPressed: () => Navigator.pop(context, false), style: GButtons.outlinedText(context),
           child: Text(leaving ? 'Stay' : 'Keep riding')),
-        TextButton(onPressed: () => Navigator.pop(context, true), style: GButtons.dangerText(),
+        TextButton(onPressed: () => Navigator.pop(context, true), style: GButtons.dangerText(context),
           child: Text(leaving ? 'Leave ride' : 'End ride')),
       ]));
     if (confirmed != true || !mounted) return;
@@ -814,7 +814,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
     final banner = _sosBanner();
     return Container(
       constraints: BoxConstraints(maxHeight: media.size.height * _sheetShare(media)),
-      decoration: const BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      decoration: BoxDecoration(color: context.colors.surface, borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
         boxShadow: [BoxShadow(color: AppColors.shadow, blurRadius: 24, offset: Offset(0, -4))]),
       child: SafeArea(top: false, child: Column(mainAxisSize: MainAxisSize.min, children: [
         // The banner stays in view, and scrolls inside itself when large text makes it taller than its share of the sheet.
@@ -859,13 +859,13 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
       const SizedBox(width: Space.sm),
       // As in the design ("To Lakeview Point") when the destination has a name.
       Expanded(child: Text(switch (_route?.destination?.name) { final name? => 'To $name', null => widget.community.name },
-        style: AppText.muted.copyWith(color: AppColors.text), maxLines: 1, overflow: TextOverflow.ellipsis)),
+        style: context.type.muted.copyWith(color: context.colors.text), maxLines: 1, overflow: TextOverflow.ellipsis)),
       const SizedBox(width: Space.sm),
       IconButton(
         tooltip: _expanded ? 'Show less' : 'Show more',
         onPressed: () => setState(() => _expanded = !_expanded),
-        style: IconButton.styleFrom(backgroundColor: AppColors.surfaceMuted, fixedSize: const Size(44, 44)),
-        icon: Icon(_expanded ? Icons.expand_more : Icons.expand_less, color: AppColors.text),
+        style: IconButton.styleFrom(backgroundColor: context.colors.surfaceMuted, fixedSize: const Size(44, 44)),
+        icon: Icon(_expanded ? Icons.expand_more : Icons.expand_less, color: context.colors.text),
       ),
     ]);
   }
@@ -891,11 +891,11 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
           me != null ? (onRoad != null ? 'Distances along the planned road · no ETA' : 'Straight-line distances · no ETA')
               : _route == null ? (_routeUnavailable ? 'The route could not be loaded.' : 'Loading the route…')
               : _route!.isEmpty ? 'No route was set for this ride.' : 'Share your location to see distances.',
-          style: AppText.caption.copyWith(fontWeight: FontWeight.w400))),
+          style: context.type.caption.copyWith(fontWeight: FontWeight.w400))),
         Semantics(button: true, label: 'About these numbers', excludeSemantics: true, child: InkWell(
           onTap: _explainNumbers,
           customBorder: const CircleBorder(),
-          child: const Padding(padding: EdgeInsets.all(Space.sm), child: Icon(Icons.info_outline, size: 20, color: AppColors.iconMuted)))),
+          child: Padding(padding: EdgeInsets.all(Space.sm), child: Icon(Icons.info_outline, size: 20, color: context.colors.iconMuted)))),
       ]),
     ];
   }
@@ -911,17 +911,17 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
         const SizedBox(height: Space.md),
         Text(_nextLine(), style: AppText.body),
         const SizedBox(height: Space.md),
-        const Text('Covered adds up the straight lines between the points you shared on this screen.', style: AppText.muted),
+        Text('Covered adds up the straight lines between the points you shared on this screen.', style: context.type.muted),
         const SizedBox(height: Space.sm),
         Text(road
             ? 'Remaining and the next stop are measured along the road the leader planned, from the point on it closest to '
               'your last point. More than ${(offRoadKm * 1000).round()} m from that road, or where it passes you twice and '
               'your direction is not clear yet, they are straight-line ("direct") distances instead.'
             : 'To destination and the next stop are straight-line ("direct") distances from your last point, not road '
-              'distances.', style: AppText.muted),
+              'distances.', style: context.type.muted),
         const SizedBox(height: Space.sm),
         Text('ETA and turn-by-turn directions are not part of rides yet.'
-          '${road ? ' The road on the map is the route the leader planned.' : ''}', style: AppText.muted),
+          '${road ? ' The road on the map is the route the leader planned.' : ''}', style: context.type.muted),
       ]),
     )));
   }
@@ -934,14 +934,14 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
       // Off until the rider turns it on (design page 30).
       Container(
         padding: const EdgeInsets.fromLTRB(Space.md, Space.sm, Space.sm, Space.sm),
-        decoration: BoxDecoration(color: AppColors.surfaceMuted, borderRadius: BorderRadius.circular(Radii.card)),
+        decoration: BoxDecoration(color: context.colors.surfaceMuted, borderRadius: BorderRadius.circular(Radii.card)),
         child: Row(children: [
-          const Icon(Icons.visibility_outlined, color: AppColors.text, size: 22),
+          Icon(Icons.visibility_outlined, color: context.colors.text, size: 22),
           const SizedBox(width: Space.md),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const Text('Show rider positions', style: AppText.label),
             Text(!_riders.visible ? 'Off' : _riders.refreshedAt == null ? (error == null ? 'Loading…' : 'Not loaded')
-                : 'Updated ${agoShort(_riders.refreshedAt!)} · every 15 s', style: AppText.muted),
+                : 'Updated ${agoShort(_riders.refreshedAt!)} · every 15 s', style: context.type.muted),
           ])),
           Switch(value: _riders.visible, onChanged: _closed == null ? (_) => _toggleRiders() : null),
         ])),
@@ -949,18 +949,18 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
       _RiderRow(you: true, title: 'You', subtitle: _sharingLine()),
       if (!_riders.visible) Padding(padding: const EdgeInsets.only(top: Space.md), child: Text(
         'Positions are loaded only while this is on and this screen is open. Riders appear only if they share their location on this ride.',
-        style: AppText.caption.copyWith(fontWeight: FontWeight.w400, height: 1.4)))
+        style: context.type.caption.copyWith(fontWeight: FontWeight.w400, height: 1.4)))
       else if (error != null) Padding(padding: const EdgeInsets.only(top: Space.md), child: InlineState(kind: StateKind.error,
         title: 'Positions unavailable', message: '${error.message} Nothing is shown until they load again.',
         actionLabel: 'Retry', onAction: _riders.refresh))
       else if (_riders.refreshedAt == null) const Padding(padding: EdgeInsets.only(top: Space.md),
         child: InlineState(kind: StateKind.loading, title: 'Loading rider positions…'))
       else if (others.isEmpty) Padding(padding: const EdgeInsets.only(top: Space.md), child: Text(
-        'No other rider is sharing their location right now.', style: AppText.muted))
+        'No other rider is sharing their location right now.', style: context.type.muted))
       else ...[
         for (final rider in others) _riderRow(rider, me),
         const SizedBox(height: Space.sm),
-        Text('Points older than 15 minutes are not shown.', style: AppText.caption.copyWith(fontWeight: FontWeight.w400, height: 1.4)),
+        Text('Points older than 15 minutes are not shown.', style: context.type.caption.copyWith(fontWeight: FontWeight.w400, height: 1.4)),
       ],
       ..._alsoRiding(others),
     ];
@@ -978,7 +978,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
       Text(positions ? 'Not sharing their location' : 'On this ride', style: AppText.label),
       const SizedBox(height: Space.xs),
       for (final member in rest) MemberRow(communityId: _c, member: member),
-      Text('Riders without saved rider details show as a short code.', style: AppText.caption.copyWith(fontWeight: FontWeight.w400, height: 1.4)),
+      Text('Riders without saved rider details show as a short code.', style: context.type.caption.copyWith(fontWeight: FontWeight.w400, height: 1.4)),
     ];
   }
 
@@ -1040,14 +1040,14 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
         ]),
         const SizedBox(height: Space.xs),
       ],
-      Text(routeText, style: AppText.muted),
+      Text(routeText, style: context.type.muted),
       const SizedBox(height: Space.xs),
       Text([
         widget.community.name,
         ?ride.vehicleType?.label,
         if (ride.startedAt != null) 'Started ${rideWhen(ride.startedAt!)}',
         'Your role: ${_myRole.label}',
-      ].join(' · '), style: AppText.caption),
+      ].join(' · '), style: context.type.caption),
       const SizedBox(height: Space.lg),
       OutlinedButton.icon(onPressed: open ? _openChat : null, icon: const Icon(Icons.chat_bubble_outline),
         label: Text(_chatLabel('Open ride chat'))),
@@ -1057,7 +1057,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
         if (_myRole.canManage) ...[
           const SizedBox(width: Space.md),
           Expanded(child: FilledButton(onPressed: open && !_busy ? () => _command('end') : null,
-            style: GButtons.danger(),
+            style: GButtons.danger(context),
             child: const Text('End ride'))),
         ],
       ]),
@@ -1336,7 +1336,7 @@ class _SharingCard extends StatelessWidget {
     return Semantics(container: true, liveRegion: problem || amber, child: Container(
       padding: const EdgeInsets.fromLTRB(Space.md, Space.md, Space.md, Space.md),
       decoration: BoxDecoration(color: amber ? AppColors.nightNotice : AppColors.nightGlass, borderRadius: BorderRadius.circular(Radii.card),
-        border: Border.all(color: problem ? AppColors.dangerBorder : amber ? AppColors.notice : LiveMapColors.controlBorder)),
+        border: Border.all(color: problem ? context.colors.dangerBorder : amber ? AppColors.notice : LiveMapColors.controlBorder)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
         Row(children: [
           Container(width: 40, height: 40, alignment: Alignment.center,
@@ -1346,7 +1346,7 @@ class _SharingCard extends StatelessWidget {
                 ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white))
                 : Icon(problem || cleared ? Icons.location_off_outlined : paused ? Icons.cloud_off_outlined
                       : phase == SharingPhase.sharing ? Icons.my_location : Icons.location_on_outlined,
-                    color: problem ? AppColors.dangerBorder : amber ? AppColors.text : Colors.white, size: 22)),
+                    color: problem ? context.colors.dangerBorder : amber ? context.colors.text : Colors.white, size: 22)),
           const SizedBox(width: Space.md),
           Expanded(child: text),
           if (buttons != null) ...[const SizedBox(width: Space.sm), buttons],
@@ -1413,18 +1413,18 @@ class _Stats extends StatelessWidget {
   @override
   Widget build(BuildContext context) => IntrinsicHeight(child: Row(children: [
     for (var i = 0; i < items.length; i++) ...[
-      if (i > 0) const VerticalDivider(width: Space.lg, thickness: 1, color: AppColors.border),
+      if (i > 0) VerticalDivider(width: Space.lg, thickness: 1, color: context.colors.border),
       Expanded(child: Semantics(label: '${items[i].$2}: ${items[i].$1 == '—' ? 'not available' : items[i].$1}', excludeSemantics: true,
         child: Column(children: [
           FittedBox(child: switch (_unit.firstMatch(items[i].$1)) {
             final m? => Text.rich(TextSpan(children: [
               TextSpan(text: m[1], style: AppText.figure.copyWith(fontSize: 30)),
-              TextSpan(text: ' ${m[2]}', style: AppText.caption.copyWith(fontSize: 13, color: AppColors.text)),
+              TextSpan(text: ' ${m[2]}', style: context.type.caption.copyWith(fontSize: 13, color: context.colors.text)),
             ])),
             null => Text(items[i].$1, style: AppText.figure.copyWith(fontSize: 30)),
           }),
           const SizedBox(height: 2),
-          Text(items[i].$2, textAlign: TextAlign.center, style: AppText.caption),
+          Text(items[i].$2, textAlign: TextAlign.center, style: context.type.caption),
         ]))),
     ],
   ]));
@@ -1447,10 +1447,10 @@ class _RiderRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final disc = Container(width: 44, height: 44, alignment: Alignment.center,
-      decoration: BoxDecoration(color: you ? AppColors.brand : color ?? AppColors.surfaceMuted, shape: BoxShape.circle),
+      decoration: BoxDecoration(color: you ? AppColors.brand : color ?? context.colors.surfaceMuted, shape: BoxShape.circle),
       child: initials != null && !you
           ? Text(initials!, style: const TextStyle(fontFamily: AppText.barlow, fontSize: 17, fontWeight: FontWeight.w700, color: Colors.white))
-          : Icon(icon, size: 22, color: you || color != null ? Colors.white : AppColors.iconMuted));
+          : Icon(icon, size: 22, color: you || color != null ? Colors.white : context.colors.iconMuted));
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(Radii.field),
@@ -1462,7 +1462,7 @@ class _RiderRow extends StatelessWidget {
         const SizedBox(width: Space.md),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(title, style: AppText.label, maxLines: 1, overflow: TextOverflow.ellipsis),
-          Text(subtitle, style: AppText.muted, maxLines: 2, overflow: TextOverflow.ellipsis),
+          Text(subtitle, style: context.type.muted, maxLines: 2, overflow: TextOverflow.ellipsis),
         ])),
         if (status != null) ...[const SizedBox(width: Space.sm), Flexible(flex: 0, child: status!)],
       ])),
@@ -1478,7 +1478,7 @@ class _Bullet extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(padding: const EdgeInsets.only(bottom: Space.md), child: Row(
     crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Icon(icon, size: 22, color: AppColors.text),
+      Icon(icon, size: 22, color: context.colors.text),
       const SizedBox(width: Space.md),
       Expanded(child: Text(text, style: AppText.body)),
     ]));
@@ -1491,12 +1491,12 @@ class _NotEmergencyBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(Space.md),
-    decoration: BoxDecoration(color: AppColors.dangerBackground, borderRadius: BorderRadius.circular(Radii.field)),
+    decoration: BoxDecoration(color: context.colors.dangerBackground, borderRadius: BorderRadius.circular(Radii.field)),
     child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Icon(Icons.info_outline, color: AppColors.dangerText, size: 20),
+      Icon(Icons.info_outline, color: context.colors.dangerText, size: 20),
       const SizedBox(width: Space.sm),
       Expanded(child: Text('This is not a call to emergency services. Call your local emergency number if you need them.',
-        style: AppText.muted.copyWith(color: AppColors.dangerText, fontWeight: FontWeight.w700))),
+        style: context.type.muted.copyWith(color: context.colors.dangerText, fontWeight: FontWeight.w700))),
     ]),
   );
 }
@@ -1514,7 +1514,7 @@ class _SosBanner extends StatelessWidget {
   final List<Widget> actions;
 
   /// "Show on map": white on the red card.
-  static final light = FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: AppColors.dangerText,
+  static final light = FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: AppColors.lightDangerText,
     minimumSize: const Size.fromHeight(44), textStyle: AppText.title,
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.field)));
 
@@ -1525,9 +1525,9 @@ class _SosBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final foreground = warning ? AppColors.noticeText : Colors.white;
+    final foreground = warning ? context.colors.noticeText : Colors.white;
     return Semantics(container: true, liveRegion: true, child: Material(
-      color: warning ? AppColors.noticeBackground : AppColors.sos,
+      color: warning ? context.colors.noticeBackground : AppColors.sos,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.card),
         side: warning ? const BorderSide(color: AppColors.notice) : BorderSide.none),
       clipBehavior: Clip.antiAlias,
@@ -1568,8 +1568,8 @@ class _SosItem extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     margin: const EdgeInsets.only(bottom: Space.md),
     padding: const EdgeInsets.fromLTRB(Space.lg, Space.md, Space.sm, Space.xs),
-    decoration: BoxDecoration(color: AppColors.dangerBackground, borderRadius: BorderRadius.circular(Radii.lg),
-      border: Border.all(color: AppColors.dangerBorder)),
+    decoration: BoxDecoration(color: context.colors.dangerBackground, borderRadius: BorderRadius.circular(Radii.lg),
+      border: Border.all(color: context.colors.dangerBorder)),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
         const Icon(Icons.warning_amber_rounded, color: AppColors.sos, size: 22),
@@ -1577,7 +1577,7 @@ class _SosItem extends StatelessWidget {
         Expanded(child: Text(title, style: AppText.label)),
       ]),
       const SizedBox(height: Space.xs),
-      for (final line in lines) Padding(padding: const EdgeInsets.only(left: 30, top: 2), child: Text(line, style: AppText.muted)),
+      for (final line in lines) Padding(padding: const EdgeInsets.only(left: 30, top: 2), child: Text(line, style: context.type.muted)),
       if (actions.isNotEmpty) Align(alignment: Alignment.centerRight, child: Wrap(spacing: Space.xs, children: actions)),
     ]),
   );

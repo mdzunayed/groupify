@@ -168,7 +168,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       content: const Text('Riders will see your initial instead. You can add a picture again at any time.'),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Keep')),
-        TextButton(onPressed: () => Navigator.pop(context, true), style: GButtons.dangerText(), child: const Text('Remove')),
+        TextButton(onPressed: () => Navigator.pop(context, true), style: GButtons.dangerText(context), child: const Text('Remove')),
       ]));
     if (confirmed != true || !mounted) return;
     setState(() => _photoBusy = true);
@@ -201,14 +201,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
         Wrap(spacing: Space.sm, runSpacing: Space.xs, children: [
           OutlinedButton.icon(onPressed: canEdit ? _choosePhoto : null, icon: const Icon(Icons.photo_library_outlined),
             label: Text(_photoBusy ? 'Saving…' : _photo == null ? 'Add picture' : 'Change picture')),
-          if (_photo != null) TextButton(onPressed: canEdit ? _removePhoto : null, style: GButtons.dangerText(),
+          if (_photo != null) TextButton(onPressed: canEdit ? _removePhoto : null, style: GButtons.dangerText(context),
             child: const Text('Remove')),
         ]),
         const SizedBox(height: Space.xs),
         Text(_profile == null ? 'Save your rider details first, then add a picture.'
             : _photoUnknown ? 'Your current picture could not be loaded.'
             : 'JPEG or PNG, up to 3 MB. It is cropped to a square from the centre.',
-          style: AppText.caption.copyWith(fontWeight: FontWeight.w400)),
+          style: context.type.caption.copyWith(fontWeight: FontWeight.w400)),
       ])),
     ]);
   }
@@ -254,7 +254,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         MenuRow(icon: Icons.delete_outline, label: 'Delete account', danger: true,
           onTap: _signingOut ? null : () => _close(AccountClosure.delete)),
       ]),
-      const Text('Sign out works offline too.', style: AppText.caption),
+      Text('Sign out works offline too.', style: context.type.caption),
     ]));
   }
 

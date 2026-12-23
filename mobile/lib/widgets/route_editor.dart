@@ -228,7 +228,7 @@ class RoutePlannerState extends State<RoutePlanner> {
 
   Future<void> enterCoordinates() async {
     final point = await showModalBottomSheet<RidePoint>(context: context, isScrollControlled: true, showDragHandle: true,
-      backgroundColor: AppColors.surface, builder: (_) => _CoordinateSheet(target: _target));
+      backgroundColor: context.colors.surface, builder: (_) => _CoordinateSheet(target: _target));
     if (point != null && mounted) _place(point);
   }
 
@@ -252,16 +252,16 @@ class RoutePlannerState extends State<RoutePlanner> {
             ChoiceChip(
               selected: _target == target,
               onSelected: widget.enabled && (target == RouteTarget.destination || draft.canAddBreakpoint) ? (_) => setState(() => _target = target) : null,
-              avatar: Icon(icon, size: 18, color: _target == target ? Colors.white : AppColors.text),
+              avatar: Icon(icon, size: 18, color: _target == target ? context.colors.onInk : context.colors.text),
               label: Text(label),
               showCheckmark: false,
               // Design page 22: the chosen kind is ink, the other outlined.
-              selectedColor: AppColors.ink,
-              backgroundColor: AppColors.surface,
-              side: BorderSide(color: _target == target ? AppColors.ink : AppColors.iconMuted),
+              selectedColor: context.colors.ink,
+              backgroundColor: context.colors.surface,
+              side: BorderSide(color: _target == target ? context.colors.ink : context.colors.iconMuted),
               shape: const StadiumBorder(),
               labelStyle: TextStyle(fontFamily: AppText.sans, fontWeight: FontWeight.w700,
-                color: _target == target ? Colors.white : AppColors.text),
+                color: _target == target ? context.colors.onInk : context.colors.text),
             ),
         ]),
         const SizedBox(height: Space.md),
@@ -277,8 +277,8 @@ class RoutePlannerState extends State<RoutePlanner> {
             height: 240),
         const SizedBox(height: Space.sm),
         if (imagery != null) _RoadStatusLine(road: road)
-        else const Text('Map imagery is not set up in this build, so the canvas only shows your stops. Copy coordinates from any '
-            'maps app, for example 23.8103, 90.4125.', style: AppText.caption),
+        else Text('Map imagery is not set up in this build, so the canvas only shows your stops. Copy coordinates from any '
+            'maps app, for example 23.8103, 90.4125.', style: context.type.caption),
         const SizedBox(height: Space.md),
         OutlinedButton.icon(onPressed: widget.enabled ? enterCoordinates : null, icon: const Icon(Icons.edit_location_alt_outlined),
           label: Text(_target == RouteTarget.destination ? 'Enter destination coordinates' : 'Enter breakpoint coordinates')),
@@ -302,19 +302,19 @@ class _RoadStatusLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final road = this.road;
-    if (road == null || !road.canFind) return const Text('Stops are joined by straight lines in order.', style: AppText.caption);
+    if (road == null || !road.canFind) return Text('Stops are joined by straight lines in order.', style: context.type.caption);
     return switch (road.status) {
-      RoadStatus.finding => const Row(children: [
+      RoadStatus.finding => Row(children: [
         SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
         SizedBox(width: Space.sm),
-        Expanded(child: Text('Finding the road between stops…', style: AppText.caption)),
+        Expanded(child: Text('Finding the road between stops…', style: context.type.caption)),
       ]),
       RoadStatus.failed => Semantics(liveRegion: true, child: Row(children: [
         Expanded(child: Text('The road between some stops could not be found, so they are joined by straight lines.',
-          style: AppText.caption.copyWith(color: AppColors.dangerText))),
+          style: context.type.caption.copyWith(color: context.colors.dangerText))),
         TextButton(onPressed: road.retry, child: const Text('Try again')),
       ])),
-      RoadStatus.none || RoadStatus.ready => Text('Lines between stops follow the road for ${road.mode.label}.', style: AppText.caption),
+      RoadStatus.none || RoadStatus.ready => Text('Lines between stops follow the road for ${road.mode.label}.', style: context.type.caption),
     };
   }
 }
@@ -331,7 +331,7 @@ class RouteStopList extends StatelessWidget {
 
   Future<void> _name(BuildContext context, String title, String? name, ValueChanged<String?> apply) async {
     final result = await showModalBottomSheet<({String? name})>(context: context, isScrollControlled: true, showDragHandle: true,
-      backgroundColor: AppColors.surface, builder: (_) => _NameSheet(title: title, name: name));
+      backgroundColor: context.colors.surface, builder: (_) => _NameSheet(title: title, name: name));
     if (result != null) apply(result.name);
   }
 
@@ -351,11 +351,11 @@ class RouteStopList extends StatelessWidget {
             : '${km(draft.directKmTotal)} straight-line', textAlign: TextAlign.end, style: AppText.figure.copyWith(fontSize: 20))),
       ]),
       const SizedBox(height: Space.sm),
-      if (stops.isEmpty) const Text('No stops yet. Set where the ride ends, then add breakpoints on the way.', style: AppText.muted),
+      if (stops.isEmpty) Text('No stops yet. Set where the ride ends, then add breakpoints on the way.', style: context.type.muted),
       for (var i = 0; i < breakpoints.length; i++) _StopRow(
-        badge: Text('${i + 1}', style: const TextStyle(fontFamily: AppText.barlow, fontSize: 17, fontWeight: FontWeight.w700,
-          color: AppColors.brandText)),
-        color: AppColors.accentSoft,
+        badge: Text('${i + 1}', style: TextStyle(fontFamily: AppText.barlow, fontSize: 17, fontWeight: FontWeight.w700,
+          color: context.colors.brandText)),
+        color: context.colors.accentSoft,
         label: 'Breakpoint ${i + 1}',
         name: breakpoints[i].name,
         detail: '${coordinates(breakpoints[i])}${leg(i)}',
@@ -384,7 +384,7 @@ class RouteStopList extends StatelessWidget {
       ),
       if (stops.length > 1 && !byRoad) Padding(padding: const EdgeInsets.only(top: Space.sm), child: Text(
         roads.any((road) => road != null) ? 'Distances without "by road" are straight lines between stops.'
-            : 'Distances are straight lines between stops, not road distances.', style: AppText.caption)),
+            : 'Distances are straight lines between stops, not road distances.', style: context.type.caption)),
     ]);
   }
 }
@@ -420,10 +420,10 @@ class _StopRow extends StatelessWidget {
           child: Padding(padding: const EdgeInsets.all(Space.xs), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
               Flexible(child: Text(title, style: AppText.label, maxLines: 2, overflow: TextOverflow.ellipsis)),
-              if (onName != null) const Padding(padding: EdgeInsets.only(left: Space.xs),
-                child: Icon(Icons.edit_outlined, size: 14, color: AppColors.iconMuted)),
+              if (onName != null) Padding(padding: EdgeInsets.only(left: Space.xs),
+                child: Icon(Icons.edit_outlined, size: 14, color: context.colors.iconMuted)),
             ]),
-            Text(caption, style: AppText.caption),
+            Text(caption, style: context.type.caption),
           ])),
         ),
       )),
@@ -467,7 +467,7 @@ class _NameSheetState extends State<_NameSheet> {
     child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Semantics(header: true, child: Text(widget.title, style: AppText.section)),
       const SizedBox(height: Space.xs),
-      const Text('Riders see this name in Ride Details and during the ride.', style: AppText.muted),
+      Text('Riders see this name in Ride Details and during the ride.', style: context.type.muted),
       const SizedBox(height: Space.lg),
       TextField(controller: _input, autofocus: true, textCapitalization: TextCapitalization.words,
         textInputAction: TextInputAction.done, onSubmitted: (_) => _submit(),
@@ -515,7 +515,7 @@ class _TileMap extends StatelessWidget {
           maxZoom: 18,
           // The cap keeps stops that sit on top of each other from zooming in without limit.
           initialCameraFit: stops.length > 1 ? CameraFit.coordinates(coordinates: stops, padding: const EdgeInsets.all(48), maxZoom: 15) : null,
-          backgroundColor: AppColors.surfaceMuted,
+          backgroundColor: context.colors.surfaceMuted,
           interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
           onTap: (_, point) => onTap(roundedPoint(point.latitude, point.longitude)),
         ),
@@ -533,11 +533,11 @@ class _TileMap extends StatelessWidget {
           MarkerLayer(markers: [
             // Numbered rings for breakpoints and an ink pin for the destination (design page 22).
             for (var i = 0; i < breakpoints.length; i++) Marker(point: at(breakpoints[i]), width: 32, height: 32, child: _Pin(
-              color: AppColors.surface, ring: AppColors.brand,
-              child: Text('${i + 1}', style: const TextStyle(fontFamily: AppText.barlow, fontSize: 16, fontWeight: FontWeight.w700,
-                color: AppColors.brandText)))),
+              color: context.colors.surface, ring: AppColors.brand,
+              child: Text('${i + 1}', style: TextStyle(fontFamily: AppText.barlow, fontSize: 16, fontWeight: FontWeight.w700,
+                color: context.colors.brandText)))),
             if (draft.destination != null) Marker(point: at(draft.destination!), width: 36, height: 36,
-              child: const _Pin(color: AppColors.ink, child: Icon(Icons.flag, size: 18, color: Colors.white))),
+              child: const _Pin(color: AppColors.night, child: Icon(Icons.flag, size: 18, color: Colors.white))),
           ]),
           const MapCredits(dark: false),
         ],
@@ -599,7 +599,7 @@ class _CoordinateSheetState extends State<_CoordinateSheet> {
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Semantics(header: true, child: Text(destination ? 'Destination' : 'Breakpoint', style: AppText.section)),
         const SizedBox(height: Space.xs),
-        const Text('Paste coordinates or a maps link that contains them.', style: AppText.muted),
+        Text('Paste coordinates or a maps link that contains them.', style: context.type.muted),
         const SizedBox(height: Space.lg),
         TextField(controller: _input, autofocus: true, autocorrect: false, textInputAction: TextInputAction.next,
           decoration: InputDecoration(labelText: 'Latitude, longitude', hintText: '23.8103, 90.4125', errorText: _error)),

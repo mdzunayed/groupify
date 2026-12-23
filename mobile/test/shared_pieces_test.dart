@@ -137,7 +137,7 @@ void main() {
       expect(find.text('Rides unavailable'), findsOneWidget);
       expect(find.text(ApiException(ApiFailure.network).message), findsOneWidget);
       final box = tester.widget<Container>(find.ancestor(of: find.text('Rides unavailable'), matching: find.byType(Container)).last);
-      expect((box.decoration! as BoxDecoration).color, AppColors.noticeBackground);
+      expect((box.decoration! as BoxDecoration).color, GColors.light.noticeBackground);
       await tester.tap(find.widgetWithText(TextButton, 'Retry'));
       expect(retried, 1);
     });
@@ -183,7 +183,7 @@ void main() {
       expect(plateLabel(ride(RideState.active)), 'Live now');
       expect(plateLabel(ride(RideState.draft)), contains('starts when the group is ready'));
       expect(signColor(RideState.draft), AppColors.brand);
-      expect(signColor(RideState.active), AppColors.successText);
+      expect(signColor(RideState.active), GColors.light.successText);
       expect(signColor(RideState.completed), AppColors.finished);
     });
 
@@ -210,7 +210,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: Scaffold(body: Center(child: SizedBox(width: 90,
       child: QuickAction(icon: Icons.mic_none, label: 'PTT', locked: true, onTap: () => explained++))))));
     expect(find.byType(Opacity), findsNothing);
-    expect(tester.widget<Text>(find.text('PTT')).style!.color, AppColors.text);
+    expect(tester.widget<Text>(find.text('PTT')).style!.color, GColors.light.text);
     expect(find.byIcon(Icons.lock_outline), findsOneWidget);
     expect(find.bySemanticsLabel('PTT'), findsOneWidget);
     await tester.tap(find.text('PTT'));
@@ -224,8 +224,8 @@ void main() {
     ]))));
     expect(tester.getSemantics(find.text('Upcoming')), isSemantics(isSelected: true, isButton: true, label: 'Upcoming'));
     expect(tester.widget<Text>(find.text('Upcoming')).style!.color, Colors.white);
-    expect(tester.widget<Text>(find.text('Past')).style!.color, AppColors.textMuted);
+    expect(tester.widget<Text>(find.text('Past')).style!.color, GColors.light.textMuted);
     expect(tester.widget<Text>(find.text('Members')).style!.color, Colors.white);
-    expect(tester.widget<Text>(find.text('Overview')).style!.color, AppColors.text);
+    expect(tester.widget<Text>(find.text('Overview')).style!.color, GColors.light.text);
   });
 }

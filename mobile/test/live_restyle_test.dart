@@ -122,8 +122,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Resolve this SOS?'), findsOneWidget);
     final resolve = tester.widget<TextButton>(find.widgetWithText(TextButton, 'Resolve'));
-    expect(resolve.style?.backgroundColor?.resolve({}), AppColors.dangerBackground);
-    expect(resolve.style?.foregroundColor?.resolve({}), AppColors.dangerText);
+    expect(resolve.style?.backgroundColor?.resolve({}), GColors.light.dangerBackground);
+    expect(resolve.style?.foregroundColor?.resolve({}), GColors.light.dangerText);
     await tester.tap(find.widgetWithText(TextButton, 'Keep active'));
     await tester.pumpAndSettle();
     await close(tester);
@@ -135,11 +135,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.widgetWithText(FilledButton, 'End ride'));
     final end = tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'End ride'));
-    expect(end.style?.backgroundColor?.resolve({}), AppColors.dangerBackground);
+    expect(end.style?.backgroundColor?.resolve({}), GColors.light.dangerBackground);
     await tester.tap(find.widgetWithText(FilledButton, 'End ride'));
     await tester.pumpAndSettle();
     final confirm = tester.widget<TextButton>(find.widgetWithText(TextButton, 'End ride'));
-    expect(confirm.style?.backgroundColor?.resolve({}), AppColors.dangerBackground);
+    expect(confirm.style?.backgroundColor?.resolve({}), GColors.light.dangerBackground);
     await tester.tap(find.widgetWithText(TextButton, 'Keep riding'));
     await tester.pumpAndSettle();
     await close(tester);
@@ -212,7 +212,7 @@ void main() {
       await tester.tap(find.widgetWithText(TextButton, 'Discard'));
       await tester.pumpAndSettle();
       final confirm = tester.widget<TextButton>(find.widgetWithText(TextButton, 'Discard').last);
-      expect(confirm.style?.backgroundColor?.resolve({}), AppColors.dangerBackground);
+      expect(confirm.style?.backgroundColor?.resolve({}), GColors.light.dangerBackground);
       await tester.tap(find.widgetWithText(TextButton, 'Discard').last);
       await tester.pumpAndSettle();
       expect(chat.drafts, isEmpty);
@@ -225,7 +225,7 @@ void main() {
       await openChat(tester, announcement: true);
       expect(find.textContaining('Announcement from Rohan Mehta'), findsOneWidget);
       final card = tester.widget<Material>(find.ancestor(of: find.text('Regroup at the cafe'), matching: find.byType(Material)).first);
-      expect(card.color, AppColors.ink);
+      expect(card.color, GColors.light.ink);
       expect(find.descendant(of: find.ancestor(of: find.text('Regroup at the cafe'), matching: find.byType(Material)).first,
         matching: find.byType(Crown)), findsOneWidget);
       expect(find.text('Leader only'), findsOneWidget, reason: 'announcements stay Leader-only');

@@ -20,16 +20,16 @@ class RoutePreview extends StatelessWidget {
           '${plan.destination == null ? '' : ' and a destination'}${plan.road == null ? '' : ', joined by the road'}',
       child: ClipRRect(borderRadius: BorderRadius.circular(Radii.xl), child: Container(
         height: height,
-        decoration: BoxDecoration(color: AppColors.surfaceMuted, border: Border.all(color: AppColors.border), borderRadius: BorderRadius.circular(Radii.xl)),
+        decoration: BoxDecoration(color: context.colors.surfaceMuted, border: Border.all(color: context.colors.border), borderRadius: BorderRadius.circular(Radii.xl)),
         child: stops == 0
-            ? const Center(child: Text('No route saved yet', style: AppText.muted))
+            ? Center(child: Text('No route saved yet', style: context.type.muted))
             : Stack(children: [
-                Positioned.fill(child: CustomPaint(painter: _RoutePainter(plan))),
+                Positioned.fill(child: CustomPaint(painter: _RoutePainter(plan, context.colors))),
                 // The road comes from Geoapify, built on OpenStreetMap data, whose terms ask for this credit.
                 if (plan.road != null) Positioned(left: Space.sm, bottom: Space.sm, child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: Space.sm, vertical: 2),
-                  decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.85), borderRadius: BorderRadius.circular(Radii.sm)),
-                  child: const Text('Road by Geoapify · © OpenStreetMap contributors', style: AppText.caption))),
+                  decoration: BoxDecoration(color: context.colors.surface.withValues(alpha: 0.9), borderRadius: BorderRadius.circular(Radii.sm)),
+                  child: Text('Road by Geoapify · © OpenStreetMap contributors', style: context.type.caption))),
               ]),
       )),
     );
@@ -37,12 +37,13 @@ class RoutePreview extends StatelessWidget {
 }
 
 class _RoutePainter extends CustomPainter {
-  _RoutePainter(this.plan);
+  _RoutePainter(this.plan, this.colors);
   final RoutePlan plan;
+  final GColors colors;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final grid = Paint()..color = AppColors.border.withValues(alpha: 0.7)..strokeWidth = 1;
+    final grid = Paint()..color = colors.border.withValues(alpha: 0.7)..strokeWidth = 1;
     for (double x = 0; x < size.width; x += 32) {
       canvas.drawLine(Offset(x, 0), Offset(x, size.height), grid);
     }
@@ -91,7 +92,7 @@ class _RoutePainter extends CustomPainter {
       final isDestination = plan.destination != null && i == points.length - 1;
       final center = at(points[i]);
       canvas.drawCircle(center, 16, Paint()..color = Colors.white);
-      canvas.drawCircle(center, 13, Paint()..color = isDestination ? AppColors.text : AppColors.brand);
+      canvas.drawCircle(center, 13, Paint()..color = isDestination ? AppColors.night : AppColors.brand);
       if (isDestination) {
         // A small flag: pole plus pennant.
         final white = Paint()..color = Colors.white;
@@ -112,5 +113,5 @@ class _RoutePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_RoutePainter oldDelegate) => oldDelegate.plan != plan;
+  bool shouldRepaint(_RoutePainter oldDelegate) => oldDelegate.plan != plan || oldDelegate.colors != colors;
 }

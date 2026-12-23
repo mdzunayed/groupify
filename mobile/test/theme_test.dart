@@ -16,31 +16,48 @@ double contrast(Color a, Color b) {
 }
 
 void main() {
-  test('text colours meet normal-text contrast (4.5:1) on the surfaces they are used on', () {
+  // The token pairs used for text, checked in each theme.
+  Map<String, (Color, Color)> themed(GColors c) => {
+    'text / surface': (c.text, c.surface),
+    'text / muted surface': (c.text, c.surfaceMuted),
+    'muted text / surface': (c.textMuted, c.surface),
+    'muted text / muted surface': (c.textMuted, c.surfaceMuted),
+    'success text / success background': (c.successText, c.successBackground),
+    'success text / surface': (c.successText, c.surface),
+    'danger text / danger background': (c.dangerText, c.dangerBackground),
+    'danger text / surface': (c.dangerText, c.surface),
+    'brand text / accent soft': (c.brandText, c.accentSoft),
+    'brand text / surface': (c.brandText, c.surface),
+    'notice text / notice background': (c.noticeText, c.noticeBackground),
+    'text / accent soft (InlineState message)': (c.text, c.accentSoft),
+    'text / notice background (InlineState message)': (c.text, c.noticeBackground),
+    'text / danger background': (c.text, c.dangerBackground),
+    'on ink / ink (selected tab)': (c.onInk, c.ink),
+    'white / announcement': (Colors.white, c.announcement),
+    'night muted / announcement': (AppColors.nightMuted, c.announcement),
+  };
+
+  for (final (name, colors) in [('light', GColors.light), ('dark', GColors.dark)]) {
+    test('$name: text colours meet normal-text contrast (4.5:1) on the surfaces they are used on', () {
+      for (final MapEntry(key: pair, value: (foreground, background)) in themed(colors).entries) {
+        expect(contrast(foreground, background), greaterThanOrEqualTo(4.5), reason: '$name $pair');
+      }
+    });
+  }
+
+  test('the fixed colours (the same in both themes) meet 4.5:1', () {
     const pairs = {
       'on brand / brand': (AppColors.onBrand, AppColors.brand),
-      'text / background': (AppColors.text, AppColors.background),
-      'text / surface': (AppColors.text, AppColors.surface),
-      'text / muted surface': (AppColors.text, AppColors.surfaceMuted),
-      'muted text / background': (AppColors.textMuted, AppColors.background),
-      'muted text / surface': (AppColors.textMuted, AppColors.surface),
-      'muted text / muted surface': (AppColors.textMuted, AppColors.surfaceMuted),
-      'brand / background': (AppColors.brand, AppColors.background),
-      'success text / success background': (AppColors.successText, AppColors.successBackground),
-      'danger text / danger background': (AppColors.dangerText, AppColors.dangerBackground),
-      'danger text / surface': (AppColors.dangerText, AppColors.surface),
-      'brand text / accent soft': (AppColors.brandText, AppColors.accentSoft),
-      'notice text / notice background': (AppColors.noticeText, AppColors.noticeBackground),
       'white / finished sign': (Colors.white, AppColors.finished),
-      'white / live sign': (Colors.white, AppColors.successText),
+      'white / live sign': (Colors.white, AppColors.liveSign),
       'white / SOS': (Colors.white, AppColors.sos),
       'white / SOS active screen': (Colors.white, AppColors.sosActive),
-      'white / SOS status card': (Colors.white, AppColors.sosDeep),
+      'white / SOS status card and not-sent screen': (Colors.white, AppColors.sosDeep),
       'night notice text / SOS active screen': (AppColors.nightNoticeText, AppColors.sosActive),
-      'danger text / white (Show on map on the SOS card)': (AppColors.dangerText, Colors.white),
-      'white / SOS (banner, marker label)': (Colors.white, AppColors.sos),
+      'light danger text / white (Show on map on the SOS card)': (AppColors.lightDangerText, Colors.white),
+      'light text / white (white cards that stay light)': (AppColors.lightText, Colors.white),
+      'light muted text / white': (AppColors.lightTextMuted, Colors.white),
       'white / avatar on night': (Colors.white, AppColors.nightRaised),
-      'notice text / white (unsent chat)': (AppColors.noticeText, Colors.white),
       'white / night': (Colors.white, AppColors.night),
       'night muted / night': (AppColors.nightMuted, AppColors.night),
       'night muted / night card': (AppColors.nightMuted, AppColors.nightCard),
@@ -53,26 +70,50 @@ void main() {
     }
   });
 
-  test('the 12 pairs on the colour board (design page 47) pass 4.5:1 with the ratios the design states', () {
-    const board = <String, (Color, Color, double)>{
-      'Text on white': (AppColors.text, AppColors.surface, 19.3),
-      'Muted text on white': (AppColors.textMuted, AppColors.surface, 6.7),
-      'Muted text on mist': (AppColors.textMuted, AppColors.surfaceMuted, 6.1),
-      'White on brand': (Colors.white, AppColors.brand, 4.9),
-      'Brand text on soft': (AppColors.brandText, AppColors.accentSoft, 6.5),
-      'Live text on green': (AppColors.successText, AppColors.successBackground, 5.5),
-      'White on live sign': (Colors.white, AppColors.successText, 6.2),
-      'Notice text on amber': (AppColors.noticeText, AppColors.noticeBackground, 7.3),
-      'White on SOS': (Colors.white, AppColors.sos, 5.2),
-      'Danger text on soft red': (AppColors.dangerText, AppColors.dangerBackground, 6.1),
-      'Muted text on night': (AppColors.nightMuted, AppColors.nightCard, 9.2),
-      'Amber on night': (AppColors.nightNoticeText, AppColors.nightNotice, 10.3),
+  // The 12 pairs on the colour board (design page 74), by the board's names, in one theme.
+  Map<String, (Color, Color)> board(GColors c) => {
+    'Text on white': (c.text, c.surface),
+    'Muted text on white': (c.textMuted, c.surface),
+    'Muted text on mist': (c.textMuted, c.surfaceMuted),
+    'White on brand': (Colors.white, AppColors.brand),
+    'Brand text on soft': (c.brandText, c.accentSoft),
+    'Live text on green': (c.successText, c.successBackground),
+    'White on live sign': (Colors.white, AppColors.liveSign),
+    'Notice text on amber': (c.noticeText, c.noticeBackground),
+    'White on SOS': (Colors.white, AppColors.sos),
+    'Danger text on soft red': (c.dangerText, c.dangerBackground),
+    'Muted text on night': (AppColors.nightMuted, AppColors.nightCard),
+    'Amber on night': (AppColors.nightNoticeText, AppColors.nightNotice),
+  };
+
+  test('the 12 pairs on the colour board (design page 74) pass 4.5:1 with the ratios the design states', () {
+    const stated = {
+      'Text on white': 19.3, 'Muted text on white': 6.7, 'Muted text on mist': 6.1, 'White on brand': 4.9,
+      'Brand text on soft': 6.5, 'Live text on green': 5.5, 'White on live sign': 6.2, 'Notice text on amber': 7.3,
+      'White on SOS': 5.2, 'Danger text on soft red': 6.1, 'Muted text on night': 9.2, 'Amber on night': 10.3,
     };
-    for (final MapEntry(key: name, value: (foreground, background, stated)) in board.entries) {
+    final pairs = board(GColors.light);
+    expect(pairs.keys, stated.keys);
+    for (final MapEntry(key: name, value: (foreground, background)) in pairs.entries) {
       final ratio = contrast(foreground, background);
       expect(ratio, greaterThanOrEqualTo(4.5), reason: name);
-      expect(ratio, closeTo(stated, 0.1), reason: '$name: the board says $stated');
+      expect(ratio, closeTo(stated[name]!, 0.1), reason: '$name: the board says ${stated[name]}');
     }
+  });
+
+  test('the same 12 pairs pass 4.5:1 with their dark values', () {
+    for (final MapEntry(key: name, value: (foreground, background)) in board(GColors.dark).entries) {
+      expect(contrast(foreground, background), greaterThanOrEqualTo(4.5), reason: 'dark $name');
+    }
+  });
+
+  test('brand, SOS red, the road signs and the night family are the same in both themes', () {
+    final light = buildTheme(Brightness.light), dark = buildTheme(Brightness.dark);
+    expect(dark.colorScheme.primary, light.colorScheme.primary);
+    expect(dark.colorScheme.primary, AppColors.brand);
+    // Only the GColors tokens change; everything in AppColors is a constant.
+    expect(light.extension<GColors>(), GColors.light);
+    expect(dark.extension<GColors>(), GColors.dark);
   });
 
   test('white initials pass 4.5:1 on every avatar disc', () {
@@ -95,8 +136,9 @@ void main() {
   });
 
   test('the type scale never goes below 12 and uses Barlow Condensed only for display, name, section and figure', () {
-    const styles = [AppText.display, AppText.name, AppText.section, AppText.figure, AppText.title, AppText.body, AppText.button,
-      AppText.muted, AppText.caption, AppText.greeting, AppText.label];
+    const type = GText(GColors.light);
+    final styles = [AppText.display, AppText.name, AppText.section, AppText.figure, AppText.title, AppText.body, AppText.button,
+      type.muted, type.caption, type.greeting, AppText.label];
     for (final style in styles) {
       expect(style.fontSize, greaterThanOrEqualTo(12));
     }
@@ -104,28 +146,59 @@ void main() {
       ('BarlowCondensed', 42, FontWeight.w700), ('BarlowCondensed', 34, FontWeight.w700),
       ('BarlowCondensed', 23, FontWeight.w700), ('BarlowCondensed', 32, FontWeight.w700),
     ]);
-    expect([AppText.title, AppText.body, AppText.button, AppText.muted, AppText.caption].map((s) => (s.fontFamily, s.fontSize, s.fontWeight)), [
+    expect([AppText.title, AppText.body, AppText.button, type.muted, type.caption].map((s) => (s.fontFamily, s.fontSize, s.fontWeight)), [
       ('Montserrat', 15, FontWeight.w700), ('Montserrat', 15, FontWeight.w500), ('Montserrat', 16, FontWeight.w700),
       ('Montserrat', 13, FontWeight.w500), ('Montserrat', 12, FontWeight.w600),
     ]);
   });
 
-  test('the theme takes every main colour from the tokens, not from a seed', () {
-    final theme = buildTheme();
-    final scheme = theme.colorScheme;
-    expect(scheme.primary, AppColors.brand);
-    expect(scheme.error, AppColors.dangerText);
-    expect(scheme.surface, AppColors.surface);
-    expect(scheme.onSurface, AppColors.text);
-    expect(scheme.onSurfaceVariant, AppColors.textMuted);
-    expect(scheme.outlineVariant, AppColors.border);
-    expect(scheme.surfaceContainerHighest, AppColors.surfaceMuted);
-    expect(theme.snackBarTheme.backgroundColor, AppColors.ink);
-    expect(theme.dialogTheme.backgroundColor, AppColors.surface);
-    expect(theme.bottomSheetTheme.backgroundColor, AppColors.surface);
-    expect(theme.popupMenuTheme.color, AppColors.surface);
-    expect(theme.switchTheme.trackColor?.resolve({WidgetState.selected}), AppColors.brand);
-    expect(theme.chipTheme.selectedColor, AppColors.ink);
-    expect(theme.filledButtonTheme.style?.minimumSize?.resolve({}), const Size.fromHeight(56));
+  for (final (name, brightness, c) in [('light', Brightness.light, GColors.light), ('dark', Brightness.dark, GColors.dark)]) {
+    test('$name: the theme takes every main colour from the tokens, not from a seed', () {
+      final theme = buildTheme(brightness);
+      final scheme = theme.colorScheme;
+      expect(theme.brightness, brightness);
+      expect(scheme.primary, AppColors.brand);
+      expect(scheme.error, c.dangerText);
+      expect(scheme.surface, c.surface);
+      expect(scheme.onSurface, c.text);
+      expect(scheme.onSurfaceVariant, c.textMuted);
+      expect(scheme.outlineVariant, c.border);
+      expect(scheme.surfaceContainerHighest, c.surfaceMuted);
+      expect(theme.scaffoldBackgroundColor, c.surface);
+      expect(theme.dialogTheme.backgroundColor, c.surface);
+      expect(theme.bottomSheetTheme.backgroundColor, c.surface);
+      expect(theme.popupMenuTheme.color, c.surface);
+      expect(theme.appBarTheme.backgroundColor, c.surface);
+      expect(theme.datePickerTheme.backgroundColor, c.surface);
+      expect(theme.timePickerTheme.backgroundColor, c.surface);
+      expect(theme.inputDecorationTheme.fillColor, c.surface);
+      expect(theme.switchTheme.trackColor?.resolve({WidgetState.selected}), AppColors.brand);
+      // A selected chip is ink with white in light, near-white with ink in dark.
+      expect(theme.chipTheme.selectedColor, c.ink);
+      expect(theme.chipTheme.checkmarkColor, c.onInk);
+      expect(theme.filledButtonTheme.style?.minimumSize?.resolve({}), const Size.fromHeight(56));
+      expect(theme.textButtonTheme.style?.foregroundColor?.resolve({}), c.brandText);
+    });
+  }
+
+  test('a selected tab is near-white with dark text in the dark theme', () {
+    expect(GColors.dark.ink, const Color(0xFFF5F7FA));
+    expect(GColors.dark.onInk, const Color(0xFF0B0E14));
+  });
+
+  testWidgets('context.colors follows the theme, and LightOnly keeps the live, PTT and SOS screens light in dark mode',
+      (tester) async {
+    late GColors page, live;
+    await tester.pumpWidget(MaterialApp(theme: buildTheme(Brightness.light), darkTheme: buildTheme(Brightness.dark),
+      themeMode: ThemeMode.dark,
+      home: Builder(builder: (context) {
+        page = context.colors;
+        return LightOnly(child: Builder(builder: (context) {
+          live = context.colors;
+          return const SizedBox();
+        }));
+      })));
+    expect(page, GColors.dark);
+    expect(live, GColors.light);
   });
 }

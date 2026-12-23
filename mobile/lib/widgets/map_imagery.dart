@@ -148,8 +148,8 @@ class _MapCreditsState extends State<MapCredits> {
 
   @override
   Widget build(BuildContext context) {
-    final background = widget.dark ? AppColors.nightGlass : AppColors.surface;
-    final foreground = widget.dark ? AppColors.nightMuted : AppColors.text;
+    final background = widget.dark ? AppColors.nightGlass : context.colors.surface;
+    final foreground = widget.dark ? AppColors.nightMuted : context.colors.text;
     final link = TextStyle(decoration: TextDecoration.underline, decorationColor: foreground);
     final label = _open ? 'Hide map credits' : 'Show map credits';
     return Align(alignment: widget.alignment, child: Padding(padding: widget.padding, child: Column(

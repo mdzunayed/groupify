@@ -99,8 +99,8 @@ class _RideChatScreenState extends State<RideChatScreen> {
       content: Text('It is deleted from this ${_chat.persistent ? 'phone' : 'page'} and not sent.'
           '${draft.unclear ? ' If an earlier try already arrived, discarding does not unsend it.' : ''}'),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), style: GButtons.outlinedText(), child: const Text('Keep')),
-        TextButton(onPressed: () => Navigator.pop(context, true), style: GButtons.dangerText(), child: const Text('Discard')),
+        TextButton(onPressed: () => Navigator.pop(context, false), style: GButtons.outlinedText(context), child: const Text('Keep')),
+        TextButton(onPressed: () => Navigator.pop(context, true), style: GButtons.dangerText(context), child: const Text('Discard')),
       ]));
     if (confirmed == true && mounted) _chat.discard(draft);
   }
@@ -125,18 +125,18 @@ class _RideChatScreenState extends State<RideChatScreen> {
     final ended = chat.ended;
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: AppColors.surface,
+        backgroundColor: context.colors.surface,
         surfaceTintColor: Colors.transparent,
         titleSpacing: 0,
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('Ride chat', style: AppText.section.copyWith(height: 1.1)),
-          Text(widget.rideTitle, style: AppText.caption, maxLines: 1, overflow: TextOverflow.ellipsis),
+          Text(widget.rideTitle, style: context.type.caption, maxLines: 1, overflow: TextOverflow.ellipsis),
         ]),
         actions: [
           Padding(padding: const EdgeInsets.only(right: Space.md), child: IconButton(tooltip: 'Refresh',
             onPressed: chat.open ? chat.refresh : null,
-            style: IconButton.styleFrom(backgroundColor: AppColors.surfaceMuted, fixedSize: const Size(44, 44)),
-            icon: const Icon(Icons.refresh, color: AppColors.text))),
+            style: IconButton.styleFrom(backgroundColor: context.colors.surfaceMuted, fixedSize: const Size(44, 44)),
+            icon: Icon(Icons.refresh, color: context.colors.text))),
         ],
       ),
       body: SafeArea(top: false, child: Column(children: [
@@ -151,18 +151,18 @@ class _RideChatScreenState extends State<RideChatScreen> {
             ? Center(child: Padding(padding: const EdgeInsets.all(Space.xl), child: chat.loading || (!chat.open && ended == null)
                 ? const CircularProgressIndicator()
                 : Text(ended != null || chat.error != null ? '' : 'No messages yet. Say hello to the group.',
-                    textAlign: TextAlign.center, style: AppText.muted)))
+                    textAlign: TextAlign.center, style: context.type.muted)))
             : ListView(controller: _scroll, reverse: true, padding: const EdgeInsets.fromLTRB(Space.lg, Space.lg, Space.lg, Space.sm),
                 children: items)),
-        if (messages.length >= 50) const Padding(padding: EdgeInsets.symmetric(horizontal: Space.lg),
-          child: Text('Showing the latest 50 messages.', style: AppText.caption)),
-        if (drafts.isNotEmpty && !chat.persistent) const Padding(padding: EdgeInsets.fromLTRB(Space.lg, Space.xs, Space.lg, 0),
-          child: Text('In the web app, unsent messages are kept only while this page is open.', style: AppText.caption)),
+        if (messages.length >= 50) Padding(padding: EdgeInsets.symmetric(horizontal: Space.lg),
+          child: Text('Showing the latest 50 messages.', style: context.type.caption)),
+        if (drafts.isNotEmpty && !chat.persistent) Padding(padding: EdgeInsets.fromLTRB(Space.lg, Space.xs, Space.lg, 0),
+          child: Text('In the web app, unsent messages are kept only while this page is open.', style: context.type.caption)),
         if (chat.unread.isNotEmpty || chat.readProblem != null) Padding(
           padding: const EdgeInsets.fromLTRB(Space.lg, Space.xs, Space.lg, 0),
           child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, children: [
             Text(chat.readProblem ?? '${chat.unread.length} ${chat.unread.length == 1 ? 'message was' : 'messages were'} sent to you',
-              style: AppText.caption),
+              style: context.type.caption),
             TextButton(onPressed: chat.markingRead || chat.unread.isEmpty ? null : chat.markDisplayedRead,
               child: Text(chat.markingRead ? 'Marking…' : 'Mark displayed messages as read')),
           ])),
@@ -199,20 +199,20 @@ class _Bubble extends StatelessWidget {
     final mine = message.relation == ChatRelation.sender;
     final who = mine ? 'You' : sender;
     // Plain text only: message bodies are never interpreted as markup or links.
-    if (message.announcement) return _announcement(who);
+    if (message.announcement) return _announcement(context, who);
     final bubble = Material(
-      color: mine ? AppColors.brand : AppColors.surfaceMuted,
+      color: mine ? AppColors.brand : context.colors.surfaceMuted,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.button)),
       clipBehavior: Clip.antiAlias,
       child: InkWell(onTap: onTap, child: Padding(padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: Space.sm + 2),
-        child: Text(message.body, style: AppText.body.copyWith(color: mine ? Colors.white : AppColors.text, height: 1.45)))),
+        child: Text(message.body, style: AppText.body.copyWith(color: mine ? Colors.white : context.colors.text, height: 1.45)))),
     );
     final column = Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, children: [
       Padding(padding: const EdgeInsets.only(bottom: 2, left: 4, right: 4), child: Text('$who · ${_clock(message.createdAt)}',
-        style: AppText.caption)),
+        style: context.type.caption)),
       bubble,
       if (mine) Padding(padding: const EdgeInsets.only(top: 2, right: 4), child: Text('Sent to the server · tap for acknowledgements',
-        style: AppText.caption.copyWith(fontWeight: FontWeight.w500))),
+        style: context.type.caption.copyWith(fontWeight: FontWeight.w500))),
     ]);
     return Align(alignment: mine ? Alignment.centerRight : Alignment.centerLeft, child: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 420),
@@ -226,9 +226,9 @@ class _Bubble extends StatelessWidget {
   }
 
   /// An announcement (design page 32): an ink card across the chat, with who sent it and the crown when they lead.
-  Widget _announcement(String who) => Padding(padding: const EdgeInsets.only(bottom: Space.md), child: Semantics(container: true,
+  Widget _announcement(BuildContext context, String who) => Padding(padding: const EdgeInsets.only(bottom: Space.md), child: Semantics(container: true,
     child: Material(
-      color: AppColors.ink,
+      color: context.colors.announcement,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.card)),
       clipBehavior: Clip.antiAlias,
       child: InkWell(onTap: onTap, child: Padding(padding: const EdgeInsets.fromLTRB(Space.lg, Space.md, Space.lg, Space.md),
@@ -243,7 +243,7 @@ class _Bubble extends StatelessWidget {
           const SizedBox(height: Space.xs),
           Text(message.body, style: AppText.section.copyWith(fontSize: 21, color: Colors.white)),
           if (message.relation == ChatRelation.sender) Padding(padding: const EdgeInsets.only(top: Space.xs),
-            child: Text('Sent to the server · tap for acknowledgements', style: AppText.caption.copyWith(color: AppColors.nightMuted))),
+            child: Text('Sent to the server · tap for acknowledgements', style: context.type.caption.copyWith(color: AppColors.nightMuted))),
         ]))),
     )));
 }
@@ -280,27 +280,27 @@ class _PendingBubble extends StatelessWidget {
     return Align(alignment: Alignment.centerRight, child: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 420),
       child: Padding(padding: const EdgeInsets.only(bottom: Space.md), child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-        if (pending.announcement) const Padding(padding: EdgeInsets.only(bottom: 2, right: 4),
-          child: Text('Announcement · not sent yet', style: AppText.caption)),
+        if (pending.announcement) Padding(padding: EdgeInsets.only(bottom: 2, right: 4),
+          child: Text('Announcement · not sent yet', style: context.type.caption)),
         CustomPaint(
           foregroundPainter: const DashedBorder(color: AppColors.brand, radius: Radii.button),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: Space.sm + 2),
-            decoration: BoxDecoration(color: AppColors.accentSoft, borderRadius: BorderRadius.circular(Radii.button)),
+            decoration: BoxDecoration(color: context.colors.accentSoft, borderRadius: BorderRadius.circular(Radii.button)),
             child: Text(pending.text, style: AppText.body.copyWith(height: 1.45)),
           )),
         Semantics(liveRegion: problem != null, child: Padding(padding: const EdgeInsets.only(top: 2), child: Column(
           crossAxisAlignment: CrossAxisAlignment.end, children: [
             Text(status, textAlign: TextAlign.right,
-              style: AppText.caption.copyWith(color: problem != null ? AppColors.dangerText : AppColors.noticeText)),
+              style: context.type.caption.copyWith(color: problem != null ? context.colors.dangerText : context.colors.noticeText)),
             if (!pending.sending) Row(mainAxisSize: MainAxisSize.min, children: [
-              TextButton(onPressed: onDiscard, style: TextButton.styleFrom(foregroundColor: AppColors.dangerText),
+              TextButton(onPressed: onDiscard, style: TextButton.styleFrom(foregroundColor: context.colors.dangerText),
                 child: const Text('Discard')),
               if (oldest) TextButton(onPressed: onRetry, child: Text(problem == null ? 'Send now' : 'Retry')),
             ]),
             if (oldest && pending.unclear && !pending.sending)
-              const Text('Retry sends the same message, so it cannot appear twice. Discarding does not unsend it if it already arrived.',
-                textAlign: TextAlign.right, style: AppText.caption),
+              Text('Retry sends the same message, so it cannot appear twice. Discarding does not unsend it if it already arrived.',
+                textAlign: TextAlign.right, style: context.type.caption),
           ]))),
       ])),
     ));
@@ -322,7 +322,7 @@ class _Composer extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.fromLTRB(Space.lg, Space.sm, Space.lg, Space.sm),
-    decoration: const BoxDecoration(color: AppColors.surface, border: Border(top: BorderSide(color: AppColors.border))),
+    decoration: BoxDecoration(color: context.colors.surface, border: Border(top: BorderSide(color: context.colors.border))),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
       // Leader only, as before: the server checks the role again on every post.
       if (canAnnounce) Padding(padding: const EdgeInsets.only(bottom: Space.sm), child: Wrap(spacing: Space.sm,
@@ -330,11 +330,11 @@ class _Composer extends StatelessWidget {
           FilterChip(
             selected: announcement,
             onSelected: enabled ? onAnnouncement : null,
-            avatar: Icon(Icons.campaign_outlined, size: 18, color: announcement ? Colors.white : AppColors.text),
+            avatar: Icon(Icons.campaign_outlined, size: 18, color: announcement ? Colors.white : context.colors.text),
             showCheckmark: false,
             label: const Text('Send as announcement'),
           ),
-          const Text('Leader only', style: AppText.caption),
+          Text('Leader only', style: context.type.caption),
         ])),
       Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
         Expanded(child: TextField(
@@ -349,7 +349,7 @@ class _Composer extends StatelessWidget {
             errorText: problem,
             errorMaxLines: 3,
             filled: true,
-            fillColor: AppColors.surfaceMuted,
+            fillColor: context.colors.surfaceMuted,
             border: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(Radii.button)), borderSide: BorderSide.none),
             enabledBorder: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(Radii.button)), borderSide: BorderSide.none),
             contentPadding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.md),
@@ -374,9 +374,9 @@ class _Banner extends StatelessWidget {
   Widget build(BuildContext context) => Semantics(liveRegion: true, child: Container(
     width: double.infinity,
     padding: const EdgeInsets.fromLTRB(Space.lg, Space.sm, Space.sm, Space.sm),
-    color: error ? AppColors.dangerBackground : AppColors.surfaceMuted,
+    color: error ? context.colors.dangerBackground : context.colors.surfaceMuted,
     child: Row(children: [
-      Expanded(child: Text(text, style: AppText.muted.copyWith(color: error ? AppColors.dangerText : AppColors.textMuted))),
+      Expanded(child: Text(text, style: context.type.muted.copyWith(color: error ? context.colors.dangerText : context.colors.textMuted))),
       if (action != null) TextButton(onPressed: onAction, child: Text(action!)),
     ]),
   ));
@@ -427,7 +427,7 @@ class _ReceiptSheetState extends State<_ReceiptSheet> {
               : 'Sent to ${r.intended} ${r.intended == 1 ? 'rider' : 'riders'}. ${r.delivered} of their apps confirmed delivery '
                 'and ${r.read} reported it as read.', style: AppText.body),
           const SizedBox(height: Space.md),
-          const Text('These counts come from riders\' apps. They do not prove that someone saw or read the message.', style: AppText.muted),
+          Text('These counts come from riders\' apps. They do not prove that someone saw or read the message.', style: context.type.muted),
         ],
       ])));
   }

@@ -31,14 +31,14 @@ class RideRow extends StatelessWidget {
     child: InkWell(onTap: onTap, child: Container(
       constraints: const BoxConstraints(minHeight: 64),
       padding: const EdgeInsets.symmetric(vertical: Space.md),
-      decoration: BoxDecoration(border: divider ? const Border(bottom: BorderSide(color: AppColors.border)) : null),
+      decoration: BoxDecoration(border: divider ? Border(bottom: BorderSide(color: context.colors.border)) : null),
       child: Row(children: [
         RidePlate(ride: ride, size: 48),
         const SizedBox(width: Space.md),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(ride.title, style: AppText.section.copyWith(fontSize: 20, height: 1.1), maxLines: 2, overflow: TextOverflow.ellipsis),
           const SizedBox(height: 2),
-          Text(rideLine(ride), style: AppText.muted.copyWith(fontSize: 12), maxLines: 2, overflow: TextOverflow.ellipsis),
+          Text(rideLine(ride), style: context.type.muted.copyWith(fontSize: 12), maxLines: 2, overflow: TextOverflow.ellipsis),
         ])),
         const SizedBox(width: Space.sm),
         RideStatusPill(ride: ride),

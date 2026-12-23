@@ -101,7 +101,7 @@ class _SignInScreenState extends State<SignInScreen> {
   }
 
   Future<bool?> _askCode(_OtpSheet sheet) => showModalBottomSheet<bool>(context: context, isScrollControlled: true,
-    showDragHandle: true, backgroundColor: AppColors.surface, builder: (_) => sheet);
+    showDragHandle: true, backgroundColor: context.colors.surface, builder: (_) => sheet);
 
   static String _recoveryFailure(ApiException error) => switch (error.kind) {
     ApiFailure.authentication => 'That code is not right or has expired.',
@@ -148,7 +148,7 @@ class _SignInScreenState extends State<SignInScreen> {
               const SizedBox(height: Space.lg),
               Semantics(header: true, child: Text(title, style: AppText.display)),
               const SizedBox(height: Space.sm),
-              Text(subtitle, style: AppText.muted),
+              Text(subtitle, style: context.type.muted),
               if (notice != null) ...[
                 const SizedBox(height: Space.lg),
                 _Notice(notice: notice, lifecycle: widget.lifecycle),
@@ -171,7 +171,7 @@ class _SignInScreenState extends State<SignInScreen> {
                 decoration: _Field.decoration('Password'),
                 autofillHints: [_mode == _Mode.register ? AutofillHints.newPassword : AutofillHints.password], onSubmitted: (_) => _submit())),
               if (_error != null) Padding(padding: const EdgeInsets.only(top: Space.md),
-                child: Semantics(liveRegion: true, child: Text(_error!, style: AppText.muted.copyWith(color: AppColors.dangerText)))),
+                child: Semantics(liveRegion: true, child: Text(_error!, style: context.type.muted.copyWith(color: context.colors.dangerText)))),
               const SizedBox(height: Space.xl),
               FilledButton(onPressed: _busy ? null : _submit, child: _busy
                   ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
@@ -179,9 +179,9 @@ class _SignInScreenState extends State<SignInScreen> {
               const SizedBox(height: Space.md),
               if (widget.lifecycle && _mode == _Mode.login)
                 TextButton(onPressed: _busy ? null : () => _switch(_Mode.recover),
-                  style: TextButton.styleFrom(foregroundColor: AppColors.textMuted), child: const Text('Recover a deactivated account')),
+                  style: TextButton.styleFrom(foregroundColor: context.colors.textMuted), child: const Text('Recover a deactivated account')),
               TextButton(onPressed: _busy ? null : () => _switch(_mode == _Mode.login ? _Mode.register : _Mode.login),
-                style: TextButton.styleFrom(foregroundColor: AppColors.brandText),
+                style: TextButton.styleFrom(foregroundColor: context.colors.brandText),
                 child: Text(switch (_mode) {
                   _Mode.register => 'Already have an account? Log in',
                   _Mode.login => 'New to Groupify? Create an account',
@@ -344,23 +344,23 @@ class _OtpSheetState extends State<_OtpSheet> {
         Row(children: [
           Expanded(child: Semantics(header: true, child: Text(widget.title, style: AppText.section.copyWith(fontSize: 28)))),
           IconButton(tooltip: 'Close', onPressed: _busy ? null : () => Navigator.of(context).pop(),
-            style: IconButton.styleFrom(backgroundColor: AppColors.surfaceMuted, minimumSize: const Size(44, 44)),
-            icon: const Icon(Icons.close, color: AppColors.text)),
+            style: IconButton.styleFrom(backgroundColor: context.colors.surfaceMuted, minimumSize: const Size(44, 44)),
+            icon: Icon(Icons.close, color: context.colors.text)),
         ]),
         const SizedBox(height: Space.xs),
-        Text('Code for ${widget.sentTo}', style: AppText.muted),
+        Text('Code for ${widget.sentTo}', style: context.type.muted),
         const SizedBox(height: Space.lg),
         CodeCells(controller: _code, autofocus: true, enabled: !_busy, label: 'Enter the 6-digit code', onSubmitted: (_) => _verify()),
         if (_error != null) Padding(padding: const EdgeInsets.only(top: Space.sm),
-          child: Semantics(liveRegion: true, child: Text(_error!, style: AppText.muted.copyWith(color: AppColors.dangerText)))),
+          child: Semantics(liveRegion: true, child: Text(_error!, style: context.type.muted.copyWith(color: context.colors.dangerText)))),
         const SizedBox(height: Space.md),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: Space.md),
-          decoration: BoxDecoration(color: AppColors.surfaceMuted, borderRadius: BorderRadius.circular(Radii.field)),
-          child: const Row(children: [
-            Icon(Icons.info_outline, size: 20, color: AppColors.text),
+          decoration: BoxDecoration(color: context.colors.surfaceMuted, borderRadius: BorderRadius.circular(Radii.field)),
+          child: Row(children: [
+            Icon(Icons.info_outline, size: 20, color: context.colors.text),
             SizedBox(width: Space.md),
-            Expanded(child: Text('In development the code is 222222.', style: AppText.caption)),
+            Expanded(child: Text('In development the code is 222222.', style: context.type.caption)),
           ])),
         const SizedBox(height: Space.lg),
         FilledButton(onPressed: _busy ? null : _verify, child: _busy

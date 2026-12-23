@@ -76,8 +76,8 @@ class _SosScreenState extends State<SosScreen> with SingleTickerProviderStateMix
       content: const Text('This phone stops trying to send it. If an earlier try reached the server, the SOS may still be '
           'active until a ride Leader or Co-leader resolves it.'),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), style: GButtons.outlinedText(), child: const Text('Keep trying')),
-        TextButton(onPressed: () => Navigator.pop(context, true), style: GButtons.dangerText(), child: const Text('Stop sending')),
+        TextButton(onPressed: () => Navigator.pop(context, false), style: GButtons.outlinedText(context), child: const Text('Keep trying')),
+        TextButton(onPressed: () => Navigator.pop(context, true), style: GButtons.dangerText(context), child: const Text('Stop sending')),
       ]));
     if (confirmed == true) await _sos.stopSending();
   }
@@ -230,7 +230,7 @@ class _SosScreenState extends State<SosScreen> with SingleTickerProviderStateMix
             const SizedBox(height: Space.md),
             SizedBox(width: double.infinity, child: FilledButton(
               onPressed: () => Navigator.of(context).pop(),
-              style: FilledButton.styleFrom(backgroundColor: AppColors.ink, foregroundColor: Colors.white),
+              style: FilledButton.styleFrom(backgroundColor: AppColors.night, foregroundColor: Colors.white),
               child: const Text('Close'))),
           ]))),
         ),
@@ -252,14 +252,14 @@ class _Pulse extends StatelessWidget {
       animation: animation,
       builder: (context, _) {
         final t = Curves.easeInOut.transform(animation.value < 0.5 ? animation.value * 2 : (1 - animation.value) * 2);
-        final ring = resolved ? AppColors.successText : Colors.white;
+        final ring = resolved ? AppColors.liveSign : Colors.white;
         return Stack(alignment: Alignment.center, children: [
           Container(width: size * (0.94 + 0.06 * t), height: size * (0.94 + 0.06 * t),
             decoration: BoxDecoration(shape: BoxShape.circle, color: ring.withValues(alpha: 0.10))),
           Container(width: size * (0.72 + 0.04 * t), height: size * (0.72 + 0.04 * t),
             decoration: BoxDecoration(shape: BoxShape.circle, color: ring.withValues(alpha: 0.16))),
           Container(width: size * 0.48, height: size * 0.48, decoration: BoxDecoration(shape: BoxShape.circle,
-            color: resolved ? AppColors.successText : Colors.white, boxShadow: const [BoxShadow(color: AppColors.shadow, blurRadius: 24)]),
+            color: resolved ? AppColors.liveSign : Colors.white, boxShadow: const [BoxShadow(color: AppColors.shadow, blurRadius: 24)]),
             child: Icon(resolved ? Icons.check_rounded : Icons.warning_amber_rounded,
               color: resolved ? Colors.white : AppColors.sos, size: size * 0.24)),
         ]);
@@ -281,7 +281,7 @@ class _CheckRow extends StatelessWidget {
         decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: AppColors.onSosLine, width: 1.5)),
         child: const CircularProgressIndicator(strokeWidth: 2, color: Colors.white)),
       _Mark.problem => Container(width: 28, height: 28, decoration: const BoxDecoration(color: AppColors.notice, shape: BoxShape.circle),
-        child: const Icon(Icons.priority_high_rounded, color: AppColors.ink, size: 18)),
+        child: const Icon(Icons.priority_high_rounded, color: AppColors.night, size: 18)),
       _Mark.waiting => Container(width: 28, height: 28, decoration: BoxDecoration(shape: BoxShape.circle,
         border: Border.all(color: AppColors.onSosEdge, width: 2))),
     };

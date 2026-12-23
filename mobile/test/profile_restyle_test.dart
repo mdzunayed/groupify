@@ -115,8 +115,8 @@ void main() {
     await tester.tap(delete);
     await tester.pumpAndSettle();
     final button = tester.widget<TextButton>(find.widgetWithText(TextButton, 'Delete'));
-    expect(button.style?.foregroundColor?.resolve({}), AppColors.dangerText);
-    expect(button.style?.backgroundColor?.resolve({}), AppColors.dangerBackground);
+    expect(button.style?.foregroundColor?.resolve({}), GColors.light.dangerText);
+    expect(button.style?.backgroundColor?.resolve({}), GColors.light.dangerBackground);
   });
 
   group('account closure', () {

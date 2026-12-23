@@ -61,8 +61,8 @@ void main() {
   testWidgets('beside Start Ride, "I\'m going" is the quiet button (design page 27)', (tester) async {
     await open(tester, api([]), RideScreen(community: community, rideId: planned));
     final going = tester.widget<FilledButton>(find.widgetWithText(FilledButton, "I'm going"));
-    expect(going.style!.backgroundColor!.resolve({}), AppColors.accentSoft);
-    expect(going.style!.foregroundColor!.resolve({}), AppColors.brandText);
+    expect(going.style!.backgroundColor!.resolve({}), GColors.light.accentSoft);
+    expect(going.style!.foregroundColor!.resolve({}), GColors.light.brandText);
     // Start Ride keeps the theme's strong blue.
     expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Start Ride')).style, isNull);
   });

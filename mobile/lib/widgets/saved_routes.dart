@@ -30,7 +30,7 @@ Future<void> saveRouteForLater(BuildContext context, RoutePlan route, {String? s
   final api = AuthScope.read(context).api;
   final messenger = ScaffoldMessenger.of(context);
   final name = await showModalBottomSheet<String>(context: context, isScrollControlled: true, showDragHandle: true,
-    backgroundColor: AppColors.surface, builder: (_) => _RouteNameSheet(name: suggested));
+    backgroundColor: context.colors.surface, builder: (_) => _RouteNameSheet(name: suggested));
   if (name == null) return;
   try {
     await api.saveRouteForLater(name, destination: route.destination, breakpoints: route.breakpoints, road: route.road);
@@ -46,7 +46,7 @@ Future<void> saveRouteForLater(BuildContext context, RoutePlan route, {String? s
 /// already there are replaced, after the rider agrees.
 Future<void> useSavedRoute(BuildContext context, RouteDraft draft, RoadPlanner? road) async {
   final route = await showModalBottomSheet<SavedRoute>(context: context, isScrollControlled: true, showDragHandle: true,
-    backgroundColor: AppColors.surface, builder: (_) => const _SavedRoutePicker());
+    backgroundColor: context.colors.surface, builder: (_) => const _SavedRoutePicker());
   if (route == null || !context.mounted) return;
   if (!draft.isEmpty) {
     final replace = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
@@ -98,7 +98,7 @@ class _RouteNameSheetState extends State<_RouteNameSheet> {
     child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Semantics(header: true, child: const Text('Save route', style: AppText.section)),
       const SizedBox(height: Space.xs),
-      const Text('Only you see your saved routes. Use one when you plan a ride.', style: AppText.muted),
+      Text('Only you see your saved routes. Use one when you plan a ride.', style: context.type.muted),
       const SizedBox(height: Space.lg),
       TextField(controller: _input, autofocus: true, textCapitalization: TextCapitalization.words,
         textInputAction: TextInputAction.done, onSubmitted: (_) => _submit(),
@@ -162,9 +162,9 @@ class _SavedRoutePickerState extends State<_SavedRoutePicker> {
               const SizedBox(width: Space.md),
               Expanded(child: ExcludeSemantics(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(route.name, style: AppText.label, maxLines: 1, overflow: TextOverflow.ellipsis),
-                Text(savedRouteSummary(route), style: AppText.caption),
+                Text(savedRouteSummary(route), style: context.type.caption),
               ]))),
-              const Icon(Icons.chevron_right, color: AppColors.iconMuted),
+              Icon(Icons.chevron_right, color: context.colors.iconMuted),
             ]))),
       ]),
     );

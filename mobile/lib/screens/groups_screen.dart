@@ -83,7 +83,7 @@ class _GroupsScreenState extends State<GroupsScreen> {
 
   Future<void> _create() async {
     final created = await showModalBottomSheet<Community>(context: context, isScrollControlled: true, showDragHandle: true,
-      backgroundColor: AppColors.surface, builder: (_) => const _CreateCommunitySheet());
+      backgroundColor: context.colors.surface, builder: (_) => const _CreateCommunitySheet());
     if (created == null || !mounted) return;
     setState(() => _communities = [...?_communities?.where((c) => c.id != created.id), created]);
     await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => CommunityScreen(community: created, startCreating: true)));
@@ -121,7 +121,7 @@ class _GroupsScreenState extends State<GroupsScreen> {
             community: community, onTap: () =>
               Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => CommunityScreen(community: community))))),
         ]),
-        if (filter.isNotEmpty && communities != null && visible.isEmpty) Text('No groups match “${_query.trim()}”.', style: AppText.muted),
+        if (filter.isNotEmpty && communities != null && visible.isEmpty) Text('No groups match “${_query.trim()}”.', style: context.type.muted),
         if (_cursor != null && filter.isEmpty) OutlinedButton(onPressed: _loadingMore ? null : _loadMore,
           child: Text(_loadingMore ? 'Loading…' : 'More groups')),
       ],
@@ -141,8 +141,8 @@ class _CommunityRow extends StatelessWidget {
     final detail = community.memberCount == null ? community.role.label : members(community.memberCount!);
     final leads = community.role.canManage;
     return Semantics(container: true, button: true, label: '${community.name}, $detail', excludeSemantics: true, child: Material(
-      color: AppColors.surface,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.card), side: const BorderSide(color: AppColors.border)),
+      color: context.colors.surface,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.card), side: BorderSide(color: context.colors.border)),
       clipBehavior: Clip.antiAlias,
       child: InkWell(onTap: onTap, child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: Space.md),
@@ -152,12 +152,12 @@ class _CommunityRow extends StatelessWidget {
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(community.name, style: AppText.section.copyWith(fontSize: 22, height: 1.1), maxLines: 2, overflow: TextOverflow.ellipsis),
             const SizedBox(height: 2),
-            Text(detail, style: AppText.muted.copyWith(fontSize: 12)),
+            Text(detail, style: context.type.muted.copyWith(fontSize: 12)),
           ])),
           const SizedBox(width: Space.sm),
           Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
             if (leads && community.memberCount != null) StatusChip(label: community.role.label),
-            const Icon(Icons.chevron_right, color: AppColors.iconMuted),
+            Icon(Icons.chevron_right, color: context.colors.iconMuted),
           ]),
         ]),
       )),
@@ -217,7 +217,7 @@ class _CreateCommunitySheetState extends State<_CreateCommunitySheet> {
           const SizedBox(width: Space.md),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Semantics(header: true, child: const Text('Start a community', style: AppText.section)),
-            const Text('Every community gets its own patch, kept for life. You will lead it.', style: AppText.muted),
+            Text('Every community gets its own patch, kept for life. You will lead it.', style: context.type.muted),
           ])),
         ]),
         const SizedBox(height: Space.lg),
@@ -226,11 +226,11 @@ class _CreateCommunitySheetState extends State<_CreateCommunitySheet> {
           onSubmitted: (_) => _submit()),
         if (failed) InlineState(kind: StateKind.error, icon: Icons.wifi_off_rounded, title: 'That did not go through.',
           message: '$_error Your name is kept, and retrying will not create it twice.')
-        else if (_error != null) Text(_error!, style: AppText.muted.copyWith(color: AppColors.dangerText)),
+        else if (_error != null) Text(_error!, style: context.type.muted.copyWith(color: context.colors.dangerText)),
         const SizedBox(height: Space.lg),
         FilledButton(onPressed: _busy ? null : _submit, child: Text(_busy ? 'Creating…' : _key != null ? 'Retry' : 'Create community')),
         if (failed) Padding(padding: const EdgeInsets.only(top: Space.sm), child: TextButton(onPressed: _busy ? null : () => Navigator.of(context).pop(),
-          style: TextButton.styleFrom(foregroundColor: AppColors.textMuted), child: const Text('Cancel'))),
+          style: TextButton.styleFrom(foregroundColor: context.colors.textMuted), child: const Text('Cancel'))),
       ]),
     );
   }
