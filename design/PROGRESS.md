@@ -16,8 +16,9 @@ waits 5 s and captures a 1100×915 screenshot. Re-create it in a scratch folder 
 
 - [x] 1. Tokens and theme (`theme.dart`, Barlow Condensed, hardcoded colours moved onto tokens, explicit live state in
       Ride details, theme_test with the 12 page-47 pairs)
-- [ ] 2. Shared pieces (flutter_svg, ride art, club patch, plate and sign, formation strip, route line, InlineState kinds,
-      buttons, locked quick action)
+- [x] 2. Shared pieces (flutter_svg, ride art, club patch, plate and sign, formation strip, route line, InlineState kinds,
+      buttons, locked quick action). Sign-out order (4.1) and `AuthController.endSession()` for 401s (4.2) are in here too,
+      because the shared session-ended state needs them.
 - [ ] 3. Home and tab bar (sign-out order, 401 → Sign in again, Leaders-plan sheet, locked PTT/SOS explain)
 - [ ] 4. Groups
 - [ ] 5. Rides (Rides tab, Create Ride, route planner, Ride details, action bar, Start Ride sheet)
@@ -26,7 +27,7 @@ waits 5 s and captures a 1100×915 screenshot. Re-create it in a scratch folder 
 - [ ] 8. Sign in
 - [ ] Final: full `flutter analyze` + `flutter test`, report
 
-Last finished step: **1**.
+Last finished step: **2**.
 
 ## Where the app differs from the PDF, and why
 
@@ -43,6 +44,11 @@ Last finished step: **1**.
 - **OTP boxes** (pp. 9, 45): drawn as six cells over a single text field, so autofill and existing tests keep working.
 - **Leave, End and Resolve** (pp. 33, 34, 41): drawn as sheets in the PDF; they stay dialogs with their `TextButton`s, styled
   with the soft-red confirm and an outlined cancel.
+- **Club patches**: the artwork has four reference patches. Every community gets its own from a stable hash of its id:
+  one of the four shapes, one of eight field/trim palettes (the first four are the reference ones) and one of six symbols,
+  built as SVG in code, so patches are not limited to four.
+- **Avatars without a picture** (p. 19): two initials from the rider's own name on one of seven dark discs picked by account
+  id, all ≥ 4.5:1 with white. A rider with no name gets the person icon, not invented initials.
 - **Artwork** was already unzipped at `design/groupify-artwork/groupify-artwork/` (no zip file). `desert.svg` is "Canyon".
 
 ## Tests changed and why
@@ -50,3 +56,11 @@ Last finished step: **1**.
 - `theme_test.dart`: the `canvas` token was removed (fields are white now, per page 49), so its two pairs went. Added the 12
   page-47 pairs (each ≥ 4.5 and within 0.1 of the stated ratio), more token pairs, a type-scale check and a check that the
   theme takes its colours from the tokens.
+- `names_test.dart`: avatars without a picture now show up to two initials (page 19), so "Tania A." shows "TA", not "T".
+  The check that only the Leader has a picture is unchanged.
+- New `shared_pieces_test.dart`: sign out clears the token and session before the logout request and still signs out on a
+  401, a network error or a 503; `endSession` forgets the session and the account's rows and leaves the session-ended note;
+  a 401 load shows "Sign in again" (not Retry) and signs out; other failures keep Retry on amber; every SVG asset parses;
+  ride art and patches are stable; plates say the state and date in words and fit at 320 px and 1.6× text; initials; the
+  locked quick action is not faded and explains on tap; selected tabs are ink and keep their selected state.
+- `theme_test.dart`: white on every avatar disc ≥ 4.5:1.

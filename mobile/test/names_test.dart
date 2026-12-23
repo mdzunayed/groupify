@@ -159,10 +159,10 @@ void main() {
     expect(find.text('Tania A.'), findsOneWidget);
     expect(find.text('Co-leader'), findsOneWidget);
     expect(find.bySemanticsLabel('Rohan M., Leader'), findsOneWidget);
-    // Only the Leader has a picture; the others show their initial.
+    // Only the Leader has a picture; the others show their initials.
     final avatars = tester.widgetList<CircleAvatar>(find.byType(CircleAvatar)).toList();
     expect(avatars.where((avatar) => avatar.foregroundImage != null), hasLength(1));
-    expect(find.text('T'), findsOneWidget);
+    expect(find.text('TA'), findsOneWidget);
 
     await tester.tap(find.text('More members'));
     await tester.pumpAndSettle();

@@ -69,6 +69,12 @@ void main() {
     }
   });
 
+  test('white initials pass 4.5:1 on every avatar disc', () {
+    for (final color in AppColors.avatars) {
+      expect(contrast(Colors.white, color), greaterThanOrEqualTo(4.5), reason: '$color');
+    }
+  });
+
   test('the contrast helper matches known WCAG values', () {
     expect(contrast(Colors.black, Colors.white), closeTo(21, 0.01));
     expect(contrast(const Color(0xFF777777), Colors.white), closeTo(4.48, 0.01));

@@ -73,6 +73,13 @@ class AppColors {
   /// The Leader's crown; an icon colour only, never text.
   static const crown = Color(0xFFF5A623);
 
+  /// Initials discs for riders without a picture, picked by a stable hash of the account (design page 19). White text
+  /// passes 4.5:1 on each.
+  static const avatars = [
+    Color(0xFF1E3A8A), Color(0xFF1F5E4A), Color(0xFF7A4300), Color(0xFF4C2F8F),
+    Color(0xFF2B4A5E), Color(0xFF8A2A2A), Color(0xFF0D5C63),
+  ];
+
   // Translucent helpers (shadows, halos and lines), never text.
   static const shadowSoft = Color(0x33000000);
   static const shadow = Color(0x40000000);

@@ -201,18 +201,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ]);
   }
 
+  /// Signing out works offline: the session is cleared on this phone first and the server is told when it can be.
   Future<void> _signOut() async {
     final auth = AuthScope.read(context);
     final navigator = Navigator.of(context);
-    final messenger = ScaffoldMessenger.of(context);
     setState(() => _signingOut = true);
-    try {
-      await auth.signOut();
-      navigator.popUntil((route) => route.isFirst);
-    } on ApiException {
-      messenger.showSnackBar(const SnackBar(content: Text('Could not sign out. Please try again.')));
-      if (mounted) setState(() => _signingOut = false);
-    }
+    await auth.signOut();
+    navigator.popUntil((route) => route.isFirst);
   }
 
   @override

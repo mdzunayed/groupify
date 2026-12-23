@@ -6,8 +6,11 @@ import '../main.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/member_avatar.dart';
+import '../widgets/ride_row.dart';
 import 'create_ride_screen.dart';
 import 'ride_screen.dart';
+
+export '../widgets/ride_row.dart' show RideRow, RideStatusPill;
 
 enum _CommunityTab { overview, members, rides, past }
 
@@ -346,42 +349,6 @@ class _Stat extends StatelessWidget {
     Text(value, style: const TextStyle(fontFamily: 'Montserrat', fontSize: 22, fontWeight: FontWeight.w800, color: AppColors.text)),
     Text(label, style: AppText.muted),
   ]));
-}
-
-class RideRow extends StatelessWidget {
-  const RideRow({super.key, required this.ride, required this.onTap});
-  final Ride ride;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => OutlineCard(onTap: onTap, semanticLabel: '${ride.title}, ${rideWhen(ride.instant)}', child: Row(children: [
-    Artwork(seed: ride.id, ride: true, width: 72, height: 72),
-    const SizedBox(width: Space.lg),
-    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(ride.title, style: AppText.title),
-      Text(rideWhen(ride.instant), style: AppText.muted),
-      const SizedBox(height: Space.xs),
-      RideStatusPill(ride: ride),
-    ])),
-    const Icon(Icons.chevron_right, color: AppColors.iconMuted),
-  ]));
-}
-
-class RideStatusPill extends StatelessWidget {
-  const RideStatusPill({super.key, required this.ride});
-  final Ride ride;
-
-  @override
-  Widget build(BuildContext context) {
-    final (label, fg, bg) = switch (ride.state) {
-      RideState.active => (ride.joined ? 'Live · Joined' : 'Live', AppColors.successText, AppColors.successBackground),
-      RideState.draft => ('Planned', AppColors.brand, AppColors.accentSoft),
-      RideState.completed => ('Completed', AppColors.textMuted, AppColors.surfaceMuted),
-    };
-    return Container(padding: const EdgeInsets.symmetric(horizontal: Space.sm, vertical: 2),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(999)),
-      child: Text(label, style: TextStyle(fontFamily: 'Montserrat', fontSize: 12, fontWeight: FontWeight.w700, color: fg)));
-  }
 }
 
 /// Writes the community description. Pops with the saved text, '' when it was cleared, or null when nothing was saved.
