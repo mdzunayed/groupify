@@ -131,7 +131,7 @@ class StatusChip extends StatelessWidget {
       ChipTone.notice => (AppColors.noticeBackground, AppColors.noticeText, AppColors.notice),
       ChipTone.danger => (AppColors.dangerBackground, AppColors.dangerText, AppColors.sos),
     };
-    return Semantics(label: semanticLabel ?? label, excludeSemantics: true, child: Container(
+    return Semantics(container: true, label: semanticLabel ?? label, excludeSemantics: true, child: Container(
       padding: const EdgeInsets.symmetric(horizontal: Space.sm + 2, vertical: Space.xs),
       decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(999)),
       child: Row(mainAxisSize: MainAxisSize.min, children: [

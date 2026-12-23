@@ -105,7 +105,9 @@ void main() {
   testWidgets('a community shows its member count under its name', (tester) async {
     await open(tester, CommunityScreen(community: Community(id: mountain, name: 'Mountain Riders', role: CommunityRole.member,
       memberCount: 248)));
-    expect(find.text('Private community · 248 members'), findsOneWidget);
+    // "248 members" beside the Joined label, as in design page 18.
+    expect(find.text('248 members'), findsOneWidget);
+    expect(find.bySemanticsLabel('Joined. You are a Member of this community'), findsOneWidget);
   });
 
   testWidgets('ride cards say how many joined, and planned rides name their community', (tester) async {

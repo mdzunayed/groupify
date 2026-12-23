@@ -160,6 +160,10 @@ void main() {
       expect(patchSvg('community-7'), patchSvg('community-7'));
       final kinds = {for (var i = 0; i < 64; i++) patchParts('c-$i')};
       expect(kinds.length, greaterThan(8), reason: 'patches vary across communities');
+      // UUIDs that differ in only a few characters still get different patches and roads.
+      final uuids = [for (var d = 1; d <= 9; d++) '$d$d$d$d$d$d$d$d-$d$d$d$d-4$d$d$d-8$d$d$d-$d$d$d$d$d$d$d$d$d$d$d$d'];
+      expect({for (final id in uuids) patchParts(id)}.length, greaterThanOrEqualTo(7));
+      expect({for (final id in uuids) RideArt.assetFor(id)}.length, greaterThanOrEqualTo(4));
     });
 
     testWidgets('each generated patch parses and is labelled with the community', (tester) async {

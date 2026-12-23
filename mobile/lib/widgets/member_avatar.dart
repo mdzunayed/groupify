@@ -115,15 +115,15 @@ class MemberRow extends StatelessWidget {
     final role = [member.role.label, ?detail].join(' · ');
     return Semantics(container: true, label: '$name, ${member.role.label}${detail == null ? '' : ', $detail'}', child: ExcludeSemantics(
       child: Padding(padding: const EdgeInsets.symmetric(vertical: Space.sm), child: Row(children: [
-        MemberAvatar(communityId: communityId, member: member),
+        // Leaders wear the crown on their avatar (design page 19).
+        Stack(clipBehavior: Clip.none, children: [
+          MemberAvatar(communityId: communityId, member: member),
+          if (member.role == CommunityRole.leader) const Positioned(top: -9, right: -5, child: Crown(size: 18)),
+        ]),
         const SizedBox(width: Space.md),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Flexible(child: Text(name, style: AppText.label, maxLines: 1, overflow: TextOverflow.ellipsis)),
-            if (member.role == CommunityRole.leader) const Padding(padding: EdgeInsets.only(left: Space.xs),
-              child: Crown(size: 16)),
-          ]),
-          Text(role, style: AppText.muted, maxLines: 1, overflow: TextOverflow.ellipsis),
+          Text(name, style: AppText.label.copyWith(fontSize: 14), maxLines: 1, overflow: TextOverflow.ellipsis),
+          Text(role, style: AppText.muted.copyWith(fontSize: 12), maxLines: 1, overflow: TextOverflow.ellipsis),
         ])),
       ]))));
   }

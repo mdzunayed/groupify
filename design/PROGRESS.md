@@ -20,14 +20,15 @@ waits 5 s and captures a 1100×915 screenshot. Re-create it in a scratch folder 
       buttons, locked quick action). Sign-out order (4.1) and `AuthController.endSession()` for 401s (4.2) are in here too,
       because the shared session-ended state needs them.
 - [x] 3. Home and tab bar (poster, locked quick actions that explain, static map card, Leaders-plan sheet, session-ended card)
-- [ ] 4. Groups
+- [x] 4. Groups (patch cards, role chip only where the rider leads, Start a community sheet with the amber retry notice,
+      Community details with the overlapping patch, Joined label, Next out road-sign rows, crowned member avatars)
 - [ ] 5. Rides (Rides tab, Create Ride, route planner, Ride details, action bar, Start Ride sheet)
 - [ ] 6. Live ride, SOS, PTT, chat
 - [ ] 7. Profile and Settings
 - [ ] 8. Sign in
 - [ ] Final: full `flutter analyze` + `flutter test`, report
 
-Last finished step: **3**.
+Last finished step: **4**.
 
 ## Where the app differs from the PDF, and why
 
@@ -50,6 +51,9 @@ Last finished step: **3**.
 - **Home name line**: the waving-hand emoji is gone, as in the PDF.
 - **Create Ride with no community at all**: the page-14 sheet is written for Members; a rider in no community gets the same
   sheet with "Rides are planned inside a community, and you are not in one yet."
+- **Community details** (p. 18): the PDF shows "248 members" without "Private community", so the app drops it. The
+  Overview keeps the existing "Ride Activity" list under "Next out", restyled; "Next out" shows live and planned rides first,
+  then the latest finished ones, up to three, as the PDF does.
 - **Club patches**: the artwork has four reference patches. Every community gets its own from a stable hash of its id:
   one of the four shapes, one of eight field/trim palettes (the first four are the reference ones) and one of six symbols,
   built as SVG in code, so patches are not limited to four.
@@ -77,3 +81,10 @@ Last finished step: **3**.
   buttons go to Groups and open "Start a community"; locked PTT and SOS explain on tap and send nothing, with no fading
   (4.6); a live ride turns the poster live, unlocks PTT and SOS and keeps the map free of pins and avatars; a 401 shows
   "Your session ended." with "Sign in again", locks all four actions and drops Retry (4.2); the tab bar's selected state.
+- `counts_test.dart`: Community details now reads "248 members" with a "Joined" label (page 18), not "Private community ·
+  248 members"; the test checks both.
+- New `groups_test.dart`: the role chip shows only where the rider leads; a lost create keeps the name, shows the amber
+  notice and Cancel, and Retry sends the same idempotency key and name; "Joined" is a label, not a button (4.10); the
+  community patch is labelled; Members keep My Rides and do not see Plan Ride.
+- `shared_pieces_test.dart`: UUIDs that differ in a few characters get different patches and roads (the hash now mixes its
+  bits; before, two such communities got the same patch).

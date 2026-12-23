@@ -9,6 +9,12 @@ int stableHash(String seed) {
   for (final unit in seed.codeUnits) {
     hash = (hash * 31 + unit) & 0x7fffffff;
   }
+  // Mix the bits, so ids that differ only in a few characters (such as UUIDs) still land on different art.
+  hash ^= hash >> 15;
+  hash = (hash * 0x2c1b3c6d) & 0x7fffffff;
+  hash ^= hash >> 12;
+  hash = (hash * 0x297a2d39) & 0x7fffffff;
+  hash ^= hash >> 15;
   return hash;
 }
 
@@ -143,6 +149,6 @@ class ClubPatch extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final picture = SvgPicture.string(patchSvg(id), width: size, height: size, excludeFromSemantics: true);
-    return name == null ? ExcludeSemantics(child: picture) : Semantics(label: '$name patch', image: true, child: picture);
+    return name == null ? ExcludeSemantics(child: picture) : Semantics(container: true, label: '$name patch', image: true, child: picture);
   }
 }
