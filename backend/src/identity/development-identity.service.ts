@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, HttpException, Injectable, OnApplicationShutdown,
+import { BadRequestException, ConflictException, HttpException, Injectable, Logger, OnApplicationShutdown,
   ServiceUnavailableException, UnauthorizedException } from "@nestjs/common";
 import { randomBytes, randomUUID, scrypt as scryptCallback, createHash, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
@@ -12,6 +12,8 @@ const sourceWindowMs = 5 * 60 * 1000;
 const sourceLimit = 30;
 const usernameWindowMs = 15 * 60 * 1000;
 const usernameLimit = 10;
+// Below the app's 20-second request timeout, so a slow first setup still answers the request that started it.
+const indexSetupTimeoutMs = 15_000;
 type Pending = { challengeId: string; purpose: "register" | "login" | "deactivate" | "delete" | "recover";
   expiresAt: Date; attempts: number; sessionId?: string; cycleId?: string };
 type Account = { _id: string; username: string; displayName: string; passwordHash: string;
@@ -92,6 +94,36 @@ async function matchesPassword(value: string, stored: string): Promise<boolean> 
   return timingSafeEqual(actual, Buffer.from(parts[2], "hex"));
 }
 
+const logger = new Logger("DevelopmentIdentityService");
+
+/**
+ * Creates the auth indexes once per process, on a short-lived client of its own. Creating the first collections of a
+ * brand-new database can take several seconds (Docker Desktop volumes on Windows take over 3), longer than the request
+ * client's 3-second socket timeout, which made every sign-in answer 503 until MongoDB finished in the background.
+ */
+async function prepareIndexes(selected: { uri: string; database: string }): Promise<void> {
+  const client = new MongoClient(selected.uri, { serverSelectionTimeoutMS: 2500, socketTimeoutMS: indexSetupTimeoutMs, maxPoolSize: 4 });
+  try {
+    await client.connect();
+    const db = client.db(selected.database);
+    // A TTL index on a field in an account document deletes the entire account
+    // when its OTP challenge expires. Remove the index created by older builds.
+    try { await db.collection<Account>("accounts").dropIndex("pending.expiresAt_1"); }
+    catch (error) {
+      // A brand-new database has no accounts collection (26); an existing
+      // collection without the legacy index returns IndexNotFound (27).
+      if (!(typeof error === "object" && error !== null && "code" in error &&
+        (error.code === 26 || error.code === 27))) throw error;
+    }
+    await Promise.all([
+      db.collection<Account>("accounts").createIndex({ username: 1 }, { unique: true }),
+      db.collection<Session>("sessions").createIndex({ tokenHash: 1 }, { unique: true }),
+      db.collection<Session>("sessions").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+      db.collection<RateBucket>("auth_rate_buckets").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+    ]);
+  } finally { await client.close().catch(() => undefined); }
+}
+
 @Injectable()
 export class DevelopmentIdentityService implements OnApplicationShutdown {
   private connection: Promise<{ client: MongoClient; db: Db }> | null = null;
@@ -99,30 +131,20 @@ export class DevelopmentIdentityService implements OnApplicationShutdown {
   private async db(): Promise<Db> {
     const selected = config();
     this.connection ??= (async () => {
+      await prepareIndexes(selected);
       const client = new MongoClient(selected.uri, { serverSelectionTimeoutMS: 2500, socketTimeoutMS: 3000, maxPoolSize: 10 });
       try {
         await client.connect();
-        const db = client.db(selected.database);
-        // A TTL index on a field in an account document deletes the entire account
-        // when its OTP challenge expires. Remove the index created by older builds.
-        try { await db.collection<Account>("accounts").dropIndex("pending.expiresAt_1"); }
-        catch (error) {
-          // A brand-new database has no accounts collection (26); an existing
-          // collection without the legacy index returns IndexNotFound (27).
-          if (!(typeof error === "object" && error !== null && "code" in error &&
-            (error.code === 26 || error.code === 27))) throw error;
-        }
-        await Promise.all([
-          db.collection<Account>("accounts").createIndex({ username: 1 }, { unique: true }),
-          db.collection<Session>("sessions").createIndex({ tokenHash: 1 }, { unique: true }),
-          db.collection<Session>("sessions").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
-          db.collection<RateBucket>("auth_rate_buckets").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
-        ]);
-        return { client, db };
+        return { client, db: client.db(selected.database) };
       } catch (error) { await client.close().catch(() => undefined); throw error; }
     })().catch((error) => { this.connection = null; throw error; });
     try { return (await this.connection).db; }
-    catch { throw new ServiceUnavailableException("Account database is unavailable"); }
+    catch (error) {
+      // Only the error's type and code: driver messages can name hosts.
+      logger.warn({ event: "auth_database_unavailable", error: error instanceof Error ? error.name : "unknown",
+        code: typeof error === "object" && error !== null && "code" in error ? error.code : undefined });
+      throw new ServiceUnavailableException("Account database is unavailable");
+    }
   }
 
   async onApplicationShutdown() { const connection = this.connection; this.connection = null;
