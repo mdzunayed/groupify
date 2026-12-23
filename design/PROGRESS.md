@@ -64,9 +64,11 @@ fonts and artwork in light and dark, using the fake APIs of the widget tests. Ru
       live screen's "In Progress" dot breathes every 2.4 s while the ride is open; the rider's own active SOS pulses every
       1.6 s in place of the 1.8 s endless loop. Loops are one short beat on a timer (`Beat`), so `pumpAndSettle` returns;
       with reduced motion everything is in its final place on the first frame and nothing loops
-- [ ] Final: full analyze and test, report
+- [x] Final: full `flutter analyze` (no issues) and `flutter test` (307 passed); no backend changes on the branch, and
+      nothing changed in `lib/api`, `lib/auth`, `lib/live` or `config.dart` (polling, idempotency keys, consent, secure
+      storage and feature flags are as they were)
 
-Last finished step: **9**.
+Last finished step: **Final**.
 
 ### Notes for the next session
 
