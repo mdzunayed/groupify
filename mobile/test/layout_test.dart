@@ -17,16 +17,20 @@ import 'package:material_ui/material_ui.dart';
 import 'account_test.dart' as account;
 import 'counts_test.dart' as counts;
 import 'going_test.dart' as going;
+import 'home_test.dart' as home;
 import 'live_restyle_test.dart' as live;
 import 'names_test.dart' as names;
 import 'profile_restyle_test.dart' as profile;
 import 'ride_details_test.dart' as details;
 
 /// A small phone with large system text: nothing may overflow (overflow throws in tests).
-Future<void> small(WidgetTester tester, ApiClient api, Widget screen, {bool scroll = true}) async {
+Future<void> small(WidgetTester tester, ApiClient api, Widget screen, {bool scroll = true,
+    Brightness brightness = Brightness.light}) async {
   await tester.binding.setSurfaceSize(const Size(320, 568));
   addTearDown(() => tester.binding.setSurfaceSize(null));
-  await tester.pumpWidget(AuthScope(auth: AuthController(api: api), child: MaterialApp(theme: buildTheme(),
+  // Each call is its own screen: nothing carries over from the previous one.
+  await tester.pumpWidget(const SizedBox());
+  await tester.pumpWidget(AuthScope(auth: AuthController(api: api), child: MaterialApp(theme: buildTheme(brightness),
     builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.6)), child: child!),
     home: ShellScope(select: (_, {rides}) {}, child: screen is RideScreen ? screen : Scaffold(body: screen,
       bottomNavigationBar: GroupifyTabBar(current: AppTab.home, onSelect: (_) {}))))));
@@ -44,6 +48,20 @@ Future<void> small(WidgetTester tester, ApiClient api, Widget screen, {bool scro
 void main() {
   testWidgets('Home fits a small phone with large text, live or not', (tester) async {
     await small(tester, counts.api(), const HomeScreen());
+  });
+
+  testWidgets('every Home poster and the locked SOS sheet fit a small phone with large text, light and dark', (tester) async {
+    for (final brightness in Brightness.values) {
+      await small(tester, home.api(joinedLive: true), const HomeScreen(), brightness: brightness);
+      await small(tester, home.api(session401: true), const HomeScreen(), brightness: brightness);
+      await small(tester, home.api(), const HomeScreen(), brightness: brightness, scroll: false);
+      await tester.scrollUntilVisible(find.text('SOS'), 200, scrollable: find.byType(Scrollable).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('SOS'));
+      await tester.pumpAndSettle();
+      expect(find.text('SOS works on live rides'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
   });
 
   testWidgets('Ride details fits a small phone with large text: live, planned and finished', (tester) async {

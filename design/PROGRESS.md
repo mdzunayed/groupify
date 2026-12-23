@@ -20,7 +20,12 @@ fonts and artwork in light and dark, using the fake APIs of the widget tests. Ru
 - [x] 2. Shared pieces: v2 art (7 posters, dark Home map, updated roads, splash and welcome), `Poster` + `PosterSheet`
       (fade at night 60% behind all poster text), `RideArt.posterFor`, `showConfirmSheet`, `showInfoSheet`, `InfoRow`,
       `EmergencyNote`, `SkeletonBlock` (`widgets/sheets.dart`), `Motion` and `Pulse` (`widgets/motion.dart`)
-- [ ] 3. Home and tab bar
+- [x] 3. Home and tab bar: Home is a full-bleed `Poster` (greeting, name and bell on the art) with the rest of the page
+      on a `PosterSheet`. Poster states: next ride (its poster, plate or LIVE sign, "Upcoming Ride"/"Happening now", the
+      line, the arrow), first day (alpine, "Every ride starts with a crew.", Groups), no rides ("No rides planned yet",
+      Plan), session ended (night, amber "Signed out", "Your session ended.", Sign in again). Loading (page 12) is a muted
+      block with grey bars and skeleton tiles, read as "Loading your rides…". Locked PTT/SOS open the page-14 sheet with
+      the emergency line and "See upcoming rides". Dark Home map in dark. The tab bar already matched (themed in step 1)
 - [ ] 4. Groups
 - [ ] 5. Rides
 - [ ] 6. Live ride, SOS, PTT, chat
@@ -29,7 +34,7 @@ fonts and artwork in light and dark, using the fake APIs of the widget tests. Ru
 - [ ] 9. Motion
 - [ ] Final: full analyze and test, report
 
-Last finished step: **2**.
+Last finished step: **3**.
 
 ### Notes for the next session
 
@@ -42,7 +47,11 @@ Last finished step: **2**.
 
 ### Where v2 differs from the PDF, and why
 
-(Filled in step by step.)
+- Home, page 13: the live map card has no rider avatar or pin; Home's map stays an illustration (section 6).
+- Home, page 14: the PTT sheet says the push-to-talk channel opens on a live ride; it never says sound is sent. With the
+  session ended, a tap on a locked tile keeps the existing "Sign in again…" snackbar, since "See upcoming rides" cannot
+  work signed out.
+- Home, page 12: the loading block shows the greeting rather than a bar for the name, since the name is already known.
 
 ### Tests changed in v2, and why
 
@@ -55,6 +64,12 @@ Last finished step: **2**.
   (so `pumpAndSettle` returns) and never runs with reduced motion; sheets take 300 ms in and appear at once with reduced
   motion; a poster starts under the status bar and keeps its text clear of the overlapping sheet; posters match each
   ride's road scene.
+- `home_test`: "locked PTT and SOS explain on tap" now checks the page-14 sheet (behaviour 4.6) in place of the
+  snackbar: title, message and emergency line, nothing sent, Close dismisses, "See upcoming rides" selects Rides; still
+  no fading and two lock icons. New: the loading state shows skeleton blocks and its label, then the error notice and
+  the quick actions; the poster starts under the status bar with the greeting below it.
+- `layout_test`: new case for the live, ended and member posters and the locked SOS sheet at 320×568 with 1.6× text,
+  in light and dark. `small()` now pumps a fresh tree first, so one call's state can't carry into the next.
 - `home_test`, `live_restyle_test`, `profile_restyle_test`, `ride_details_test`, `shared_pieces_test`: token references
   moved from `AppColors.x` to `GColors.light.x` (the tests run in the light theme). No check changed.
 
