@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 
 import '../api/api_client.dart';
@@ -33,18 +34,48 @@ abstract class PositionSource {
 
   /// One fresh reading now, for a rider who is standing still and so gets no new readings from [watch].
   Future<Fix> current();
+
+  /// Whether readings keep coming while Groupify is in the background. On Android each watch runs in a location
+  /// foreground service with a notification ([ADR-080](../../../docs/01-architecture/architecture-decisions/ADR-080-android-background-location.md)),
+  /// so the live screen keeps sharing when the rider leaves it. Android does not let such a service start while the app
+  /// is in the background, so [LocationSharing] keeps one watch running and does not restart it there.
+  bool get background;
 }
 
-/// Foreground-only device location: full accuracy about every 10 s or 10 m, or balanced accuracy about once a minute
-/// while saving battery. Intervals are hints to the device; [LocationSharing] spaces the points it sends itself.
+/// Device location: full accuracy about every 10 s or 10 m, or balanced accuracy about once a minute while saving
+/// battery. Intervals are hints to the device; [LocationSharing] spaces the points it sends itself. On Android the watch
+/// runs in a foreground service with an ongoing notification, so it carries on with the screen off.
 class DevicePositionSource implements PositionSource {
   const DevicePositionSource();
+
+  static bool get _android => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  /// The notification Android shows for as long as the location is shared. It cannot be swiped away; Stop on the live
+  /// screen ends it.
+  static const notification = ForegroundNotificationConfig(
+    notificationTitle: 'Groupify is sharing your location',
+    notificationText: 'Riders on your ride can see where you are. Open Groupify to stop sharing.',
+    notificationChannelName: 'Ride location sharing',
+    notificationIcon: AndroidResource(name: 'ic_launcher_foreground', defType: 'mipmap'),
+    enableWakeLock: true,
+    setOngoing: true,
+  );
+
+  @override
+  bool get background => _android;
+
+  static const _notifications = MethodChannel('groupify/notifications');
 
   @override
   Future<PermissionResult> requestPermission() async {
     if (!await Geolocator.isLocationServiceEnabled()) return PermissionResult.serviceOff;
     var permission = await Geolocator.checkPermission();
     if (permission == LocationPermission.denied) permission = await Geolocator.requestPermission();
+    final granted = permission == LocationPermission.whileInUse || permission == LocationPermission.always;
+    if (granted && _android) {
+      // Android 13+ asks before the sharing notification can show. Sharing goes ahead either way.
+      try { await _notifications.invokeMethod<bool>('request'); } catch (_) {}
+    }
     return switch (permission) {
       LocationPermission.whileInUse || LocationPermission.always => PermissionResult.granted,
       LocationPermission.deniedForever => PermissionResult.deniedForever,
@@ -56,9 +87,10 @@ class DevicePositionSource implements PositionSource {
   Stream<Fix> watch({bool saving = false}) {
     final accuracy = saving ? LocationAccuracy.medium : LocationAccuracy.high;
     final distance = saving ? 0 : 10;
-    final settings = !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+    final settings = _android
         ? AndroidSettings(accuracy: accuracy, distanceFilter: distance,
-            intervalDuration: saving ? const Duration(seconds: 60) : const Duration(seconds: 10))
+            intervalDuration: saving ? const Duration(seconds: 60) : const Duration(seconds: 10),
+            foregroundNotificationConfig: notification)
         : LocationSettings(accuracy: accuracy, distanceFilter: distance);
     // A reading can be briefly unavailable (indoors, a tunnel, a browser between readings); the watch carries on, so
     // only a withdrawn permission or switched-off location ends it.
@@ -187,6 +219,12 @@ class LocationSharing extends ChangeNotifier {
   DateTime? _lastQueuedAt;
   AdaptiveLocation _adaptive = AdaptiveLocation.initial;
 
+  /// Whether Groupify is in the background while this keeps sharing ([PositionSource.background]).
+  bool _hidden = false;
+
+  /// The profile the running watch asked for: true for battery saving. Null while no watch runs.
+  bool? _watchSaving;
+
   bool get active => phase == SharingPhase.starting || phase == SharingPhase.waitingForFix || phase == SharingPhase.sharing ||
       phase == SharingPhase.paused;
 
@@ -282,14 +320,33 @@ class LocationSharing extends ChangeNotifier {
     if (_pending.isNotEmpty) unawaited(_flush());
   }
 
+  /// Groupify left the screen while sharing goes on in the background ([PositionSource.background]). The running watch is
+  /// kept as it is from now on: battery saving still spaces the points sent, but the device keeps the profile it had.
+  void enterBackground() => _hidden = true;
+
+  /// Groupify is on screen again: a watch whose profile fell behind while in the background is brought up to date.
+  void enterForeground() {
+    _hidden = false;
+    if (_collecting && (_subscription == null || _watchSaving != _adaptive.saving)) _watch();
+  }
+
+  /// Restarts the watch with the current profile, unless Groupify is in the background and a watch is running: Android
+  /// does not let a location service start from the background, so there the running one is kept.
+  void _rewatch() {
+    if (_hidden && _subscription != null) return;
+    _watch();
+  }
+
   /// Watches the device with the current accuracy profile, replacing any earlier watch.
   void _watch() {
     final previous = _subscription;
     _subscription = null;
+    _watchSaving = null;
     _lastReading = _clock();
     final watch = ++_watches;
     void listen() {
       if (watch != _watches || _disposed || !_collecting) return;
+      _watchSaving = _adaptive.saving;
       _subscription = source.watch(saving: _adaptive.saving).listen(_onFix, onError: (Object _) {
         unawaited(_stopWith(SharingPhase.failed, 'Location permission was withdrawn or location was turned off, so sharing stopped.'));
       });
@@ -319,7 +376,7 @@ class LocationSharing extends ChangeNotifier {
     if (_adaptive.shouldProbe(now)) {
       // After a while at the saving profile, a full-accuracy watch checks whether the rider has started moving.
       _adaptive = AdaptiveLocation.probing(now);
-      _watch();
+      _rewatch();
       if (!_disposed) notifyListeners();
     } else if (now.difference(_lastReading!) >= quietAfter) {
       unawaited(_readNow());
@@ -398,7 +455,7 @@ class LocationSharing extends ChangeNotifier {
     final next = _adaptive.next(fix.speedMps, fix.accuracyM, now);
     final changed = next.saving != _adaptive.saving;
     _adaptive = next;
-    if (changed) _watch();
+    if (changed) _rewatch();
   }
 
   /// Saves [point] on the phone, then sends it.
@@ -487,10 +544,15 @@ class LocationSharing extends ChangeNotifier {
     }
   }
 
-  /// Stops the location watch and keeps the waiting locations for the retries.
+  /// Stops the location watch and keeps the waiting locations for the retries. A watch that can run in the background is
+  /// kept, since it keeps Groupify running for the retries and could not be started again from the background; its
+  /// readings are not used while paused.
   void _pause() {
-    unawaited(_subscription?.cancel());
-    _subscription = null;
+    if (!source.background) {
+      unawaited(_subscription?.cancel());
+      _subscription = null;
+      _watchSaving = null;
+    }
     _afterMargin?.cancel();
     _afterMargin = null;
     _pausedSince ??= _clock();
@@ -502,7 +564,7 @@ class LocationSharing extends ChangeNotifier {
     _pausedSince = null;
     _adaptive = AdaptiveLocation.initial;
     _set(lastSent == null ? SharingPhase.waitingForFix : SharingPhase.sharing);
-    _watch();
+    if (_subscription == null || _watchSaving != _adaptive.saving) _rewatch();
   }
 
   /// Tries the waiting locations again now, instead of at the next retry.
@@ -547,6 +609,8 @@ class LocationSharing extends ChangeNotifier {
     // Cancelling stops delivery at once; waiting for the stream's own cleanup is not needed.
     unawaited(_subscription?.cancel());
     _subscription = null;
+    _watchSaving = null;
+    _hidden = false;
     _cancelTimers();
     _pausedSince = null;
     if (!wasSharing) {

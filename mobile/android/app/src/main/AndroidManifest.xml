@@ -1,8 +1,16 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
-    <!-- Location is read only in the foreground while a rider shares it on the live ride screen. -->
+    <!-- Location is read only while a rider shares it on the live ride screen. Sharing starts on screen, and the
+         location foreground service (geolocator's, with an ongoing notification) keeps it going with the screen off or
+         Groupify in the background (ADR-080). No ACCESS_BACKGROUND_LOCATION: a service started on screen keeps the
+         "while in use" permission. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <!-- Android 13+: the notification that says the location is being shared. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <application
         android:label="Groupify"
         android:name="${applicationName}"

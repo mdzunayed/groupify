@@ -28,6 +28,10 @@ http.Response json(Object body, [int status = 200]) =>
 class FakeSource implements PositionSource {
   FakeSource(this.permission);
   PermissionResult permission;
+
+  /// Like Android, where sharing carries on in the background (ADR-080).
+  @override
+  bool background = false;
   final fixes = StreamController<Fix>.broadcast();
   int requests = 0;
   final currents = <Fix>[];
@@ -323,6 +327,82 @@ void main() {
       // The watch is back, at full accuracy.
       expect(source.fixes.hasListener, isTrue);
       expect(source.watched, [false, false]);
+      sharing.dispose();
+    });
+
+    test('a watch that runs in the background is kept through an outage and its readings wait', () async {
+      var now = DateTime.utc(2026, 12, 15, 10);
+      var offline = true;
+      final server = client((request) {
+        if (request.url.path.endsWith('/location-consent')) return consent(request);
+        if (offline) throw http.ClientException('offline');
+        return receipt(request);
+      });
+      final source = FakeSource(PermissionResult.granted)..background = true;
+      final sharing = LocationSharing(api: server.api, communityId: c, rideId: r, source: source, clock: () => now,
+        tick: const Duration(milliseconds: 10));
+      await sharing.start();
+      sharing.enterBackground();
+      now = now.add(const Duration(seconds: 10));
+      source.fixes.add(fixAt(now));
+      await pumpEventQueue();
+      expect(sharing.phase, SharingPhase.paused);
+      // Android could not start the location service again from the background, so the watch stays.
+      expect(source.fixes.hasListener, isTrue);
+      now = now.add(const Duration(seconds: 10));
+      source.fixes.add(fixAt(now, latitude: 23.9));
+      await pumpEventQueue();
+      expect(sharing.waiting, 1, reason: 'readings during an outage are not queued');
+
+      offline = false;
+      now = now.add(const Duration(seconds: 20));
+      await sharing.retryNow();
+      await pumpEventQueue();
+      expect(sharing.phase, SharingPhase.sharing);
+      expect(source.watched, [false], reason: 'the same watch carries on');
+      sharing.dispose();
+    });
+
+    test('in the background the watch keeps its profile; back on screen it catches up', () async {
+      final start = DateTime.utc(2026, 12, 15, 10);
+      var now = start;
+      final server = client((request) => request.url.path.endsWith('/location-consent') ? consent(request) : receipt(request));
+      final source = FakeSource(PermissionResult.granted)..background = true;
+      final sharing = LocationSharing(api: server.api, communityId: c, rideId: r, source: source, clock: () => now,
+        tick: const Duration(milliseconds: 10));
+      int sent() => server.calls.where(isSample).length;
+      Future<void> reading(int seconds, double speed) async {
+        now = start.add(Duration(seconds: seconds));
+        source.fixes.add(fixAt(now, speed: speed));
+        await pumpEventQueue();
+      }
+
+      await sharing.start();
+      sharing.enterBackground();
+      for (final seconds in [10, 20, 30, 40, 50, 60, 70, 80]) {
+        await reading(seconds, 0);
+      }
+      // Standing still: the points sent are spaced out as when saving, but the device watch is not restarted.
+      expect(sharing.saving, isTrue);
+      expect(source.watched, [false]);
+      expect(sent(), 3);
+      await reading(90, 0);
+      expect(sent(), 4);
+
+      // Back on screen, the watch switches to the saving profile.
+      sharing.enterForeground();
+      await pumpEventQueue();
+      expect(source.watched, [false, true]);
+
+      // A periodic movement check in the background does not restart the watch either.
+      sharing.enterBackground();
+      now = start.add(const Duration(minutes: 5));
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+      expect(sharing.saving, isFalse);
+      expect(source.watched, [false, true]);
+      sharing.enterForeground();
+      await pumpEventQueue();
+      expect(source.watched, [false, true, false]);
       sharing.dispose();
     });
 

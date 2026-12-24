@@ -30,7 +30,12 @@ http.Response json(Object body, [int status = 200]) =>
     http.Response(jsonEncode(body), status, headers: {'content-type': 'application/json'});
 
 class FakeSource implements PositionSource {
+  FakeSource({this.background = false});
   final fixes = StreamController<Fix>.broadcast();
+
+  /// Like Android, where sharing carries on in the background (ADR-080).
+  @override
+  final bool background;
 
   @override
   Future<PermissionResult> requestPermission() async => PermissionResult.granted;
@@ -63,6 +68,44 @@ Future<void> openLive(WidgetTester tester, ApiClient api, FakeSource source, {Co
 }
 
 void main() {
+  testWidgets('on Android sharing carries on in the background, and the rider is told when they come back', (tester) async {
+    final calls = <String>[];
+    final api = ApiClient(baseUrl: 'https://api.test', tokenProvider: () => 'token', client: MockClient((request) async {
+      calls.add('${request.method} ${request.url.path} ${request.body}');
+      return switch ((request.method, request.url.path)) {
+        ('POST', '/v1/accounts/bootstrap') => json({'accountId': me}),
+        ('GET', base) => json(rideJson()),
+        ('GET', '$base/route') => json({'id': r, 'communityId': c, 'revision': 0, 'destination': null, 'breakpoints': []}),
+        ('PUT', '$base/location-consent') => json({'rideId': r, 'communityId': c, 'consented': (jsonDecode(request.body) as Map)['consented']}),
+        ('POST', '$base/location-samples') => json({'sampleId': (jsonDecode(request.body) as Map)['sampleId'], 'receivedAt': DateTime.now().toUtc().toIso8601String()}),
+        ('GET', '$base/emergencies/active') => noSos(),
+        _ => json({'statusCode': 404}, 404),
+      };
+    }));
+    final source = FakeSource(background: true);
+    await openLive(tester, api, source);
+    await tester.tap(find.widgetWithText(TextButton, 'Share'));
+    await tester.pumpAndSettle();
+    expect(calls.last, 'PUT $base/location-consent {"consented":true}');
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    await tester.pump();
+    expect(calls.where((call) => call.contains('"consented":false')), isEmpty);
+    // A reading in the background is still sent.
+    source.fixes.add(Fix(latitude: 23.81, longitude: 90.41, accuracyM: 6, capturedAt: DateTime.now().add(const Duration(seconds: 3))));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(calls.where((call) => call.startsWith('POST $base/location-samples')), hasLength(1));
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text('Your location kept being shared while Groupify was in the background.'), findsOneWidget);
+    expect(find.widgetWithText(TextButton, 'Stop'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('leaving the foreground stops sharing, withdraws consent and says so', (tester) async {
     final calls = <String>[];
     final api = ApiClient(baseUrl: 'https://api.test', tokenProvider: () => 'token', client: MockClient((request) async {

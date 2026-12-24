@@ -243,13 +243,24 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
   void _onHide() {
     final wasSharing = _sharing.active;
     final wasShowing = _riders.visible;
-    unawaited(_sharing.stop());
+    // On Android the location carries on in a foreground service with a notification (ADR-080); elsewhere it stops.
+    final keepSharing = wasSharing && _sharing.source.background;
+    if (keepSharing) {
+      _sharing.enterBackground();
+    } else {
+      unawaited(_sharing.stop());
+    }
     _riders.hide();
     _chat.close();
     _sos.pause();
     _poll?.cancel();
     _keepAwake(false);
     if (!mounted || (!wasSharing && !wasShowing)) return;
+    if (keepSharing) {
+      setState(() => _notice = 'Your location kept being shared while Groupify was in the background.'
+        '${wasShowing ? ' Rider positions were cleared.' : ''}');
+      return;
+    }
     final what = [
       if (wasSharing) 'Location sharing stopped',
       if (wasShowing) '${wasSharing ? 'rider' : 'Rider'} positions were cleared',
@@ -259,6 +270,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
 
   void _onShow() {
     if (_closed != null) return;
+    _sharing.enterForeground();
     _keepAwake(true);
     _startPolling();
     _sos.resume();

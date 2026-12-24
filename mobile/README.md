@@ -17,7 +17,7 @@ Screens follow [`design/Groupify app screens-page by page`](../design/Groupify%2
 | 06 Community details | Done: Leaders and Co-leaders share an invite code (Invite riders); announcements wait for backend support |
 | 08 Create Ride, route planning | Done: title, ride type, date and time or "when the group is ready", destination and breakpoints |
 | 09 Ride details | Done: overview, route, activity, join / leave / start / end; leaders can edit the route before the start |
-| 10 Live ride | Done: dark map with the route, your shared trail and riders who share; location sharing you switch on, which waits out a short outage and saves battery while you are stopped; rider positions you choose to see; ride chat that keeps unsent messages until the server confirms them; leave and end. See [Live ride](#live-ride) |
+| 10 Live ride | Done: dark map with the route, your shared trail and riders who share; location sharing you switch on, which carries on in the background on Android, waits out a short outage and saves battery while you are stopped; rider positions you choose to see; ride chat that keeps unsent messages until the server confirms them; leave and end. See [Live ride](#live-ride) |
 | 12 SOS | Done: confirm step, SOS Activated screen with confirmed status only, red banner and map marker on the live ride, Resolve for Leaders and Co-leaders. See [SOS](#sos) |
 | 11 PTT | Floor control only, no voice yet: who has the floor, Tap to talk / Tap to stop, Leaders and Co-leaders can interrupt a Member. A development preview. See [PTT](#ptt) |
 
@@ -112,8 +112,14 @@ to [ADR-035](../docs/01-architecture/architecture-decisions/ADR-035-adaptive-for
   waiting locations are kept in memory only.
 - **Battery saving.** After three slow, accurate readings (0.5 m/s or less) the phone switches to balanced accuracy and about one
   location a minute, and the card says so. Moving again, or a check after 3 minutes, switches back to full accuracy.
-- **Sharing stops** with Stop, when the screen closes, before Leave or End, and when the app leaves the foreground. If the server
-  does not confirm the withdrawal, the card says so and offers a retry.
+- **On Android, sharing carries on in the background and with the screen off**
+  ([ADR-080](../docs/01-architecture/architecture-decisions/ADR-080-android-background-location.md)). The location runs in a
+  foreground service with an ongoing "Groupify is sharing your location" notification; Android 13+ asks once to allow it. In
+  the background the device keeps the accuracy it had (battery saving still spaces the points sent) and catches up when
+  Groupify is on screen again. Rider positions, chat and ride updates still pause. The live screen says what happened when the
+  rider comes back. On iOS and the web, sharing stops when Groupify leaves the screen.
+- **Sharing stops** with Stop, when the screen closes, and before Leave or End. If the server does not confirm the withdrawal,
+  the card says so and offers a retry.
 - **Other riders' positions load only after the rider turns them on** (the riders button or the Participants tab), every 15 s while
   the screen is open. They are cleared when turned off, when the app leaves the foreground and when a refresh fails. Riders show
   by the name from their own profile, which only members of the same community see
@@ -132,7 +138,8 @@ to [ADR-035](../docs/01-architecture/architecture-decisions/ADR-035-adaptive-for
   Retry. A refused message waits for you to retry or discard it. The chat entries show how many are unsent. When the ride ends or
   you leave it, unsent messages are deleted and the app says how many. In the web app they are kept only while the page is open.
   See [ADR-065](../docs/01-architecture/architecture-decisions/ADR-065-flutter-chat-drafts.md).
-- The screen stays awake while it is open. Android declares foreground location only; iOS asks "when in use" only.
+- The screen stays awake while it is open. Android uses "while in use" location with a location foreground service, without
+  background location permission; iOS asks "when in use" only.
 
 ### SOS
 
