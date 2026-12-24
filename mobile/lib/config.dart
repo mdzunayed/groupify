@@ -45,3 +45,7 @@ const firebaseSenderId = String.fromEnvironment('GROUPIFY_FIREBASE_SENDER_ID');
 /// Whether this build can receive notifications: phones only, with every Firebase identifier set.
 bool get pushConfigured => !kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS) &&
     firebaseApiKey.isNotEmpty && firebaseAppId.isNotEmpty && firebaseProjectId.isNotEmpty && firebaseSenderId.isNotEmpty;
+
+/// Whether this platform can carry push-to-talk voice (ADR-084): Android and iOS. Whether the server has a voice service is
+/// asked when the PTT screen opens.
+bool get voicePlatform => !kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);

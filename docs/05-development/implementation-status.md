@@ -14,8 +14,8 @@ This is a snapshot of evidence in the repository and current development environ
 | P7 — Rides | **Implementation in review:** immediate/scheduled creation, destinations and ordered breakpoints, current-member read/join/leave, inherited roles, explicit start/end, durable lifecycle event feed and foreground app notices are implemented. Active-participant capability checks deny inactive/left/revoked contexts. Live identity, native device and owner acceptance remain unverified. See [ADR-028](../01-architecture/architecture-decisions/ADR-028-community-ride-workflows.md). |
 | P8 — Maps and route planning | **In progress:** MapLibre Android waypoint preview and map-point selection are being integrated with the P7 draft route. The Flutter app now has Geoapify tiles, place search and road routes (ADR-067 to ADR-071) and offline routes: the last loaded ride and route, and tiles already shown for 30 days ([ADR-081](../01-architecture/architecture-decisions/ADR-081-offline-routes.md)). Downloading maps ahead of time, Geoapify's confirmation of tile keeping and physical-device validation remain open. |
 | P9 — GPS and live location | **In progress:** explicit consent, guarded sample ingestion, manual 30-day purge, Android foreground sharing, encrypted pending retries, adaptive foreground watcher hints, current rider location view and Android background/screen-off sharing in a location foreground service ([ADR-080](../01-architecture/architecture-decisions/ADR-080-android-background-location.md)) are in review. Background sharing on iOS, durable offline sync, licensed basemap, device proof and deployed purge scheduling remain undone. |
-| P10 — Walkie-talkie / PTT | **In progress:** an internal single-speaker control slot, fencing and owner-approved Leader/Co-leader interruption of a Member are in review. Development floor-control routes and the Flutter PTT screen (floor control only, no voice; [ADR-063](../01-architecture/architecture-decisions/ADR-063-ptt-floor-control-http.md)) are in review. Audio transport, media enforcement, peer priority, disconnect recovery and device evidence remain open. |
-| P11 — Group chat and notifications | **In progress:** current participants have development text, Leader announcement and explicit-recipient receipt APIs over an ordered ledger. The foreground rider view acknowledges client delivery, offers a deliberate read action and lets senders inspect aggregate counts. Android encrypted persist-before-send, multiple pending drafts and bounded foreground replay are in review; background sync, WebSocket/FCM, production identity and device evidence remain open. |
+| P10 — Walkie-talkie / PTT | **In progress:** an internal single-speaker control slot, fencing and owner-approved Leader/Co-leader interruption of a Member are in review. Development floor-control routes and the Flutter PTT screen ([ADR-063](../01-architecture/architecture-decisions/ADR-063-ptt-floor-control-http.md)) are in review. Owner-chosen Agora voice with server-enforced publishing rights ([ADR-084](../01-architecture/architecture-decisions/ADR-084-agora-ptt-voice.md)) is in review, off until an Agora project is configured. Locked-screen use, peer priority, disconnect recovery and device evidence remain open. |
+| P11 — Group chat and notifications | **In progress:** current participants have development text, Leader announcement and explicit-recipient receipt APIs over an ordered ledger. The foreground rider view acknowledges client delivery, offers a deliberate read action and lets senders inspect aggregate counts. Android encrypted persist-before-send, multiple pending drafts and bounded foreground replay are in review; owner-chosen ride change hints over WebSocket ([ADR-082](../01-architecture/architecture-decisions/ADR-082-ride-signals-websocket.md)) and FCM notifications ([ADR-083](../01-architecture/architecture-decisions/ADR-083-fcm-push-notifications.md)) are in review. Background sync, production identity and device evidence remain open. |
 | P12 — Emergency SOS | **In progress:** a scoped development activation receipt, active-participant emergency ledger, intended-recipient snapshot, optional consented sample reference and current Leader/Co-leader resolution route/control are in review. A joined Android rider can confirm SOS and persist a keyed request in an encrypted queue for automatic foreground retry. Current active participants can read unresolved status and an eligible last-known point or an explicit unavailable marker in the foreground rider view. Intended recipients can submit a foreground app acknowledgement; the triggerer can inspect aggregate app acknowledgments without a human-read or push-delivery claim. Current members who joined a completed ride can open its location-free SOS history. Background/recipient alert transport, device proof, history retention policy and full offline delivery remain open. |
 | P13 — Ride completion and history | **In progress:** existing durable end-ride transition and completed records feed paginated history and exact all-page totals for current community members who explicitly joined each ride. Saved route summary and wall-clock duration use no detailed location samples. Scheduled/legal retention cleanup, device evidence and owner acceptance remain open. |
 | P14–P16 — Subscriptions through release | **Not started:** provider, product and release evidence remain dependencies. |
@@ -28,6 +28,25 @@ See the newest dated entry for `task/p5-retention-policy-contract` and the
 [review branch index](review-branches.md). Entries below are
 historical commit snapshots; later recorded hosted results supersede their earlier
 pending CI statements. Implementations remain in review; acceptance belongs to the owner.
+
+## 2026-12-24 — Live updates, notifications and push-to-talk voice
+
+The owner chose the outside services that were blocking three features: WebSocket + FCM for live updates and
+notifications, and Agora for voice. Hosting and SMS login codes were deferred. Branch `feature/realtime-push-voice`
+builds them in three commits:
+
+- **Ride change hints** ([ADR-082](../01-architecture/architecture-decisions/ADR-082-ride-signals-websocket.md)). A new
+  `/v1/events` socket tells subscribed participants that chat, positions, SOS, the floor or the ride changed. The app
+  refetches at once and polls less.
+- **Notifications** ([ADR-083](../01-architecture/architecture-decisions/ADR-083-fcm-push-notifications.md)). A new
+  `push_devices` table, approved with the plan, and Firebase Cloud Messaging notifications for an SOS, a ride starting and
+  new chat messages while the app is closed.
+- **Push-to-talk voice** ([ADR-084](../01-architecture/architecture-decisions/ADR-084-agora-ptt-voice.md)). Riders with the
+  PTT screen open hear the floor holder. Only the holder's session gets a 30-second right to publish.
+
+Notifications and voice stay off until the owner configures the Firebase and Agora projects. App tests (345) passed. The new
+backend unit and HTTP checks passed. The new database checks (socket hints after real writes, push devices, voice tokens,
+the migration cycle) have not been run locally, because Docker is unavailable here; CI runs them.
 
 ## 2026-12-24 — Offline routes
 

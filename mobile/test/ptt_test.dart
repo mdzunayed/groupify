@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -5,6 +6,7 @@ import 'package:groupify/api/api_client.dart';
 import 'package:groupify/api/models.dart';
 import 'package:groupify/auth/auth_controller.dart';
 import 'package:groupify/live/ptt.dart';
+import 'package:groupify/live/voice.dart';
 import 'package:groupify/main.dart';
 import 'package:groupify/screens/ptt_screen.dart';
 import 'package:groupify/theme.dart';
@@ -42,6 +44,9 @@ class Floor {
   /// Claims that reach the server but whose answer is lost.
   bool loseClaimAnswer = false;
 
+  /// Whether the server has a voice service (ADR-084).
+  bool voice = true;
+
   void hold(String who, String asRole, {String? withSession}) {
     account = who; role = asRole; sessionId = withSession ?? '99999999-9999-4999-8999-999999999999'; fence++;
   }
@@ -74,9 +79,46 @@ class Floor {
         final released = account == me && sessionId == body['sessionId'] && '$fence' == body['fence'];
         if (released) free();
         return json({'released': released});
+      case ('POST', '/v1/communities/$c/rides/$r/voice/token'):
+        if (!voice) return json({'statusCode': 503}, 503);
+        final asked = (jsonDecode(request.body) as Map)['sessionId'] as String;
+        final publish = account == me && sessionId == asked;
+        return json({'appId': '0123456789abcdef0123456789abcdef', 'channel': 'ride-$r', 'uid': 7, 'token': 'voice',
+          'canPublish': publish, 'expiresAt': '2099-01-01T00:00:00.000Z', 'publishUntil': publish ? '2099-01-01T00:00:00.000Z' : null});
     }
     return json({'statusCode': 404}, 404);
   }));
+}
+
+/// A voice engine that connects at once and records what the screen asks of it.
+class FakeVoice implements VoiceTransport {
+  final events$ = StreamController<VoiceEvent>.broadcast();
+  final log = <String>[];
+  bool microphone = true;
+
+  @override
+  Stream<VoiceEvent> get events => events$.stream;
+
+  @override
+  Future<bool> requestMicrophone() async {
+    log.add('microphone');
+    return microphone;
+  }
+
+  @override
+  Future<void> join(VoiceToken token) async {
+    log.add('join');
+    events$.add(const VoiceConnected());
+  }
+
+  @override
+  Future<void> renew(VoiceToken token) async => log.add(token.canPublish ? 'publish' : 'listen');
+
+  @override
+  Future<void> setTalking(bool talking) async => log.add(talking ? 'talk' : 'mute');
+
+  @override
+  Future<void> leave() async => log.add('leave');
 }
 
 PttController controller(Floor floor, {CommunityRole role = CommunityRole.member}) => PttController(api: floor.api(),
@@ -283,13 +325,13 @@ void main() {
 
   group('PTT screen', () {
     Future<Floor> open(WidgetTester tester, {Floor? floor, CommunityRole role = CommunityRole.member,
-        Duration interval = const Duration(hours: 1)}) async {
+        Duration interval = const Duration(hours: 1), VoiceTransport? voice}) async {
       final server = floor ?? Floor();
       await tester.binding.setSurfaceSize(const Size(430, 932));
       await tester.pumpWidget(AuthScope(auth: AuthController(api: server.api()), child: MaterialApp(theme: buildTheme(),
         home: Builder(builder: (context) => Scaffold(body: Center(child: TextButton(child: const Text('Open'), onPressed: () =>
           Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PttScreen(communityId: c, rideId: r,
-            rideTitle: 'Sunday Hills Ride', role: role, interval: interval))))))))));
+            rideTitle: 'Sunday Hills Ride', role: role, interval: interval, voice: voice))))))))));
       await tester.tap(find.text('Open'));
       await tester.pumpAndSettle();
       return server;
@@ -315,6 +357,59 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('The channel is open'), findsOneWidget);
       expect(floor.account, isNull);
+    });
+
+    testWidgets('with a voice service it listens on open, sends the microphone only while holding the floor, and leaves on close',
+        (tester) async {
+      final voice = FakeVoice();
+      final floor = await open(tester, voice: voice);
+      expect(find.text('Voice connected'), findsOneWidget);
+      expect(find.text('Voice not connected'), findsNothing);
+      expect(find.text('Take the floor to talk. Riders with this screen open hear you.'), findsOneWidget);
+      expect(find.textContaining(RegExp(r'\d+ (connected|listening)')), findsNothing, reason: 'no invented listener count');
+      expect(voice.log, ['join']);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Tap to talk'));
+      await tester.pumpAndSettle();
+      expect(voice.log, ['join', 'microphone', 'publish', 'talk']);
+      expect(find.text('You are on air'), findsOneWidget);
+      expect(find.text('Riders with this screen open hear you. Tap to stop when you are done.'), findsOneWidget);
+
+      voice.events$.add(const VoiceLevel(remote: -1, local: 255));
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, 'Tap to stop'));
+      await tester.pumpAndSettle();
+      expect(voice.log.last, 'mute');
+      expect(floor.account, isNull);
+      expect(find.text('Voice connected'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      expect(voice.log.last, 'leave');
+    });
+
+    testWidgets('a refused microphone keeps the floor free and says why', (tester) async {
+      final voice = FakeVoice()..microphone = false;
+      final floor = await open(tester, voice: voice);
+      await tester.tap(find.widgetWithText(FilledButton, 'Tap to talk'));
+      await tester.pumpAndSettle();
+      expect(floor.calls.where((call) => call.endsWith('/claim')), isEmpty);
+      expect(find.textContaining('needs the microphone'), findsOneWidget);
+      expect(voice.log, isNot(contains('talk')));
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('without a voice service on the server the screen stays floor control only', (tester) async {
+      final voice = FakeVoice();
+      await open(tester, floor: Floor()..voice = false, voice: voice);
+      expect(find.text('Voice not connected'), findsOneWidget);
+      expect(find.text('Take the floor to go first. It holds your turn, but does not carry sound yet.'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Tap to talk'));
+      await tester.pumpAndSettle();
+      expect(voice.log, isEmpty, reason: 'no microphone is asked for when nothing would be sent');
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
     });
 
     testWidgets('a Member waits while another rider has the floor; a Leader can interrupt a Member', (tester) async {

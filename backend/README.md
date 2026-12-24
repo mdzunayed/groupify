@@ -75,6 +75,13 @@ closed through Firebase Cloud Messaging ([ADR-083](../docs/01-architecture/archi
 Set `GROUPIFY_FCM_PROJECT_ID` and `GROUPIFY_FCM_SERVICE_ACCOUNT_FILE` (the path of the Firebase service account's JSON key,
 kept on the server and never committed). Without them phones can still register, and nothing is sent.
 
+[Push-to-talk voice](../docs/03-api/ride-voice.md) goes over Agora
+([ADR-084](../docs/01-architecture/architecture-decisions/ADR-084-agora-ptt-voice.md)): the server signs each rider's
+token, and only the floor holder's session gets a 30-second right to publish audio. Set `GROUPIFY_AGORA_APP_ID` and
+`GROUPIFY_AGORA_APP_CERTIFICATE` (a server secret, never committed or put in the app) and switch on co-host
+authentication in the Agora project, or Agora will not enforce who may speak. Without them the endpoint answers 503 and
+the app is floor control only.
+
 Development authentication uses MongoDB account documents, password hashes, fixed test OTP challenges and revocable sessions. It is disabled in production. See [configuration and evidence](../docs/authentication-backend.md).
 
 ## Local development

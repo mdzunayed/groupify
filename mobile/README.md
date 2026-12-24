@@ -197,16 +197,24 @@ SOS follows the SOS ADRs ([ADR-053](../docs/01-architecture/architecture-decisio
 
 ### PTT
 
-No voice service is chosen yet (OD-06), so the PTT screen (11) is floor control only
-([ADR-063](../docs/01-architecture/architecture-decisions/ADR-063-ptt-floor-control-http.md)). It says "Voice not connected —
-floor control only" and never shows a connected count, a waveform or a microphone prompt.
+The PTT screen (11) hands out the floor
+([ADR-063](../docs/01-architecture/architecture-decisions/ADR-063-ptt-floor-control-http.md)) and carries the voice over
+Agora ([ADR-084](../docs/01-architecture/architecture-decisions/ADR-084-agora-ptt-voice.md)) on Android and iOS when the
+backend has an Agora project. Riders with the screen open hear the rider who has the floor. The app needs no Agora setting
+of its own: the backend's token answer names the project. When the backend has no Agora project, and on the web, the
+screen is floor control only and says "Voice not connected". It never shows a connected count, because Agora does not
+tell listeners about each other.
+
+- **Voice.** "Voice connected" while listening and "You are on air" while talking, with a level from Agora's volume reports.
+  The microphone is asked for when the rider first taps to talk, and is only used while they hold the floor.
 
 - **Tap to talk, tap to stop (D3).** One rider at a time has the floor. The screen shows who has it, their role and since when.
 - **Leaders and Co-leaders can interrupt a Member** ("Interrupt and talk"); the Member then sees "Interrupted by Leader". Peers
   do not interrupt each other.
 - **The floor goes back** when the rider taps Tap to stop, closes the screen or leaves the app. If the app restarted while the
   rider had the floor, the screen says so and Tap to stop gives it back.
-- While the screen is open it checks who has the floor every 2 s, a few hundred bytes each time; nothing runs in the background.
+- While the screen is open it checks who has the floor every 2 s, a few hundred bytes each time (every 10 s while the ride
+  events socket is connected). Voice and floor checks stop in the background (OD-08).
 - It is a development preview: debug and profile builds show it; a release build needs
   `--dart-define=GROUPIFY_PTT_FLOOR_CONTROL=true`. Otherwise the PTT button explains that voice is not available yet.
 

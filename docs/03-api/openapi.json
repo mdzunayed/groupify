@@ -33,7 +33,7 @@
     },
     {
       "name": "PTT",
-      "description": "Development push-to-talk floor control for active-ride participants. No audio transport."
+      "description": "Development push-to-talk for active-ride participants: floor control, and Agora tokens for the audio (ADR-084)."
     },
     {
       "name": "Chat",
@@ -1095,6 +1095,156 @@
             "$ref": "#/components/responses/HttpError"
           },
           "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/rides/{rideId}/voice/token": {
+      "post": {
+        "operationId": "issueRideVoiceToken",
+        "tags": [
+          "PTT"
+        ],
+        "summary": "Get an Agora token for the ride's push-to-talk audio",
+        "description": "Current verified development session, active account and active participation required (ADR-084). Returns a token for the ride's Agora channel, bound to an Agora user id derived from the caller's account and this control session. Every participant may join and listen for 10 minutes. Only the session that holds the ride's floor (`/speaker`) also gets the right to publish audio, for 30 seconds; the speaker asks again before then, and once the floor passes on the answer comes without it. Video and data streams are never granted. 503 when the server has no Agora project configured. Exactly `sessionId`; query selectors are refused.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "sessionId"
+                ],
+                "properties": {
+                  "sessionId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "The PTT screen's control session, the same one used to claim the floor."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Voice token",
+            "headers": {
+              "X-Request-Id": {
+                "required": true,
+                "schema": {
+                  "$ref": "#/components/schemas/RequestId"
+                }
+              },
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "appId",
+                    "channel",
+                    "uid",
+                    "token",
+                    "canPublish",
+                    "expiresAt",
+                    "publishUntil"
+                  ],
+                  "properties": {
+                    "appId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-fA-F]{32}$"
+                    },
+                    "channel": {
+                      "type": "string",
+                      "pattern": "^ride-[0-9a-f-]{36}$"
+                    },
+                    "uid": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 4294967295
+                    },
+                    "token": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "canPublish": {
+                      "type": "boolean"
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "publishUntil": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
             "$ref": "#/components/responses/HttpError"
           },
           "409": {

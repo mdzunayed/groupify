@@ -11,6 +11,7 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var pendingNotificationAnswer: MethodChannel.Result? = null
+    private var pendingMicrophoneAnswer: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -33,6 +34,23 @@ class MainActivity : FlutterActivity() {
             }
             pendingNotificationAnswer = result
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFICATION_REQUEST)
+        }
+        // Push-to-talk asks for the microphone when the rider first taps to talk (ADR-084), never before.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "groupify/microphone").setMethodCallHandler { call, result ->
+            if (call.method != "request") {
+                result.notImplemented()
+                return@setMethodCallHandler
+            }
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                result.success(true)
+                return@setMethodCallHandler
+            }
+            if (pendingMicrophoneAnswer != null) {
+                result.success(false)
+                return@setMethodCallHandler
+            }
+            pendingMicrophoneAnswer = result
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MICROPHONE_REQUEST)
         }
     }
 
@@ -62,9 +80,14 @@ class MainActivity : FlutterActivity() {
             pendingNotificationAnswer?.success(grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED)
             pendingNotificationAnswer = null
         }
+        if (requestCode == MICROPHONE_REQUEST) {
+            pendingMicrophoneAnswer?.success(grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED)
+            pendingMicrophoneAnswer = null
+        }
     }
 
     companion object {
         private const val NOTIFICATION_REQUEST = 4801
+        private const val MICROPHONE_REQUEST = 4802
     }
 }

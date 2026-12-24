@@ -542,6 +542,13 @@ class ApiClient {
     });
   }
 
+  /// An Agora token for the ride's push-to-talk audio for [sessionId] (ADR-084). It lets the phone publish only while that
+  /// session holds the floor. A 503 means the server has no voice service.
+  Future<VoiceToken> voiceToken(String communityId, String rideId, String sessionId) async {
+    final data = await _json('POST', '${_ride(communityId, rideId)}/voice/token', body: {'sessionId': sessionId});
+    return _parse(() => VoiceToken.fromJson(data as Map<String, dynamic>));
+  }
+
   /// Gives the floor back. False means it had already changed hands or been released, and nothing changed.
   Future<bool> releaseFloor(String communityId, String rideId, FloorControl control) async {
     final data = await _json('POST', '${_ride(communityId, rideId)}/speaker/release',

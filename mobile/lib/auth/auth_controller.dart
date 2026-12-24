@@ -10,6 +10,8 @@ import '../api/ride_names.dart';
 import '../config.dart';
 import '../live/push.dart';
 import '../live/ride_signals.dart';
+import '../live/voice.dart';
+import '../live/voice_agora.dart';
 import 'account_data.dart';
 
 enum AuthStatus { loading, signedOut, signedIn, unavailable }
@@ -35,9 +37,11 @@ class AuthController extends ChangeNotifier {
   /// [push] keeps the phone registered for notifications (ADR-083). By default only the app's own client on a build with
   /// Firebase identifiers gets one.
   AuthController({FlutterSecureStorage? storage, FlutterSecureStorage? accountData, ApiClient? api,
-    RideSignalFeed Function(String? Function() token)? signals, PushRegistration Function(ApiClient api)? push})
+    RideSignalFeed Function(String? Function() token)? signals, PushRegistration Function(ApiClient api)? push,
+    VoiceTransport Function()? voice})
       : _storage = storage ?? sessionTokenStorage, _accountData = accountData ?? accountDataStorage,
-        _makeSignals = signals ?? (api == null ? ((token) => RideSignals(tokenProvider: token)) : null) {
+        _makeSignals = signals ?? (api == null ? ((token) => RideSignals(tokenProvider: token)) : null),
+        voiceTransport = voice ?? (api == null && voicePlatform ? AgoraVoiceTransport.new : null) {
     this.api = api ?? ApiClient(tokenProvider: () => _token);
     final make = push ?? (api == null && pushConfigured ? ((api) => PushRegistration(api: api, messaging: FirebasePushMessaging())) : null);
     this.push = make?.call(this.api);
@@ -45,6 +49,9 @@ class AuthController extends ChangeNotifier {
 
   /// Notification registration, or null when this build has none.
   late final PushRegistration? push;
+
+  /// Makes the push-to-talk voice engine (ADR-084): Agora on phones for the app's own client, none in tests or on the web.
+  final VoiceTransport Function()? voiceTransport;
 
   static const _tokenKey = 'groupify.session';
   static const _accountKey = 'groupify.account';

@@ -522,3 +522,33 @@ String riderLabel(String accountId) {
   final compact = accountId.replaceAll('-', '');
   return 'Rider ·${compact.length <= 4 ? compact : compact.substring(compact.length - 4)}';
 }
+
+/// An Agora token for the ride's push-to-talk channel (ADR-084).
+class VoiceToken {
+  const VoiceToken({required this.appId, required this.channel, required this.uid, required this.token,
+    required this.canPublish, required this.expiresAt, this.publishUntil});
+
+  final String appId;
+  final String channel;
+  final int uid;
+  final String token;
+
+  /// Whether this token lets the phone send audio: only while this screen's session holds the floor.
+  final bool canPublish;
+  final DateTime expiresAt;
+  final DateTime? publishUntil;
+
+  static VoiceToken fromJson(Map<String, dynamic> json) {
+    final appId = json['appId'], channel = json['channel'], uid = json['uid'], token = json['token'];
+    final canPublish = json['canPublish'], expires = json['expiresAt'], publish = json['publishUntil'];
+    if (appId is! String || channel is! String || uid is! int || token is! String || canPublish is! bool || expires is! String ||
+        (publish != null && publish is! String)) {
+      throw const FormatException('voice token');
+    }
+    final expiresAt = DateTime.tryParse(expires);
+    final publishUntil = publish == null ? null : DateTime.tryParse(publish as String);
+    if (expiresAt == null || (publish != null && publishUntil == null)) throw const FormatException('voice token');
+    return VoiceToken(appId: appId, channel: channel, uid: uid, token: token, canPublish: canPublish, expiresAt: expiresAt,
+      publishUntil: publishUntil);
+  }
+}
