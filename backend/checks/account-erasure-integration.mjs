@@ -55,6 +55,8 @@ test('due erasure blocks on a scoped hold, then erases Mongo identity and redact
     await admin.query('INSERT INTO ride_going(ride_id, account_id) VALUES ($1, $2), ($1, $3)', [plannedRideId, accountId, peerId]);
     await admin.query(`INSERT INTO saved_routes(account_id, name, route_plan) VALUES ($1, 'Mine', $3::jsonb), ($2, 'Theirs', $3::jsonb)`,
       [accountId, peerId, JSON.stringify({ destination: { latitude: 23.8, longitude: 90.4 }, breakpoints: [] })]);
+    await admin.query(`INSERT INTO community_invites(code, community_id, created_by, expires_at)
+      VALUES ('ERASEME2', $1, $2, clock_timestamp() + interval '7 days')`, [communityId, accountId]);
     await admin.query(`INSERT INTO rider_profiles(account_id, display_name, rider_type)
       VALUES ($1, 'Erase Me', 'motorcycle')`, [accountId]);
     const photo = await sharp({ create: { width: 16, height: 16, channels: 3,
@@ -147,11 +149,14 @@ test('due erasure blocks on a scoped hold, then erases Mongo identity and redact
     assert.equal((await admin.query('SELECT count(*)::int AS n FROM ride_participants WHERE account_id = $1', [tombstoneId])).rows[0].n, 1);
     // An erased rider is no longer going to planned rides; other riders' answers stay.
     assert.deepEqual((await admin.query('SELECT account_id FROM ride_going WHERE ride_id = $1', [plannedRideId])).rows, [{ account_id: peerId }]);
+    // Invite codes an erased rider made stop working.
+    assert.equal((await admin.query('SELECT count(*)::int AS n FROM community_invites WHERE created_by = $1', [accountId])).rows[0].n, 0);
     // An erased rider's saved routes go with them; other riders keep theirs.
     assert.deepEqual((await admin.query('SELECT account_id FROM saved_routes WHERE account_id = ANY($1::uuid[])', [[accountId, peerId, tombstoneId]])).rows,
       [{ account_id: peerId }]);
   } finally {
     await admin.query('DELETE FROM saved_routes WHERE account_id = ANY($1::uuid[])', [[accountId, peerId].filter(Boolean)]);
+    await admin.query('DELETE FROM community_invites WHERE community_id = ANY($1::uuid[])', [[communityId, archiveCommunityId].filter(Boolean)]);
     if (plannedRideId) {
       await admin.query('DELETE FROM ride_lifecycle_events WHERE ride_id = $1', [plannedRideId]);
       await admin.query('DELETE FROM rides WHERE id = $1', [plannedRideId]);

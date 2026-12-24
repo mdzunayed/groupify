@@ -10,7 +10,7 @@ This is a snapshot of evidence in the repository and current development environ
 | P3 — Design system and app shell | **In progress, implemented slices in review:** approved vector/launch PNGs, light tokens/contrast, bundled Inter, reusable buttons/fields/notices, a real community summary on Home, protected navigation and text-profile UI. The supplied ride UI video informed image-first screens, staggered reduced-motion-aware entrances, card hierarchy and bottom navigation; see the [adaptation](../design/video-reference-adaptation.md). Physical-device accessibility/rendering remains unfinished. |
 | P4 — Backend foundation | **In progress:** health/readiness, PostGIS/Redis/MongoDB/migrations, safe correlated HTTP, OpenAPI0.19, module/process boundaries, pinned non-root container and default-off diagnostic WebSocket are in review. Current local validation has 74 backend checks and 162 real integration cases; actual-image readiness has been checked in both configured and unconfigured modes across recent increments. Redis fanout, production rate policy and deployment remain unfinished. |
 | P5 — Authentication and rider profiles | **In progress:** MongoDB development login/test OTP, revocable sessions, own text/photo profile, deactivation/recovery, opt-in deletion request, local MongoDB/PostGIS erasure and scheduled retention commands are implemented in the working branch. Clerk is removed from runtime. Deployment backups and restore suppression, partial erasure under scoped holds, production identity, Bangladesh legal review, supervised scheduling and physical Android proof remain. See [Phase 5 status](phase5-completion.md); no phase acceptance. |
-| P6 — Communities | **In progress:** atomic community creation, owner-approved active-rider creator eligibility, initial Leader and own-community discovery now have development HTTP/app flows. Invitations, other membership/role mutations, succession, full audit and shared-data deletion remain unfinished. No phase acceptance. |
+| P6 — Communities | **In progress:** atomic community creation, owner-approved active-rider creator eligibility, initial Leader, own-community discovery and owner-approved invite codes ([ADR-079](../01-architecture/architecture-decisions/ADR-079-community-invite-codes.md)) now have development HTTP/app flows. Other membership/role mutations, succession, full audit and shared-data deletion remain unfinished. No phase acceptance. |
 | P7 — Rides | **Implementation in review:** immediate/scheduled creation, destinations and ordered breakpoints, current-member read/join/leave, inherited roles, explicit start/end, durable lifecycle event feed and foreground app notices are implemented. Active-participant capability checks deny inactive/left/revoked contexts. Live identity, native device and owner acceptance remain unverified. See [ADR-028](../01-architecture/architecture-decisions/ADR-028-community-ride-workflows.md). |
 | P8 — Maps and route planning | **In progress:** MapLibre Android waypoint preview and map-point selection are being integrated with the P7 draft route. Road geometry, geocoding, licensed imagery, cache/offline access, provider costs and physical-device validation remain open. |
 | P9 — GPS and live location | **In progress:** explicit consent, guarded sample ingestion, manual 30-day purge, Android foreground sharing, encrypted pending retries, adaptive foreground watcher hints and current rider location view are in review. Background service/GPS, durable offline sync, licensed basemap, device proof and deployed purge scheduling remain undone. |
@@ -28,6 +28,16 @@ See the newest dated entry for `task/p5-retention-policy-contract` and the
 [review branch index](review-branches.md). Entries below are
 historical commit snapshots; later recorded hosted results supersede their earlier
 pending CI statements. Implementations remain in review; acceptance belongs to the owner.
+
+## 2026-12-24 — Community invite codes
+
+Riders can now join each other's communities ([ADR-079](../01-architecture/architecture-decisions/ADR-079-community-invite-codes.md)).
+The owner chose invite codes with an instant join. Leaders and Co-leaders make, share, replace and turn off an
+eight-character code from Community Details; a rider enters it under Groups › Join with a code and joins as a Member. A new
+`community_invites` table keeps one live code per community for seven days, is cleared on erasure and refuses rollback
+while codes exist; 10 wrong codes in 15 minutes ask the account to wait. Backend unit and HTTP checks (101, with the two
+SIGTERM process checks failing on Windows only) and app tests (312) passed locally. The new database checks are written but
+were not run: Docker was not available on the development machine, so they run in CI.
 
 ## 2026-12-16 — Saved routes
 

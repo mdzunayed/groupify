@@ -11,10 +11,10 @@ Screens follow [`design/Groupify app screens-page by page`](../design/Groupify%2
 | 01 Splash, 02 Onboarding | Done |
 | 03 Login / OTP | Done (development username + password, test OTP `222222`); recovery of a deactivated account on development servers. See [Account tools](#account-tools) |
 | 04 Home | Done |
-| 05 Groups (My Communities) | Done; Discover shows "coming soon" |
+| 05 Groups (My Communities) | Done: Join with a code ([ADR-079](../docs/01-architecture/architecture-decisions/ADR-079-community-invite-codes.md)); Discover shows "coming soon" |
 | 07 Rides (Upcoming / My Rides / Past) | Done |
 | 13 Profile | Done: profile picture in Settings (add, change, remove; JPEG or PNG up to 3 MB, cropped to a square by the backend); deactivate or delete the account in Settings on development servers; Saved Routes and Help show "coming soon" |
-| 06 Community details | Done; members, announcements and member counts wait for backend support |
+| 06 Community details | Done: Leaders and Co-leaders share an invite code (Invite riders); announcements wait for backend support |
 | 08 Create Ride, route planning | Done: title, ride type, date and time or "when the group is ready", destination and breakpoints |
 | 09 Ride details | Done: overview, route, activity, join / leave / start / end; leaders can edit the route before the start |
 | 10 Live ride | Done: dark map with the route, your shared trail and riders who share; location sharing you switch on, which waits out a short outage and saves battery while you are stopped; rider positions you choose to see; ride chat that keeps unsent messages until the server confirms them; leave and end. See [Live ride](#live-ride) |

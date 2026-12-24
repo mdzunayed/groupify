@@ -83,5 +83,6 @@ Records labeled **Proposed** are recommendations for evaluation, not selections 
 | [ADR-076](ADR-076-ride-going.md) | In review | "Going" on planned rides, chosen by the owner: a new table of members going to a ride that has not started, counted and listed on Home, Rides and Ride Details; cleared when the ride starts |
 | [ADR-077](ADR-077-ride-distance.md) | In review | Recorded ride distance, chosen by the owner: each rider's distance measured from their shared points as the ride ends and kept with the ride, shown on Profile and past rides |
 | [ADR-078](ADR-078-saved-routes.md) | In review | Saved routes: a rider keeps a route's stops and road under a name, sees them in Profile and plans a later ride on one |
+| [ADR-079](ADR-079-community-invite-codes.md) | In review | Community invite codes, chosen by the owner: Leaders and Co-leaders share an eight-character code that works for seven days, and a rider who enters it joins as a Member |
 
 The [system architecture](../system-architecture.md), [flows](../flows-and-security.md), [operations](../operations-and-testing.md), and [research/cost model](../research-cost-capacity.md) use these records as their decision register. The owner requested work through the roadmap on separate phase branches for review; that request does not itself approve the proposed decisions.
