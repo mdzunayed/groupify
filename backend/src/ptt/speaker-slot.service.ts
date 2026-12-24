@@ -1,5 +1,6 @@
-import { BadRequestException, ConflictException, Injectable } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, Optional } from "@nestjs/common";
 
+import { RideSignalsService } from "../realtime/ride-signals.service";
 import { ActiveRideAuthorizationService } from "../rides/active-ride-authorization.service";
 
 type SlotRow = { speaker_account_id: string; speaker_role: "Leader" | "Co-leader" | "Member"; session_id: string; fence: string; claimed_at: Date };
@@ -27,11 +28,11 @@ function fenceIdentifier(value: unknown): asserts value is string {
 
 @Injectable()
 export class SpeakerSlotService {
-  constructor(private readonly activeRides: ActiveRideAuthorizationService) {}
+  constructor(private readonly activeRides: ActiveRideAuthorizationService, @Optional() private readonly signals?: RideSignalsService) {}
 
-  claim(authorization: unknown, communityId: unknown, rideId: unknown, sessionId: unknown): Promise<SpeakerClaim> {
+  async claim(authorization: unknown, communityId: unknown, rideId: unknown, sessionId: unknown): Promise<SpeakerClaim> {
     sessionIdentifier(sessionId);
-    return this.activeRides.withParticipant(authorization, communityId, rideId, async (client, context) => {
+    const claim = await this.activeRides.withParticipant(authorization, communityId, rideId, async (client, context) => {
       const row = (await client.query<SlotRow>(`
         INSERT INTO ride_speaker_slots AS slot (ride_id, speaker_account_id, speaker_role, session_id, fence, claimed_at)
         VALUES ($1, $2, $4, $3, 1, clock_timestamp())
@@ -56,6 +57,8 @@ export class SpeakerSlotService {
         speakerAccountId: row.speaker_account_id, speakerRole: row.speaker_role, sessionId: row.session_id,
         fence: row.fence, claimedAt: row.claimed_at.toISOString() });
     });
+    this.signals?.emit(claim.rideId, "speaker");
+    return claim;
   }
 
   /** The current holder for a current active participant. Reading never changes the slot or its generation. */
@@ -72,15 +75,19 @@ export class SpeakerSlotService {
     });
   }
 
-  release(authorization: unknown, communityId: unknown, rideId: unknown, sessionId: unknown, fence: unknown): Promise<Readonly<{ released: boolean }>> {
+  async release(authorization: unknown, communityId: unknown, rideId: unknown, sessionId: unknown, fence: unknown): Promise<Readonly<{ released: boolean }>> {
     sessionIdentifier(sessionId); fenceIdentifier(fence);
-    return this.activeRides.withParticipant(authorization, communityId, rideId, async (client, context) => {
+    let releasedRide = undefined as string | undefined;
+    const outcome = await this.activeRides.withParticipant(authorization, communityId, rideId, async (client, context) => {
       const result = await client.query(`
         UPDATE ride_speaker_slots SET speaker_account_id = NULL, session_id = NULL, claimed_at = NULL,
           fence = fence + 1, changed_at = clock_timestamp()
         WHERE ride_id = $1 AND speaker_account_id = $2 AND session_id = $3 AND fence = $4
       `, [context.rideId, context.accountId, sessionId, fence]);
+      if (result.rowCount === 1) releasedRide = context.rideId;
       return Object.freeze({ released: result.rowCount === 1 });
     });
+    if (releasedRide) this.signals?.emit(releasedRide, "speaker");
+    return outcome;
   }
 }

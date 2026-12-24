@@ -66,6 +66,10 @@ authenticates before upgrade and each supported account-check message on the
 existing HTTP server. It is disabled by default and in production, and adds no
 product broadcast, room, chat/PTT/SOS/location or automatic account creation.
 
+The app's [ride events socket](../docs/03-api/websocket.md) at `/v1/events` sends subscribed ride participants hints that
+chat, positions, SOS, the floor or the ride changed ([ADR-082](../docs/01-architecture/architecture-decisions/ADR-082-ride-signals-websocket.md)).
+It is on in every environment; set `GROUPIFY_WS_ENABLED=false` to turn it off.
+
 Development authentication uses MongoDB account documents, password hashes, fixed test OTP challenges and revocable sessions. It is disabled in production. See [configuration and evidence](../docs/authentication-backend.md).
 
 ## Local development

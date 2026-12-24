@@ -1,11 +1,12 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 
+import { RideSignalsService } from "../realtime/ride-signals.service";
 import { CommunityAuthorizationService } from "../communities/community-authorization.service";
 import { participantCount } from "./ride-query.service";
 
 @Injectable()
 export class RideParticipationService {
-  constructor(private readonly communities: CommunityAuthorizationService) {}
+  constructor(private readonly communities: CommunityAuthorizationService, @Optional() private readonly signals?: RideSignalsService) {}
 
   join(authorization: unknown, communityId: unknown, rideId: unknown) {
     return this.change(authorization, communityId, rideId, true);
@@ -41,8 +42,8 @@ export class RideParticipationService {
     });
   }
 
-  private change(authorization: unknown, communityId: unknown, rideId: unknown, joining: boolean) {
-    return this.communities.withMembership(authorization, communityId, async (client, context) => {
+  private async change(authorization: unknown, communityId: unknown, rideId: unknown, joining: boolean) {
+    const changed = await this.communities.withMembership(authorization, communityId, async (client, context) => {
       if (typeof rideId !== "string" || rideId.length !== 36 || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rideId)) {
         throw new BadRequestException("Ride id is invalid");
       }
@@ -66,5 +67,7 @@ export class RideParticipationService {
       }
       return Object.freeze({ id: ride.id, communityId: context.communityId, joined: joining, role: context.role });
     });
+    this.signals?.emit(changed.id, "ride");
+    return changed;
   }
 }

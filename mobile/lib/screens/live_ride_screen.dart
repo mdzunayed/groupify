@@ -118,16 +118,20 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
     _initialized = true;
     _api = AuthScope.read(context).api;
     _signedIn = AuthScope.read(context).account?.accountId;
+    // Ride change hints make chat, positions and SOS refresh at once (ADR-082); without them they poll as before.
+    final signals = AuthScope.read(context).signals;
     // Locations waiting to be sent are kept per signed-in rider and ride.
     _sharing = LocationSharing(api: _api, communityId: _c, rideId: _r, source: widget.positionSource ?? const DevicePositionSource(),
       identity: _signedIn, queue: widget.locationQueue)
       ..addListener(_onSharing);
-    _riders = RiderPositions(api: _api, communityId: _c, rideId: _r)..addListener(_changed);
+    _riders = RiderPositions(api: _api, communityId: _c, rideId: _r, signals: signals)..addListener(_changed);
     _names = RideNames.of(_r)..addListener(_changed);
     // Unsent chat messages are kept per signed-in rider and ride; reading them early lets the chat entries count them.
-    _chat = RideChat(api: _api, communityId: _c, rideId: _r, identity: _signedIn, queue: widget.chatQueue)..addListener(_changed);
+    _chat = RideChat(api: _api, communityId: _c, rideId: _r, identity: _signedIn, queue: widget.chatQueue, signals: signals)
+      ..addListener(_changed);
     unawaited(_chat.loadDrafts());
-    _sos = SosController(api: _api, communityId: _c, rideId: _r, store: widget.sosStore ?? SosStore.platform())..addListener(_changed);
+    _sos = SosController(api: _api, communityId: _c, rideId: _r, store: widget.sosStore ?? SosStore.platform(), signals: signals)
+      ..addListener(_changed);
     // The pending SOS is kept per signed-in rider, so it can be read before the network answers.
     if (_signedIn != null) unawaited(_sos.start(_signedIn!));
     _lifecycle = AppLifecycleListener(onHide: _onHide, onShow: _onShow);

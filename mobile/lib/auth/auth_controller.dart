@@ -7,6 +7,7 @@ import '../api/api_client.dart';
 import '../api/member_pictures.dart';
 import '../api/models.dart';
 import '../api/ride_names.dart';
+import '../live/ride_signals.dart';
 import 'account_data.dart';
 
 enum AuthStatus { loading, signedOut, signedIn, unavailable }
@@ -26,8 +27,12 @@ const sessionTokenStorage = FlutterSecureStorage(webOptions: WebOptions(useSessi
 
 /// Owns the bearer session: restores it on start, checks it with /v1/auth/session, and revokes it on sign out.
 class AuthController extends ChangeNotifier {
-  AuthController({FlutterSecureStorage? storage, FlutterSecureStorage? accountData, ApiClient? api})
-      : _storage = storage ?? sessionTokenStorage, _accountData = accountData ?? accountDataStorage {
+  /// [signals] makes the ride events socket for a session. By default the app's own client gets the real socket and a
+  /// test's client gets none, so tests never open a connection.
+  AuthController({FlutterSecureStorage? storage, FlutterSecureStorage? accountData, ApiClient? api,
+    RideSignalFeed Function(String? Function() token)? signals})
+      : _storage = storage ?? sessionTokenStorage, _accountData = accountData ?? accountDataStorage,
+        _makeSignals = signals ?? (api == null ? ((token) => RideSignals(tokenProvider: token)) : null) {
     this.api = api ?? ApiClient(tokenProvider: () => _token);
   }
 
@@ -46,6 +51,12 @@ class AuthController extends ChangeNotifier {
   SignedOutNotice? notice;
 
   String? get token => _token;
+
+  final RideSignalFeed Function(String? Function() token)? _makeSignals;
+  RideSignalFeed? _signals;
+
+  /// Ride change hints for the signed-in session (ADR-082), or null when there is no session or no socket.
+  RideSignalFeed? get signals => _token == null ? null : (_signals ??= _makeSignals?.call(() => _token));
 
   Future<void> restore() async {
     status = AuthStatus.loading;
@@ -217,6 +228,9 @@ class AuthController extends ChangeNotifier {
   }
 
   void _setSignedOut() {
+    final signals = _signals;
+    if (signals is RideSignals) signals.close();
+    _signals = null;
     _token = null;
     account = null;
     // Other riders' names and pictures are for this account's communities only.

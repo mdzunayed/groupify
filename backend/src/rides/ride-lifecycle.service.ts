@@ -1,5 +1,6 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 
+import { RideSignalsService } from "../realtime/ride-signals.service";
 import { CommunityAuthorizationService } from "../communities/community-authorization.service";
 import { riderDistanceMetres, type DistanceSample } from "./ride-distance";
 
@@ -8,7 +9,7 @@ type RideRow = { id: string; community_id: string; state: "draft" | RideLifecycl
 
 @Injectable()
 export class RideLifecycleService {
-  constructor(private readonly communities: CommunityAuthorizationService) {}
+  constructor(private readonly communities: CommunityAuthorizationService, @Optional() private readonly signals?: RideSignalsService) {}
 
   start(authorization: unknown, communityId: unknown, rideId: unknown): Promise<RideLifecycle> {
     return this.transition(authorization, communityId, rideId, "start");
@@ -19,7 +20,7 @@ export class RideLifecycleService {
   }
 
   private async transition(authorization: unknown, communityId: unknown, rideId: unknown, action: "start" | "end"): Promise<RideLifecycle> {
-    return this.communities.withManagementCapability(authorization, communityId, "manage_rides", async (client, context) => {
+    const lifecycle = await this.communities.withManagementCapability(authorization, communityId, "manage_rides", async (client, context) => {
       if (typeof rideId !== "string" || rideId.length !== 36 || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rideId)) {
         throw new BadRequestException("Ride id is invalid");
       }
@@ -51,6 +52,8 @@ export class RideLifecycleService {
       return Object.freeze({ id: ride.id, communityId: ride.community_id, state: ride.state,
         startedAt: ride.started_at.toISOString(), endedAt: ride.ended_at?.toISOString() ?? null });
     });
+    this.signals?.emit(lifecycle.id, "ride");
+    return lifecycle;
   }
 }
 

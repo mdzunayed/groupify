@@ -46,7 +46,7 @@ class _PttScreenState extends State<PttScreen> {
     if (_initialized) return;
     _initialized = true;
     _ptt = PttController(api: AuthScope.read(context).api, communityId: widget.communityId, rideId: widget.rideId,
-      role: widget.role, interval: widget.interval)..addListener(_changed);
+      role: widget.role, interval: widget.interval, signals: AuthScope.read(context).signals)..addListener(_changed);
     _names = RideNames.of(widget.rideId)..addListener(_changed);
     unawaited(_names.refresh(AuthScope.read(context).api, widget.communityId, widget.rideId));
     // Nothing can be said from the background (OD-08), so leaving the app gives the floor back.

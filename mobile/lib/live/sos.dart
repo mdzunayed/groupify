@@ -6,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../api/api_client.dart';
 import '../api/models.dart';
+import 'ride_signals.dart';
 
 /// An SOS saved on this phone before it is sent. Every try reuses its key, so the server records it only once.
 class PendingSos {
@@ -129,13 +130,20 @@ enum SosPhase {
 /// current. A server record never means a rider was alerted, and the UI says so.
 class SosController extends ChangeNotifier {
   SosController({required this.api, required this.communityId, required this.rideId, required this.store,
-    this.interval = const Duration(seconds: 10), DateTime Function()? clock}) : clock = clock ?? DateTime.now;
+    this.interval = const Duration(seconds: 10), this.signals, DateTime Function()? clock}) : clock = clock ?? DateTime.now {
+    // An SOS hint checks at once. The loop keeps its interval even while hints arrive: it also retries an unsent SOS.
+    _hints = signals?.topics(communityId, rideId).listen((topics) {
+      if (_scope != null && (topics.contains(RideTopic.sos) || topics.contains(RideTopic.ride))) unawaited(_cycle());
+    });
+  }
 
   final ApiClient api;
   final String communityId;
   final String rideId;
   final SosStore store;
   final Duration interval;
+  final RideSignalFeed? signals;
+  StreamSubscription<Set<RideTopic>>? _hints;
   final DateTime Function() clock;
 
   SosPhase phase = SosPhase.loading;
@@ -521,6 +529,7 @@ class SosController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _loop?.cancel();
+    unawaited(_hints?.cancel());
     super.dispose();
   }
 }

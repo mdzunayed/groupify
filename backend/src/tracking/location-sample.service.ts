@@ -1,4 +1,6 @@
-import { BadRequestException, ConflictException, Injectable } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, Optional } from "@nestjs/common";
+
+import { RideSignalsService } from "../realtime/ride-signals.service";
 
 import { LocationConsentService } from "./location-consent.service";
 
@@ -28,11 +30,12 @@ function sampleInput(value: unknown): SampleInput {
 
 @Injectable()
 export class LocationSampleService {
-  constructor(private readonly consents: LocationConsentService) {}
+  constructor(private readonly consents: LocationConsentService, @Optional() private readonly signals?: RideSignalsService) {}
 
-  upload(authorization: unknown, communityId: unknown, rideId: unknown, body: unknown) {
+  async upload(authorization: unknown, communityId: unknown, rideId: unknown, body: unknown) {
     const input = sampleInput(body);
-    return this.consents.withConsent(authorization, communityId, rideId, async (client, context) => {
+    let storedRide = undefined as string | undefined;
+    const receipt = await this.consents.withConsent(authorization, communityId, rideId, async (client, context) => {
       const now = Date.now();
       const captured = Date.parse(input.capturedAt);
       const ride = (await client.query<{ started_at: Date }>("SELECT started_at FROM rides WHERE id = $1", [context.rideId])).rows[0];
@@ -54,7 +57,10 @@ export class LocationSampleService {
           Number(stored.longitude) !== input.longitude || Number(stored.accuracy_m) !== input.accuracyM) {
         throw new ConflictException("Location sample ID was already used");
       }
+      if (inserted.rows[0]) storedRide = context.rideId;
       return Object.freeze({ sampleId: input.sampleId, receivedAt: stored.received_at.toISOString() });
     });
+    if (storedRide) this.signals?.emit(storedRide, "locations");
+    return receipt;
   }
 }
