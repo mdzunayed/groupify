@@ -134,7 +134,8 @@ test("a new code turns off the old one; turning it off leaves no code and keeps 
   const off = await invite("leader", "DELETE");
   assert.equal(off.status, 204);
   assert.deepEqual(await assertDocumentedResponse(await invite("leader"), invitePath), { invite: null });
-  await joined(await join("member", second.code));
+  // A turned-off code is refused like an unknown one, even for a rider who is already a member.
+  await joined(await join("member", second.code), 404);
   assert.equal(await role(accounts.rider), "Member");
   assert.equal(await role(accounts.other), "Member");
   // Turning off when there is no code is fine.
