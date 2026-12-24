@@ -1,7 +1,9 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException, Optional, ServiceUnavailableException } from "@nestjs/common";
 
 import { CommunityAuthorizationService } from "../communities/community-authorization.service";
-import { ActiveRideAuthorizationService } from "./active-ride-authorization.service";
+import { PushNotifierService } from "../push/push-notifier.service";
+import { RideSignalsService } from "../realtime/ride-signals.service";
+import { ActiveRideAuthorizationService, type AuthorizedActiveRide } from "./active-ride-authorization.service";
 
 type EmergencyRow = { id: string; ride_id: string; triggered_by: string; request_key: string;
   triggered_at: Date; resolved_by: string | null; resolved_at: Date | null; location_sample_id: string | null;
@@ -28,11 +30,13 @@ function output(row: EmergencyRow): RideEmergencyRecord {
 @Injectable()
 export class RideEmergencyLedgerService {
   constructor(private readonly activeRides: ActiveRideAuthorizationService,
-    private readonly communities: CommunityAuthorizationService) {}
+    private readonly communities: CommunityAuthorizationService, @Optional() private readonly signals?: RideSignalsService,
+    @Optional() private readonly push?: PushNotifierService) {}
 
   async activate(authorization: unknown, communityId: unknown, rideId: unknown, requestKey: unknown): Promise<RideEmergencyRecord> {
     const selectedKey = identifier(requestKey);
-    return this.activeRides.withParticipant(authorization, communityId, rideId, async (client, context) => {
+    let fresh = undefined as AuthorizedActiveRide | undefined;
+    const record = await this.activeRides.withParticipant(authorization, communityId, rideId, async (client, context) => {
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
         [JSON.stringify(["sos", context.rideId, context.accountId, selectedKey])]);
       const prior = (await client.query<EmergencyRow>(`
@@ -69,8 +73,15 @@ export class RideEmergencyLedgerService {
         INSERT INTO ride_emergency_recipients (emergency_id, ride_id, account_id)
         SELECT $1, $2, eligible.account_id FROM eligible
       `, [created.id, context.rideId, context.communityId, context.accountId]);
+      fresh = context;
       return output(created);
     });
+    // Only a new SOS: a retried request key changes nothing.
+    if (fresh) {
+      this.signals?.emit(fresh.rideId, "sos");
+      this.push?.notify({ type: "sos", communityId: fresh.communityId, rideId: fresh.rideId, actorAccountId: fresh.accountId });
+    }
+    return record;
   }
 
   history(authorization: unknown, communityId: unknown, rideId: unknown, after?: unknown) {
@@ -150,21 +161,26 @@ export class RideEmergencyLedgerService {
     });
   }
 
-  acknowledgeForeground(authorization: unknown, communityId: unknown, rideId: unknown, emergencyIds: unknown) {
+  async acknowledgeForeground(authorization: unknown, communityId: unknown, rideId: unknown, emergencyIds: unknown) {
     if (!Array.isArray(emergencyIds) || emergencyIds.length < 1 || emergencyIds.length > 50) {
       throw new BadRequestException("Emergency acknowledgement selection is invalid");
     }
     const selected = emergencyIds.map(identifier);
     if (new Set(selected).size !== selected.length) throw new BadRequestException("Emergency acknowledgement selection is invalid");
-    return this.activeRides.withParticipant(authorization, communityId, rideId, async (client, context) => {
+    let acknowledgedRide = undefined as string | undefined;
+    const receipt = await this.activeRides.withParticipant(authorization, communityId, rideId, async (client, context) => {
       const updated = await client.query(`
         UPDATE ride_emergency_recipients AS recipient
           SET foreground_acknowledged_at = COALESCE(recipient.foreground_acknowledged_at, clock_timestamp())
         WHERE recipient.ride_id = $1 AND recipient.account_id = $2 AND recipient.emergency_id = ANY($3::uuid[])
       `, [context.rideId, context.accountId, selected]);
       if (updated.rowCount !== selected.length) throw new NotFoundException("Emergency acknowledgement target is unavailable");
+      acknowledgedRide = context.rideId;
       return Object.freeze({ emergencyIds: Object.freeze(selected) });
     });
+    // The rider who raised the SOS sees how many riders have seen it.
+    if (acknowledgedRide) this.signals?.emit(acknowledgedRide, "sos");
+    return receipt;
   }
 
   receiptSummary(authorization: unknown, communityId: unknown, rideId: unknown, emergencyId: unknown) {
@@ -192,7 +208,8 @@ export class RideEmergencyLedgerService {
 
   async resolve(authorization: unknown, communityId: unknown, rideId: unknown, emergencyId: unknown): Promise<RideEmergencyRecord> {
     const selectedRide = identifier(rideId), selectedEmergency = identifier(emergencyId);
-    return this.communities.withMembership(authorization, communityId, async (client, context) => {
+    let resolvedRide = undefined as string | undefined;
+    const record = await this.communities.withMembership(authorization, communityId, async (client, context) => {
       if (context.role !== "Leader" && context.role !== "Co-leader") {
         throw new ForbiddenException("Emergency resolution requires current management role");
       }
@@ -209,7 +226,10 @@ export class RideEmergencyLedgerService {
         WHERE id = $2 RETURNING *
       `, [context.accountId, selectedEmergency])).rows[0];
       if (!resolved) throw new Error("Emergency resolution has no receipt");
+      resolvedRide = resolved.ride_id;
       return output(resolved);
     });
+    if (resolvedRide) this.signals?.emit(resolvedRide, "sos");
+    return record;
   }
 }

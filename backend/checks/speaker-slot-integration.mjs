@@ -15,6 +15,8 @@ const { RideCreationService } = require('../dist/rides/ride-creation.service.js'
 const { RideLifecycleService } = require('../dist/rides/ride-lifecycle.service.js');
 const { RideParticipationService } = require('../dist/rides/ride-participation.service.js');
 const { SpeakerSlotService } = require('../dist/ptt/speaker-slot.service.js');
+const { VoiceTokenService } = require('../dist/ptt/voice-token.service.js');
+const { ActiveRideAuthorizationService } = require('../dist/rides/active-ride-authorization.service.js');
 const speakerMigration = require('../migrations/1795410000000_ride_speaker_slot.cjs');
 const priorityMigration = require('../migrations/1795417200000_speaker_member_priority.cjs');
 const leader = 'Bearer speaker-leader', member = 'Bearer speaker-member', coleader = 'Bearer speaker-co-leader', outsider = 'Bearer speaker-outsider';
@@ -250,4 +252,24 @@ test('HTTP floor control requires current active participation and closes with t
   for (const action of ['current', 'claim']) {
     assert.equal((await http(member, ride, action, action === 'claim' ? { sessionId: randomUUID() } : undefined)).status, 409, action);
   }
+});
+
+test('voice tokens grant audio publishing only to the session that currently holds the floor', async () => {
+  const ride = await activeRide();
+  const rides = app.get(ActiveRideAuthorizationService);
+  const voice = new VoiceTokenService(rides, { appId: '0123456789abcdef0123456789abcdef', certificate: 'fedcba9876543210fedcba9876543210' });
+  const memberSession = randomUUID(), leaderSession = randomUUID();
+  assert.equal((await voice.issue(member, community, ride, memberSession)).canPublish, false);
+  const claimed = await http(member, ride, 'claim', { sessionId: memberSession });
+  assert.equal((await voice.issue(member, community, ride, memberSession)).canPublish, true);
+  assert.equal((await voice.issue(member, community, ride, randomUUID())).canPublish, false, 'Another session of the same account');
+  assert.equal((await voice.issue(leader, community, ride, memberSession)).canPublish, false, 'Another account with the same session id');
+  // The Leader interrupts: the Member's next renewal carries no publishing right.
+  await http(leader, ride, 'claim', { sessionId: leaderSession });
+  assert.equal((await voice.issue(member, community, ride, memberSession)).canPublish, false);
+  assert.equal((await voice.issue(leader, community, ride, leaderSession)).canPublish, true);
+  assert.ok(claimed.body.speaker.control.fence);
+  await app.get(RideParticipationService).leave(member, community, ride);
+  await assert.rejects(voice.issue(member, community, ride, memberSession), { status: 403 });
+  await assert.rejects(voice.issue(outsider, community, ride, randomUUID()), { status: 403 });
 });

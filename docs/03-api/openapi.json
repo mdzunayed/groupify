@@ -33,11 +33,15 @@
     },
     {
       "name": "PTT",
-      "description": "Development push-to-talk floor control for active-ride participants. No audio transport."
+      "description": "Development push-to-talk for active-ride participants: floor control, and Agora tokens for the audio (ADR-084)."
     },
     {
       "name": "Chat",
       "description": "Scoped development active-ride text with committed server receipts only."
+    },
+    {
+      "name": "Push",
+      "description": "The phones that receive notifications while the app is closed (ADR-083). Nothing is sent unless the server has a Firebase Cloud Messaging project configured."
     }
   ],
   "paths": {
@@ -1094,6 +1098,318 @@
             "$ref": "#/components/responses/HttpError"
           },
           "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/communities/{communityId}/rides/{rideId}/voice/token": {
+      "post": {
+        "operationId": "issueRideVoiceToken",
+        "tags": [
+          "PTT"
+        ],
+        "summary": "Get an Agora token for the ride's push-to-talk audio",
+        "description": "Current verified development session, active account and active participation required (ADR-084). Returns a token for the ride's Agora channel, bound to an Agora user id derived from the caller's account and this control session. Every participant may join and listen for 10 minutes. Only the session that holds the ride's floor (`/speaker`) also gets the right to publish audio, for 30 seconds; the speaker asks again before then, and once the floor passes on the answer comes without it. Video and data streams are never granted. 503 when the server has no Agora project configured. Exactly `sessionId`; query selectors are refused.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "rideId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "sessionId"
+                ],
+                "properties": {
+                  "sessionId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "The PTT screen's control session, the same one used to claim the floor."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Voice token",
+            "headers": {
+              "X-Request-Id": {
+                "required": true,
+                "schema": {
+                  "$ref": "#/components/schemas/RequestId"
+                }
+              },
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "appId",
+                    "channel",
+                    "uid",
+                    "token",
+                    "canPublish",
+                    "expiresAt",
+                    "publishUntil"
+                  ],
+                  "properties": {
+                    "appId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-fA-F]{32}$"
+                    },
+                    "channel": {
+                      "type": "string",
+                      "pattern": "^ride-[0-9a-f-]{36}$"
+                    },
+                    "uid": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 4294967295
+                    },
+                    "token": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "canPublish": {
+                      "type": "boolean"
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "publishUntil": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "409": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/me/push-device": {
+      "put": {
+        "operationId": "registerPushDevice",
+        "tags": [
+          "Push"
+        ],
+        "summary": "Register this phone for notifications",
+        "description": "Current verified development session and active account required (ADR-083). Stores the phone's Firebase Cloud Messaging token for the caller, taking it over from any account that registered it before, so the backend can notify the caller about an SOS, a ride starting or a new chat message while the app is closed. An account keeps its ten most recently seen phones. Exactly `token` and `platform`; query selectors are refused.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "token",
+                  "platform"
+                ],
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "pattern": "^[A-Za-z0-9:_.-]+$",
+                    "description": "The phone's Firebase Cloud Messaging registration token."
+                  },
+                  "platform": {
+                    "type": "string",
+                    "enum": [
+                      "android",
+                      "ios"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Phone registered",
+            "headers": {
+              "X-Request-Id": {
+                "required": true,
+                "schema": {
+                  "$ref": "#/components/schemas/RequestId"
+                }
+              },
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "removePushDevice",
+        "tags": [
+          "Push"
+        ],
+        "summary": "Stop notifications on this phone",
+        "description": "Current verified development session and active account required (ADR-083). Forgets the token for the caller; a token the caller does not have changes nothing. The app calls this before signing out. Exactly `token`; query selectors are refused.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "token"
+                ],
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "pattern": "^[A-Za-z0-9:_.-]+$",
+                    "description": "The phone's Firebase Cloud Messaging registration token."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Phone no longer registered for the caller",
+            "headers": {
+              "X-Request-Id": {
+                "required": true,
+                "schema": {
+                  "$ref": "#/components/schemas/RequestId"
+                }
+              },
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
             "$ref": "#/components/responses/HttpError"
           },
           "415": {

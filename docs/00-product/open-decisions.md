@@ -9,7 +9,6 @@ Every question in the tables is an **Open question**. None is an approved produc
 | OD-03 | Which hosting provider and hosting architecture are approved, and can they satisfy the infrastructure planning allowance? |
 | OD-04 | Which production OTP/SMS provider and delivery arrangement are approved? MongoDB account login with fixed test OTP `222222` is approved for development/test only; the [authentication guide](../authentication.md) does not establish production delivery or phone ownership. |
 | OD-05 | Which map rendering, tile, routing, and geocoding providers are approved, including licensing, usage limits, and cost? |
-| OD-06 | Which native PTT audio transport is approved? |
 | OD-07 | What exact dependency versions will be approved for the selected implementation? |
 | OD-08 | How will required background and locked-screen PTT be validated and supported on Android? |
 
@@ -35,6 +34,19 @@ Every question in the tables is an **Open question**. None is an approved produc
 | OD-27 | Is the prepared GitHub Actions workflow and its branch-protection use approved for the observed GitHub repository? Hosted run [43541591598](https://github.com/mdzunayed/groupify/actions/runs/43541591598) passed at `7aaf588`; this evidence does not approve branch-protection settings or accept a phase. |
 
 ## Resolved decisions
+
+**Approved outside services — OD-06 resolved, live updates and notifications chosen, OD-03 and OD-04 deferred on
+2026-12-24.** Asked to choose the outside services that were blocking features, the owner answered:
+- **PTT voice: Agora** ([ADR-084](../01-architecture/architecture-decisions/ADR-084-agora-ptt-voice.md)).
+- **Live updates and notifications: WebSocket + FCM.** Groupify's own `/v1/events` socket carries ride change hints
+  ([ADR-082](../01-architecture/architecture-decisions/ADR-082-ride-signals-websocket.md)). Firebase Cloud Messaging carries
+  notifications while the app is closed ([ADR-083](../01-architecture/architecture-decisions/ADR-083-fcm-push-notifications.md)).
+  Accepting the plan approved the new `push_devices` table.
+- **Hosting (OD-03): not yet.**
+- **Production SMS login codes (OD-04): not yet.** The fixed test code `222222` stays for development and test.
+
+Locked-screen PTT (OD-08) and stale-session recovery (OD-13) remain open. Agora and Firebase stay off until the owner
+configures their projects.
 
 **Approved invite codes — OD-14 partially resolved on 2026-12-24.** Asked how a rider joins someone else's community, the owner chose "Invite code": a Leader or Co-leader shares a code and a rider who enters it joins as a Member at once, without an approval step. The answer approved the new invite table. Join requests, invite links, member removal, leaving, role changes and succession remain open. See [ADR-079](../01-architecture/architecture-decisions/ADR-079-community-invite-codes.md).
 

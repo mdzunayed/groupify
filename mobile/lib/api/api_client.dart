@@ -355,6 +355,14 @@ class ApiClient {
 
   Future<void> deleteSavedRoute(String id) => _send('DELETE', '/v1/me/routes/$id');
 
+  /// Registers this phone's notification token for the signed-in rider (ADR-083).
+  Future<void> registerPushDevice(String pushToken, String platform) =>
+      _send('PUT', '/v1/me/push-device', body: {'token': pushToken, 'platform': platform});
+
+  /// Stops notifications on this phone. [session] lets sign out call it with the session it is about to revoke.
+  Future<void> removePushDevice(String pushToken, {String? session}) =>
+      _send('DELETE', '/v1/me/push-device', body: {'token': pushToken}, token: session);
+
   Future<void> rideCommand(String communityId, String rideId, String action) =>
       _json('POST', '/v1/communities/$communityId/rides/$rideId/$action', body: const {});
 
@@ -532,6 +540,13 @@ class ApiClient {
       if (holder == null || holder.control?.sessionId != sessionId.toLowerCase()) throw const FormatException('claim');
       return holder;
     });
+  }
+
+  /// An Agora token for the ride's push-to-talk audio for [sessionId] (ADR-084). It lets the phone publish only while that
+  /// session holds the floor. A 503 means the server has no voice service.
+  Future<VoiceToken> voiceToken(String communityId, String rideId, String sessionId) async {
+    final data = await _json('POST', '${_ride(communityId, rideId)}/voice/token', body: {'sessionId': sessionId});
+    return _parse(() => VoiceToken.fromJson(data as Map<String, dynamic>));
   }
 
   /// Gives the floor back. False means it had already changed hands or been released, and nothing changed.

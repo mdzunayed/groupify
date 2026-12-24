@@ -1,6 +1,8 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import type { Client } from "pg";
 
+import { PushNotifierService } from "../push/push-notifier.service";
+import { RideSignalsService } from "../realtime/ride-signals.service";
 import { ActiveRideAuthorizationService, type AuthorizedActiveRide } from "../rides/active-ride-authorization.service";
 
 type MessageKind = "text" | "announcement";
@@ -54,7 +56,8 @@ function messageIds(value: unknown): string[] {
 
 @Injectable()
 export class RideChatService {
-  constructor(private readonly activeRides: ActiveRideAuthorizationService) {}
+  constructor(private readonly activeRides: ActiveRideAuthorizationService, @Optional() private readonly signals?: RideSignalsService,
+    @Optional() private readonly push?: PushNotifierService) {}
 
   send(authorization: unknown, communityId: unknown, rideId: unknown, requestKey: unknown, body: unknown): Promise<RideChatMessage> {
     return this.write(authorization, communityId, rideId, requestKey, body, "text");
@@ -64,10 +67,11 @@ export class RideChatService {
     return this.write(authorization, communityId, rideId, requestKey, body, "announcement");
   }
 
-  private write(authorization: unknown, communityId: unknown, rideId: unknown, requestKey: unknown,
+  private async write(authorization: unknown, communityId: unknown, rideId: unknown, requestKey: unknown,
     body: unknown, kind: MessageKind): Promise<RideChatMessage> {
     const selectedKey = key(requestKey), selectedBody = text(body);
-    return this.activeRides.withParticipant(authorization, communityId, rideId, async (client, context) => {
+    let created = undefined as AuthorizedActiveRide | undefined;
+    const message = await this.activeRides.withParticipant(authorization, communityId, rideId, async (client, context) => {
       if (kind === "announcement" && context.role !== "Leader") throw new ForbiddenException("Announcement requires current Leader role");
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
         [JSON.stringify([context.rideId, context.accountId, selectedKey])]);
@@ -99,8 +103,15 @@ export class RideChatService {
         JOIN accounts AS account ON account.id = participant.account_id AND account.state = 'active'
         WHERE participant.ride_id = $1 AND participant.left_at IS NULL AND participant.account_id <> $4
       `, [context.rideId, sequence, context.communityId, context.accountId]);
+      created = context;
       return output(row, context.accountId);
     });
+    // After commit, and only for a new message: a retried request key changes nothing.
+    if (created) {
+      this.signals?.emit(created.rideId, "chat");
+      this.push?.notify({ type: "chat", communityId: created.communityId, rideId: created.rideId, actorAccountId: created.accountId });
+    }
+    return message;
   }
 
   page(authorization: unknown, communityId: unknown, rideId: unknown, after?: unknown): Promise<RideChatPage> {

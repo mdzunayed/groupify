@@ -1,8 +1,16 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
+import '../api/api_client.dart';
+import '../api/models.dart';
+import '../live/push.dart';
+import '../main.dart';
 import '../theme.dart';
 import 'groups_screen.dart';
 import 'home_screen.dart';
+import 'live_ride_screen.dart';
+import 'ride_screen.dart';
 import 'profile_screen.dart';
 import 'rides_screen.dart';
 
@@ -36,11 +44,53 @@ class _AppShellState extends State<AppShell> {
   // Each tab keeps its own page stack, so pages such as Community details keep the tab bar (as in design 06).
   final _navigators = {for (final tab in AppTab.values) tab: GlobalKey<NavigatorState>()};
   final _createCommunity = ValueNotifier<int>(0);
+  StreamSubscription<PushOpen>? _taps;
+  bool _listening = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_listening) return;
+    _listening = true;
+    final push = AuthScope.read(context).push;
+    if (push == null) return;
+    _taps = push.opened.listen(_openFromNotification);
+    final pending = push.takePending();
+    if (pending != null) WidgetsBinding.instance.addPostFrameCallback((_) => _openFromNotification(pending));
+  }
 
   @override
   void dispose() {
+    unawaited(_taps?.cancel());
     _createCommunity.dispose();
     super.dispose();
+  }
+
+  /// A tapped notification opens its ride (ADR-083): the live ride for an SOS or a message, Ride Details for a start.
+  /// The ride opens only from the rider's own communities; anything else is ignored.
+  Future<void> _openFromNotification(PushOpen open) async {
+    final api = AuthScope.read(context).api;
+    Community? community;
+    try {
+      String? after;
+      for (var page = 0; page < 20 && community == null; page++) {
+        final result = await api.communities(after: after);
+        for (final item in result.items) {
+          if (item.id.toLowerCase() == open.communityId) community = item;
+        }
+        after = result.nextCursor;
+        if (after == null) break;
+      }
+    } on ApiException {
+      return;
+    }
+    if (!mounted || community == null) return;
+    final found = community;
+    final route = open.kind == PushKind.rideStarted
+        ? MaterialPageRoute<void>(builder: (_) => RideScreen(community: found, rideId: open.rideId))
+        : MaterialPageRoute<void>(builder: (_) => LightOnly(child: LiveRideScreen(community: found, rideId: open.rideId,
+            openSos: open.kind == PushKind.sos)));
+    await Navigator.of(context, rootNavigator: true).push(route);
   }
 
   void _startCommunity() {

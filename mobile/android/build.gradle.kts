@@ -1,3 +1,7 @@
+// Plugins that read compileSdkVersion from the root project (agora_rtc_engine falls back to 31, too old for its AndroidX
+// dependencies) build against the same Android API as the app.
+extra["compileSdkVersion"] = 36
+
 allprojects {
     repositories {
         google()

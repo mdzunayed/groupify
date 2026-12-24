@@ -5,6 +5,8 @@ import { createRequire } from 'node:module';
 import { UnauthorizedException } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import pg from 'pg';
+import WebSocket from 'ws';
+import { once } from 'node:events';
 import { assertDocumentedResponse } from './api-contract.mjs';
 
 const require = createRequire(import.meta.url);
@@ -282,4 +284,35 @@ test('development HTTP sends and pages exact receipts while rejecting malformed 
   await app.get(RideParticipationService).leave(member, community, ride);
   await checked(await request(ride), 403);
   await checked(await request(ride, 'POST', { requestKey: randomUUID(), text: 'No access' }), 403, 'post');
+});
+
+test('a subscribed participant gets one chat hint per committed message and is dropped after leaving', async () => {
+  const ride = await activeRide();
+  const peer = new WebSocket(`${url.replace(/^http/, 'ws')}/v1/events`, { headers: { Authorization: leader } });
+  const frames = [];
+  const waiters = [];
+  peer.on('message', (data) => { frames.push(JSON.parse(data.toString())); for (const waiter of waiters.splice(0)) waiter(); });
+  const until = async (predicate) => {
+    const deadline = Date.now() + 3000;
+    while (!predicate()) {
+      if (Date.now() > deadline) throw new Error('Expected socket frame did not arrive');
+      await new Promise((resolve) => { waiters.push(resolve); setTimeout(resolve, 100); });
+    }
+  };
+  try {
+    await once(peer, 'open');
+    peer.send(JSON.stringify({ event: 'subscribe', communityId: community, rideId: ride }));
+    await until(() => frames.some((frame) => frame.event === 'subscribed'));
+    const requestKey = randomUUID();
+    await checked(await request(ride, 'POST', { requestKey, text: 'On my way' }), 200, 'post');
+    await until(() => frames.some((frame) => frame.event === 'ride_changed'));
+    assert.deepEqual(frames.filter((frame) => frame.event === 'ride_changed').map((frame) => frame.data), [{ rideId: ride, topics: ['chat'] }]);
+    // A retried request key commits nothing new, so it sends no hint.
+    await checked(await request(ride, 'POST', { requestKey, text: 'On my way' }), 200, 'post');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.equal(frames.filter((frame) => frame.event === 'ride_changed').length, 1);
+    await app.get(RideParticipationService).leave(leader, community, ride);
+    await until(() => frames.some((frame) => frame.event === 'unsubscribed'));
+    assert.deepEqual(frames.find((frame) => frame.event === 'unsubscribed').data, { rideId: ride, status: 403 });
+  } finally { peer.terminate(); }
 });

@@ -73,6 +73,28 @@ motorcycle or a bicycle from the ride type, and the server saves it with the rou
 daily credits. Ride Details and the live map then draw the saved road and give distances along it; without a road (no key,
 no connection or no road found) stops are joined by straight lines and distances say so.
 
+### Live updates and notifications
+
+On phones, the live ride, chat, SOS and PTT screens follow the backend's ride events socket and refresh as soon as something
+changes, polling far less while it is connected
+([ADR-082](../docs/01-architecture/architecture-decisions/ADR-082-ride-signals-websocket.md)). The web app keeps polling,
+because browsers cannot send the session header on a WebSocket.
+
+Notifications while Groupify is closed (an SOS, a ride starting, a new message) come through Firebase Cloud Messaging
+([ADR-083](../docs/01-architecture/architecture-decisions/ADR-083-fcm-push-notifications.md)). Pass the Firebase project's
+app identifiers when you build:
+
+```bash
+flutter run --dart-define=GROUPIFY_API_URL=http://127.0.0.1:3000 \
+  --dart-define=GROUPIFY_FIREBASE_API_KEY=<api key> --dart-define=GROUPIFY_FIREBASE_APP_ID=<app id> \
+  --dart-define=GROUPIFY_FIREBASE_PROJECT_ID=<project id> --dart-define=GROUPIFY_FIREBASE_SENDER_ID=<sender id>
+```
+
+They identify the app to Firebase and ship inside it; restrict the API key to Firebase Cloud Messaging in Google Cloud and
+never commit them. The server's service account key never goes in the app. Without all four the app asks for no notification
+permission. After sign in it asks once, registers the phone, and unregisters it on sign out. Android shows the channels
+"SOS alerts", "Rides" and "Ride chat" so riders can silence chat and keep SOS.
+
 ### Offline routes
 
 Ride Details and the live ride keep the last ride and route they loaded on the phone, for rides that have not finished, and
@@ -175,16 +197,24 @@ SOS follows the SOS ADRs ([ADR-053](../docs/01-architecture/architecture-decisio
 
 ### PTT
 
-No voice service is chosen yet (OD-06), so the PTT screen (11) is floor control only
-([ADR-063](../docs/01-architecture/architecture-decisions/ADR-063-ptt-floor-control-http.md)). It says "Voice not connected —
-floor control only" and never shows a connected count, a waveform or a microphone prompt.
+The PTT screen (11) hands out the floor
+([ADR-063](../docs/01-architecture/architecture-decisions/ADR-063-ptt-floor-control-http.md)) and carries the voice over
+Agora ([ADR-084](../docs/01-architecture/architecture-decisions/ADR-084-agora-ptt-voice.md)) on Android and iOS when the
+backend has an Agora project. Riders with the screen open hear the rider who has the floor. The app needs no Agora setting
+of its own: the backend's token answer names the project. When the backend has no Agora project, and on the web, the
+screen is floor control only and says "Voice not connected". It never shows a connected count, because Agora does not
+tell listeners about each other.
+
+- **Voice.** "Voice connected" while listening and "You are on air" while talking, with a level from Agora's volume reports.
+  The microphone is asked for when the rider first taps to talk, and is only used while they hold the floor.
 
 - **Tap to talk, tap to stop (D3).** One rider at a time has the floor. The screen shows who has it, their role and since when.
 - **Leaders and Co-leaders can interrupt a Member** ("Interrupt and talk"); the Member then sees "Interrupted by Leader". Peers
   do not interrupt each other.
 - **The floor goes back** when the rider taps Tap to stop, closes the screen or leaves the app. If the app restarted while the
   rider had the floor, the screen says so and Tap to stop gives it back.
-- While the screen is open it checks who has the floor every 2 s, a few hundred bytes each time; nothing runs in the background.
+- While the screen is open it checks who has the floor every 2 s, a few hundred bytes each time (every 10 s while the ride
+  events socket is connected). Voice and floor checks stop in the background (OD-08).
 - It is a development preview: debug and profile builds show it; a release build needs
   `--dart-define=GROUPIFY_PTT_FLOOR_CONTROL=true`. Otherwise the PTT button explains that voice is not available yet.
 

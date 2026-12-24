@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../api/api_client.dart';
 import '../api/models.dart';
+import 'ride_signals.dart';
 
 /// How old a rider's last point may be and still be called live. A rider standing still sends nothing new, so an
 /// older point means "last seen", not "gone".
@@ -14,12 +15,21 @@ const liveWindow = Duration(minutes: 2);
 /// for current.
 class RiderPositions extends ChangeNotifier {
   RiderPositions({required this.api, required this.communityId, required this.rideId,
-    this.interval = const Duration(seconds: 15), DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
+    this.interval = const Duration(seconds: 15), this.signals, DateTime Function()? clock}) : _clock = clock ?? DateTime.now {
+    _hints = signals?.topics(communityId, rideId).listen((topics) {
+      if (topics.contains(RideTopic.locations) || topics.contains(RideTopic.ride)) unawaited(refresh());
+    });
+  }
 
   final ApiClient api;
   final String communityId;
   final String rideId;
   final Duration interval;
+
+  /// Ride change hints. While they arrive, positions refresh on each hint and poll only every [hintedInterval].
+  final RideSignalFeed? signals;
+  static const hintedInterval = Duration(seconds: 60);
+  StreamSubscription<Set<RideTopic>>? _hints;
   final DateTime Function() _clock;
 
   bool visible = false;
@@ -76,7 +86,7 @@ class RiderPositions extends ChangeNotifier {
     locations = failure == null ? List.unmodifiable(result) : const [];
     refreshedAt = failure == null ? _clock() : null;
     // Temporary failures keep polling; a ride that ended or a rider who left needs a decision on the screen.
-    if (failure == null || _temporary(failure)) _timer = Timer(interval, refresh);
+    if (failure == null || _temporary(failure)) _timer = Timer(signals?.isLive(rideId) == true ? hintedInterval : interval, refresh);
     _notify();
   }
 
@@ -92,6 +102,7 @@ class RiderPositions extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _timer?.cancel();
+    unawaited(_hints?.cancel());
     super.dispose();
   }
 }

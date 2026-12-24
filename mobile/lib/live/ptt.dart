@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../api/api_client.dart';
 import '../api/models.dart';
+import 'ride_signals.dart';
 
 /// Push-to-talk floor-control preview. No voice service is chosen yet (OD-06), so the PTT screen only takes and gives
 /// back the ride's single speaker slot: debug and profile builds show it, release builds only with
@@ -50,8 +51,12 @@ enum PttPhase {
 /// session is shown and can be given back, but is never released without the rider asking.
 class PttController extends ChangeNotifier {
   PttController({required this.api, required this.communityId, required this.rideId, required this.role,
-    this.interval = const Duration(seconds: 2), String? sessionId, DateTime Function()? clock})
-      : sessionId = (sessionId ?? newRequestKey()).toLowerCase(), clock = clock ?? DateTime.now;
+    this.interval = const Duration(seconds: 2), this.signals, String? sessionId, DateTime Function()? clock})
+      : sessionId = (sessionId ?? newRequestKey()).toLowerCase(), clock = clock ?? DateTime.now {
+    _hints = signals?.topics(communityId, rideId).listen((topics) {
+      if (_running && (topics.contains(RideTopic.speaker) || topics.contains(RideTopic.ride))) unawaited(refresh());
+    });
+  }
 
   final ApiClient api;
   final String communityId;
@@ -60,6 +65,11 @@ class PttController extends ChangeNotifier {
   /// This rider's role in the ride's community. A Leader or Co-leader may interrupt a Member.
   final CommunityRole role;
   final Duration interval;
+
+  /// Ride change hints. While they arrive, the floor is checked on each hint and otherwise only every [hintedInterval].
+  final RideSignalFeed? signals;
+  static const hintedInterval = Duration(seconds: 10);
+  StreamSubscription<Set<RideTopic>>? _hints;
   final String sessionId;
   final DateTime Function() clock;
 
@@ -128,7 +138,11 @@ class PttController extends ChangeNotifier {
     if (_running || _disposed || closed != null) return;
     _running = true;
     _foreground = true;
-    _timer = Timer.periodic(interval, (_) => unawaited(refresh()));
+    _timer = Timer.periodic(interval, (_) {
+      final last = checkedAt;
+      final hinted = signals?.isLive(rideId) == true && last != null && clock().difference(last) < hintedInterval;
+      if (!hinted) unawaited(refresh());
+    });
     unawaited(refresh());
   }
 
@@ -356,6 +370,7 @@ class PttController extends ChangeNotifier {
     _disposed = true;
     _running = false;
     _timer?.cancel();
+    unawaited(_hints?.cancel());
     unawaited(_giveBack());
     super.dispose();
   }

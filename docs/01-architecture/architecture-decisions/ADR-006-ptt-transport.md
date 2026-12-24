@@ -1,6 +1,7 @@
 # ADR-006: PTT audio transport
 
-**Status: Proposed.** In-app native PTT is approved; media transport is unselected.
+**Status: Superseded by [ADR-084](ADR-084-agora-ptt-voice.md).** On 2026-12-24 the owner chose Agora as the media
+transport. The text below is the earlier proposal, kept for history.
 
 **Options considered:** Managed WebRTC SFU such as LiveKit Cloud; self-hosted LiveKit/WebRTC with TURN; a custom audio transport over WebSockets; another managed native audio service.
 

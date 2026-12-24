@@ -6,6 +6,9 @@ voice service is chosen. This exposes the internal [speaker slot](ADR-036-intern
 not select a [media transport](ADR-006-ptt-transport.md) (OD-06), settle locked-screen use (OD-08) or verified recovery of
 disconnected sessions (OD-13). No database change.
 
+**Update 2026-12-24:** voice now rides on this floor control over Agora ([ADR-084](ADR-084-agora-ptt-voice.md)) when the
+server has an Agora project. Without one the screen stays floor control only, as described here.
+
 **HTTP.** `GET …/rides/{rideId}/speaker` says who has the floor (account, current role, claim time),
 `POST …/speaker/claim` takes it for a UUID control session and `POST …/speaker/release` gives it back with the session and
 fence ([API](../../03-api/development-ride-speaker.md)). The rules are the slot's: one holder per ride, idempotent same-session

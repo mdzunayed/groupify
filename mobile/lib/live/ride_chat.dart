@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../api/api_client.dart';
 import '../api/models.dart';
 import 'chat_queue.dart';
+import 'ride_signals.dart';
 
 export 'chat_queue.dart' show chatText, chatTextLimit;
 
@@ -53,15 +54,24 @@ class RideChat extends ChangeNotifier {
   /// [identity] is the signed-in account. With it, unsent messages are kept in encrypted storage under that account and
   /// ride, so they survive the app being closed; without it they are kept in memory only.
   RideChat({required this.api, required this.communityId, required this.rideId, this.interval = const Duration(seconds: 10),
-    String? identity, ChatQueue? queue, DateTime Function()? clock})
+    String? identity, ChatQueue? queue, this.signals, DateTime Function()? clock})
       : queue = queue ?? (identity == null ? MemoryChatQueue() : ChatQueue.platform()),
         _scope = '${identity ?? 'local'}.$communityId.$rideId',
-        _clock = clock ?? DateTime.now;
+        _clock = clock ?? DateTime.now {
+    _hints = signals?.topics(communityId, rideId).listen((topics) {
+      if (topics.contains(RideTopic.chat) || topics.contains(RideTopic.ride)) unawaited(refresh());
+    });
+  }
 
   final ApiClient api;
   final String communityId;
   final String rideId;
   final Duration interval;
+
+  /// Ride change hints. While they arrive, chat refreshes on each hint and polls only every [hintedInterval].
+  final RideSignalFeed? signals;
+  static const hintedInterval = Duration(seconds: 60);
+  StreamSubscription<Set<RideTopic>>? _hints;
   final ChatQueue queue;
   final String _scope;
   final DateTime Function() _clock;
@@ -191,7 +201,7 @@ class RideChat extends ChangeNotifier {
     messages = failure == null ? List.unmodifiable(result) : const [];
     if (failure == null || failure.kind == ApiFailure.network || failure.kind == ApiFailure.unavailable ||
         failure.kind == ApiFailure.rateLimited) {
-      _timer = Timer(interval, refresh);
+      _timer = Timer(signals?.isLive(rideId) == true ? hintedInterval : interval, refresh);
     }
     _notify();
     if (failure == null) {
@@ -390,6 +400,7 @@ class RideChat extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _timer?.cancel();
+    unawaited(_hints?.cancel());
     super.dispose();
   }
 }

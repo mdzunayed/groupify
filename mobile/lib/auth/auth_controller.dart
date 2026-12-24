@@ -7,6 +7,11 @@ import '../api/api_client.dart';
 import '../api/member_pictures.dart';
 import '../api/models.dart';
 import '../api/ride_names.dart';
+import '../config.dart';
+import '../live/push.dart';
+import '../live/ride_signals.dart';
+import '../live/voice.dart';
+import '../live/voice_agora.dart';
 import 'account_data.dart';
 
 enum AuthStatus { loading, signedOut, signedIn, unavailable }
@@ -26,10 +31,27 @@ const sessionTokenStorage = FlutterSecureStorage(webOptions: WebOptions(useSessi
 
 /// Owns the bearer session: restores it on start, checks it with /v1/auth/session, and revokes it on sign out.
 class AuthController extends ChangeNotifier {
-  AuthController({FlutterSecureStorage? storage, FlutterSecureStorage? accountData, ApiClient? api})
-      : _storage = storage ?? sessionTokenStorage, _accountData = accountData ?? accountDataStorage {
+  /// [signals] makes the ride events socket for a session. By default the app's own client gets the real socket and a
+  /// test's client gets none, so tests never open a connection.
+  ///
+  /// [push] keeps the phone registered for notifications (ADR-083). By default only the app's own client on a build with
+  /// Firebase identifiers gets one.
+  AuthController({FlutterSecureStorage? storage, FlutterSecureStorage? accountData, ApiClient? api,
+    RideSignalFeed Function(String? Function() token)? signals, PushRegistration Function(ApiClient api)? push,
+    VoiceTransport Function()? voice})
+      : _storage = storage ?? sessionTokenStorage, _accountData = accountData ?? accountDataStorage,
+        _makeSignals = signals ?? (api == null ? ((token) => RideSignals(tokenProvider: token)) : null),
+        voiceTransport = voice ?? (api == null && voicePlatform ? AgoraVoiceTransport.new : null) {
     this.api = api ?? ApiClient(tokenProvider: () => _token);
+    final make = push ?? (api == null && pushConfigured ? ((api) => PushRegistration(api: api, messaging: FirebasePushMessaging())) : null);
+    this.push = make?.call(this.api);
   }
+
+  /// Notification registration, or null when this build has none.
+  late final PushRegistration? push;
+
+  /// Makes the push-to-talk voice engine (ADR-084): Agora on phones for the app's own client, none in tests or on the web.
+  final VoiceTransport Function()? voiceTransport;
 
   static const _tokenKey = 'groupify.session';
   static const _accountKey = 'groupify.account';
@@ -46,6 +68,12 @@ class AuthController extends ChangeNotifier {
   SignedOutNotice? notice;
 
   String? get token => _token;
+
+  final RideSignalFeed Function(String? Function() token)? _makeSignals;
+  RideSignalFeed? _signals;
+
+  /// Ride change hints for the signed-in session (ADR-082), or null when there is no session or no socket.
+  RideSignalFeed? get signals => _token == null ? null : (_signals ??= _makeSignals?.call(() => _token));
 
   Future<void> restore() async {
     status = AuthStatus.loading;
@@ -66,6 +94,7 @@ class AuthController extends ChangeNotifier {
       _token = stored;
       status = AuthStatus.signedIn;
       await _remember(account!.accountId);
+      unawaited(push?.start());
     } on ApiException catch (error) {
       if (error.kind == ApiFailure.authentication) {
         // The session was revoked or ran out, possibly because the account was deactivated on another phone.
@@ -94,6 +123,7 @@ class AuthController extends ChangeNotifier {
     notice = null;
     status = AuthStatus.signedIn;
     await _remember(result.account.accountId);
+    unawaited(push?.start());
     notifyListeners();
   }
 
@@ -102,14 +132,21 @@ class AuthController extends ChangeNotifier {
   /// not matter, because this phone no longer holds the token.
   Future<void> signOut() async {
     final current = _token;
+    final device = push?.detach();
     try {
       await _storage.delete(key: _tokenKey);
     } catch (_) {}
     _setSignedOut();
-    if (current != null) unawaited(_revoke(current));
+    if (current != null) {
+      unawaited(_revoke(current, device));
+    } else if (device != null) {
+      unawaited(push!.release(device));
+    }
   }
 
-  Future<void> _revoke(String token) async {
+  Future<void> _revoke(String token, [String? device]) async {
+    // Notifications stop first, while the session can still say which phone to forget.
+    if (device != null) await push?.release(device, session: token);
     try {
       await api.logout(token);
     } catch (_) {
@@ -217,6 +254,13 @@ class AuthController extends ChangeNotifier {
   }
 
   void _setSignedOut() {
+    // A session that ended elsewhere, or an account just closed, cannot tell the server; the phone's token is deleted
+    // instead, so Firebase refuses it and the server forgets it at the next send. Sign out has detached it already.
+    final device = push?.detach();
+    if (device != null) unawaited(push!.release(device));
+    final signals = _signals;
+    if (signals is RideSignals) signals.close();
+    _signals = null;
     _token = null;
     account = null;
     // Other riders' names and pictures are for this account's communities only.

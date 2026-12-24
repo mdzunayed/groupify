@@ -1,5 +1,7 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 
+import { PushNotifierService } from "../push/push-notifier.service";
+import { RideSignalsService } from "../realtime/ride-signals.service";
 import { CommunityAuthorizationService } from "../communities/community-authorization.service";
 import { riderDistanceMetres, type DistanceSample } from "./ride-distance";
 
@@ -8,7 +10,8 @@ type RideRow = { id: string; community_id: string; state: "draft" | RideLifecycl
 
 @Injectable()
 export class RideLifecycleService {
-  constructor(private readonly communities: CommunityAuthorizationService) {}
+  constructor(private readonly communities: CommunityAuthorizationService, @Optional() private readonly signals?: RideSignalsService,
+    @Optional() private readonly push?: PushNotifierService) {}
 
   start(authorization: unknown, communityId: unknown, rideId: unknown): Promise<RideLifecycle> {
     return this.transition(authorization, communityId, rideId, "start");
@@ -19,7 +22,8 @@ export class RideLifecycleService {
   }
 
   private async transition(authorization: unknown, communityId: unknown, rideId: unknown, action: "start" | "end"): Promise<RideLifecycle> {
-    return this.communities.withManagementCapability(authorization, communityId, "manage_rides", async (client, context) => {
+    let startedBy = undefined as string | undefined;
+    const lifecycle = await this.communities.withManagementCapability(authorization, communityId, "manage_rides", async (client, context) => {
       if (typeof rideId !== "string" || rideId.length !== 36 || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rideId)) {
         throw new BadRequestException("Ride id is invalid");
       }
@@ -39,6 +43,7 @@ export class RideLifecycleService {
         `, [ride.id, context.accountId])).rows[0];
         // "Going" only describes a planned ride (ADR-076); once it starts, riders join it instead.
         await client.query("DELETE FROM ride_going WHERE ride_id = $1", [ride.id]);
+        startedBy = context.accountId;
       } else if (action === "end" && ride.state === "active") {
         ride = (await client.query<RideRow>(`
           UPDATE rides SET state = 'completed', ended_at = GREATEST(clock_timestamp(), started_at), ended_by = $2
@@ -51,6 +56,10 @@ export class RideLifecycleService {
       return Object.freeze({ id: ride.id, communityId: ride.community_id, state: ride.state,
         startedAt: ride.started_at.toISOString(), endedAt: ride.ended_at?.toISOString() ?? null });
     });
+    this.signals?.emit(lifecycle.id, "ride");
+    // Only the start itself: starting a ride that already runs changes nothing.
+    if (startedBy) this.push?.notify({ type: "ride_started", communityId: lifecycle.communityId, rideId: lifecycle.id, actorAccountId: startedBy });
+    return lifecycle;
   }
 }
 
