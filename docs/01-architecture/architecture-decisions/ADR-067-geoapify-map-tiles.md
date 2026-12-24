@@ -45,7 +45,7 @@ and the live map keeping its tiles at the fitted zoom. No real Geoapify tile was
 
 **Open.** A check with the real key on Android, iOS and the web; the HTTP Origin filter once the web app has an address;
 road routes and place search from Geoapify; saving road routes on the server (a database change for the owner to
-approve); offline tiles.
+approve); offline tiles (tiles already shown are now kept for 30 days, [ADR-081](ADR-081-offline-routes.md)).
 
 **Reversibility.** The tile service is one URL template and one credit line (`mobile/lib/widgets/map_imagery.dart`).
 Another raster service means changing those two; without a key the app works as it did before.

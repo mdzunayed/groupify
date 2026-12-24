@@ -85,5 +85,6 @@ Records labeled **Proposed** are recommendations for evaluation, not selections 
 | [ADR-078](ADR-078-saved-routes.md) | In review | Saved routes: a rider keeps a route's stops and road under a name, sees them in Profile and plans a later ride on one |
 | [ADR-079](ADR-079-community-invite-codes.md) | In review | Community invite codes, chosen by the owner: Leaders and Co-leaders share an eight-character code that works for seven days, and a rider who enters it joins as a Member |
 | [ADR-080](ADR-080-android-background-location.md) | In review | Location sharing carries on in the background and with the screen off on Android, in a location foreground service with a notification and without background location permission |
+| [ADR-081](ADR-081-offline-routes.md) | In review | Offline routes, chosen by the owner: Ride Details and the live ride show the last ride and route kept on the phone without a connection, and map tiles already shown are kept for 30 days |
 
 The [system architecture](../system-architecture.md), [flows](../flows-and-security.md), [operations](../operations-and-testing.md), and [research/cost model](../research-cost-capacity.md) use these records as their decision register. The owner requested work through the roadmap on separate phase branches for review; that request does not itself approve the proposed decisions.

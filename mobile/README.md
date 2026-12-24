@@ -16,7 +16,7 @@ Screens follow [`design/Groupify app screens-page by page`](../design/Groupify%2
 | 13 Profile | Done: profile picture in Settings (add, change, remove; JPEG or PNG up to 3 MB, cropped to a square by the backend); deactivate or delete the account in Settings on development servers; Saved Routes and Help show "coming soon" |
 | 06 Community details | Done: Leaders and Co-leaders share an invite code (Invite riders); announcements wait for backend support |
 | 08 Create Ride, route planning | Done: title, ride type, date and time or "when the group is ready", destination and breakpoints |
-| 09 Ride details | Done: overview, route, activity, join / leave / start / end; leaders can edit the route before the start |
+| 09 Ride details | Done: overview, route, activity, join / leave / start / end; leaders can edit the route before the start; the last loaded ride and route show without signal. See [Offline routes](#offline-routes) |
 | 10 Live ride | Done: dark map with the route, your shared trail and riders who share; location sharing you switch on, which carries on in the background on Android, waits out a short outage and saves battery while you are stopped; rider positions you choose to see; ride chat that keeps unsent messages until the server confirms them; leave and end. See [Live ride](#live-ride) |
 | 12 SOS | Done: confirm step, SOS Activated screen with confirmed status only, red banner and map marker on the live ride, Resolve for Leaders and Co-leaders. See [SOS](#sos) |
 | 11 PTT | Floor control only, no voice yet: who has the floor, Tap to talk / Tap to stop, Leaders and Co-leaders can interrupt a Member. A development preview. See [PTT](#ptt) |
@@ -72,6 +72,15 @@ motorcycle or a bicycle from the ride type, and the server saves it with the rou
 0.6 seconds, one leg at a time and each leg once while the screen is open, because every leg costs one of the free plan's
 daily credits. Ride Details and the live map then draw the saved road and give distances along it; without a road (no key,
 no connection or no road found) stops are joined by straight lines and distances say so.
+
+### Offline routes
+
+Ride Details and the live ride keep the last ride and route they loaded on the phone, for rides that have not finished, and
+show that copy when Groupify cannot be reached, saying when it was saved
+([ADR-081](../docs/01-architecture/architecture-decisions/ADR-081-offline-routes.md)). Actions wait until the server answers.
+Copies are kept in the account's encrypted store (in memory in the web app) and removed when the ride finishes, after 30
+days, beyond 20 rides, or with the account's other data. Map tiles the phone has shown keep loading offline for 30 days, in up
+to 300 MB; nothing is downloaded ahead of time, so areas never viewed stay blank.
 
 ### Account tools
 

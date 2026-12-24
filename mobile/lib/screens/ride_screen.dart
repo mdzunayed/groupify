@@ -1,13 +1,17 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../api/api_client.dart';
 import '../api/models.dart';
+import '../live/route_cache.dart';
 import '../main.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/formation.dart';
 import '../widgets/member_avatar.dart';
 import '../widgets/motion.dart';
+import '../widgets/offline_notice.dart';
 import '../widgets/ride_art.dart';
 import '../widgets/road_sign.dart';
 import '../widgets/route_line.dart';
@@ -21,9 +25,12 @@ enum _RideTab { overview, participants, route }
 
 /// Ride details (design pages 23–27), with the action that fits the rider's role and the ride's state.
 class RideScreen extends StatefulWidget {
-  const RideScreen({super.key, required this.community, required this.rideId});
+  const RideScreen({super.key, required this.community, required this.rideId, this.routeCache});
   final Community community;
   final String rideId;
+
+  /// Where the ride and its route are kept for offline use; the platform's store by default.
+  final RouteCache? routeCache;
 
   @override
   State<RideScreen> createState() => _RideScreenState();
@@ -43,6 +50,13 @@ class _RideScreenState extends State<RideScreen> {
   bool _busy = false;
   bool _started = false;
 
+  /// When the copy on this phone that is shown was saved; null when the ride came from the server (ADR-081).
+  DateTime? _offlineSince;
+  late final RouteCache _cache = widget.routeCache ?? RouteCache.platform();
+
+  /// Actions wait while one runs, and while only the offline copy is shown.
+  bool get _locked => _busy || _offlineSince != null;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -51,19 +65,32 @@ class _RideScreenState extends State<RideScreen> {
 
   Future<void> _load() async {
     final api = AuthScope.read(context).api;
+    final account = AuthScope.read(context).account?.accountId;
     setState(() { _error = null; _routeError = null; });
+    Map<String, dynamic> rideJson;
     try {
-      final result = await api.ride(widget.community.id, widget.rideId);
+      rideJson = await api.rideJson(widget.community.id, widget.rideId);
+      final result = ApiClient.parseRide(rideJson);
       if (!mounted) return;
-      setState(() { _ride = result.ride; _role = result.role; });
+      setState(() { _ride = result.ride; _role = result.role; _offlineSince = null; });
     } on ApiException catch (error) {
-      if (mounted) setState(() => _error = error);
+      // No answer at all: show the copy this phone kept, if there is one.
+      final copy = error.kind == ApiFailure.network && account != null
+          ? await _cache.read(account, widget.community.id, widget.rideId) : null;
+      if (!mounted) return;
+      if (copy != null) {
+        // Who is riding is not kept on the phone; that section says it could not be loaded.
+        setState(() { _ride = copy.ride; _role = copy.role; _route = copy.route; _offlineSince = copy.savedAt; _ridersError = error; });
+      } else {
+        setState(() => _error = error);
+      }
       return;
     }
     await _loadRiders();
     try {
-      final route = await api.route(widget.community.id, widget.rideId);
-      if (mounted) setState(() => _route = route);
+      final routeJson = await api.routeJson(widget.community.id, widget.rideId);
+      if (mounted) setState(() => _route = RoutePlan.fromJson(routeJson));
+      if (account != null) unawaited(_cache.keep(account, widget.community.id, widget.rideId, ride: rideJson, route: routeJson));
     } on ApiException catch (error) {
       if (mounted) setState(() => _routeError = error);
     }
@@ -185,8 +212,8 @@ class _RideScreenState extends State<RideScreen> {
               onSelected: (value) => value == 'refresh' ? _load() : _command(value),
               itemBuilder: (_) => [
                 const PopupMenuItem(value: 'refresh', child: Text('Refresh')),
-                if (ride?.state == RideState.active && ride!.joined) const PopupMenuItem(value: 'leave', child: Text('Leave ride')),
-                if (ride?.state == RideState.active && role.canManage) const PopupMenuItem(value: 'end', child: Text('End ride')),
+                if (!_locked && ride?.state == RideState.active && ride!.joined) const PopupMenuItem(value: 'leave', child: Text('Leave ride')),
+                if (!_locked && ride?.state == RideState.active && role.canManage) const PopupMenuItem(value: 'end', child: Text('End ride')),
               ],
             ),
           ]),
@@ -197,6 +224,8 @@ class _RideScreenState extends State<RideScreen> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             if (ride == null && _error == null) const InlineState(kind: StateKind.loading, title: 'Loading the ride…'),
             if (ride == null && _error != null) InlineState.forError(_error!, title: 'Ride could not be loaded', onRetry: _load),
+            if (_offlineSince != null) Padding(padding: const EdgeInsets.only(bottom: Space.lg), child: OfflineCopyNotice(
+              savedAt: _offlineSince!, onRetry: _load)),
             if (ride != null) ..._details(ride, role),
           ]),
         )))),
@@ -283,7 +312,7 @@ class _RideScreenState extends State<RideScreen> {
       ],
       ..._formation(ride),
       SubHeading('The route', trailing: _canEditRoute
-          ? TextButton(onPressed: _busy ? null : _editRoute, child: Text(route!.isEmpty ? 'Set the route' : 'Edit the route')) : null),
+          ? TextButton(onPressed: _locked ? null : _editRoute, child: Text(route!.isEmpty ? 'Set the route' : 'Edit the route')) : null),
       const SizedBox(height: Space.sm),
       ..._routeStates(),
       if (route != null) Text(route.isEmpty ? 'No route saved yet'
@@ -416,7 +445,7 @@ class _RideScreenState extends State<RideScreen> {
         Text(route.road != null ? 'Stops in saved order, joined by the road for ${route.road!.mode.label}.'
             : 'Stops in saved order, joined by straight lines.', style: context.type.caption),
       ],
-      if (_canEditRoute) Padding(padding: const EdgeInsets.only(top: Space.lg), child: OutlinedButton.icon(onPressed: _busy ? null : _editRoute,
+      if (_canEditRoute) Padding(padding: const EdgeInsets.only(top: Space.lg), child: OutlinedButton.icon(onPressed: _locked ? null : _editRoute,
         icon: const Icon(Icons.edit_location_alt_outlined), label: Text(route!.isEmpty ? 'Set the route' : 'Edit the route'))),
       // Any rider can keep a route they liked, to plan a later ride on it (ADR-078).
       if (route != null && !route.isEmpty) Padding(padding: const EdgeInsets.only(top: Space.md), child: OutlinedButton.icon(
@@ -456,8 +485,8 @@ class _RideScreenState extends State<RideScreen> {
 
   /// "Can't make it" once the rider is going; before that "I'm going", which is quiet beside Start Ride (design page 27).
   Widget _goingButton(Ride ride, {bool quiet = false}) => ride.going
-      ? OutlinedButton(onPressed: _busy ? null : () => _setGoing(false), child: const FittedBox(child: Text("Can't make it")))
-      : FilledButton(onPressed: _busy ? null : () => _setGoing(true), style: quiet ? GButtons.quiet(context) : null,
+      ? OutlinedButton(onPressed: _locked ? null : () => _setGoing(false), child: const FittedBox(child: Text("Can't make it")))
+      : FilledButton(onPressed: _locked ? null : () => _setGoing(true), style: quiet ? GButtons.quiet(context) : null,
           child: const FittedBox(child: Text("I'm going")));
 
   /// One strong action in every state. A finished ride has no bar: it says so in a note at the top (design page 26).
@@ -467,11 +496,11 @@ class _RideScreenState extends State<RideScreen> {
       RideState.draft when role.canManage => Row(children: [
         Expanded(child: _goingButton(ride, quiet: true)),
         const SizedBox(width: Space.md),
-        Expanded(child: FilledButton(onPressed: _busy ? null : () => _command('start'), child: const FittedBox(child: Text('Start Ride')))),
+        Expanded(child: FilledButton(onPressed: _locked ? null : () => _command('start'), child: const FittedBox(child: Text('Start Ride')))),
       ]),
       RideState.draft => _goingButton(ride),
-      RideState.active when !ride.joined => FilledButton(onPressed: _busy ? null : () => _command('join'), child: const Text('Join Ride')),
-      RideState.active => FilledButton.icon(onPressed: _busy ? null : _openLive, icon: const Icon(Icons.navigation_outlined),
+      RideState.active when !ride.joined => FilledButton(onPressed: _locked ? null : () => _command('join'), child: const Text('Join Ride')),
+      RideState.active => FilledButton.icon(onPressed: _locked ? null : _openLive, icon: const Icon(Icons.navigation_outlined),
         label: const Text('Open Live Ride')),
       RideState.completed => const SizedBox.shrink(),
     };
