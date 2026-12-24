@@ -355,6 +355,14 @@ class ApiClient {
 
   Future<void> deleteSavedRoute(String id) => _send('DELETE', '/v1/me/routes/$id');
 
+  /// Registers this phone's notification token for the signed-in rider (ADR-083).
+  Future<void> registerPushDevice(String pushToken, String platform) =>
+      _send('PUT', '/v1/me/push-device', body: {'token': pushToken, 'platform': platform});
+
+  /// Stops notifications on this phone. [session] lets sign out call it with the session it is about to revoke.
+  Future<void> removePushDevice(String pushToken, {String? session}) =>
+      _send('DELETE', '/v1/me/push-device', body: {'token': pushToken}, token: session);
+
   Future<void> rideCommand(String communityId, String rideId, String action) =>
       _json('POST', '/v1/communities/$communityId/rides/$rideId/$action', body: const {});
 

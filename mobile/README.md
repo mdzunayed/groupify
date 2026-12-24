@@ -73,6 +73,28 @@ motorcycle or a bicycle from the ride type, and the server saves it with the rou
 daily credits. Ride Details and the live map then draw the saved road and give distances along it; without a road (no key,
 no connection or no road found) stops are joined by straight lines and distances say so.
 
+### Live updates and notifications
+
+On phones, the live ride, chat, SOS and PTT screens follow the backend's ride events socket and refresh as soon as something
+changes, polling far less while it is connected
+([ADR-082](../docs/01-architecture/architecture-decisions/ADR-082-ride-signals-websocket.md)). The web app keeps polling,
+because browsers cannot send the session header on a WebSocket.
+
+Notifications while Groupify is closed (an SOS, a ride starting, a new message) come through Firebase Cloud Messaging
+([ADR-083](../docs/01-architecture/architecture-decisions/ADR-083-fcm-push-notifications.md)). Pass the Firebase project's
+app identifiers when you build:
+
+```bash
+flutter run --dart-define=GROUPIFY_API_URL=http://127.0.0.1:3000 \
+  --dart-define=GROUPIFY_FIREBASE_API_KEY=<api key> --dart-define=GROUPIFY_FIREBASE_APP_ID=<app id> \
+  --dart-define=GROUPIFY_FIREBASE_PROJECT_ID=<project id> --dart-define=GROUPIFY_FIREBASE_SENDER_ID=<sender id>
+```
+
+They identify the app to Firebase and ship inside it; restrict the API key to Firebase Cloud Messaging in Google Cloud and
+never commit them. The server's service account key never goes in the app. Without all four the app asks for no notification
+permission. After sign in it asks once, registers the phone, and unregisters it on sign out. Android shows the channels
+"SOS alerts", "Rides" and "Ride chat" so riders can silence chat and keep SOS.
+
 ### Offline routes
 
 Ride Details and the live ride keep the last ride and route they loaded on the phone, for rides that have not finished, and

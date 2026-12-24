@@ -32,3 +32,16 @@ const geoapifyKey = String.fromEnvironment('GROUPIFY_GEOAPIFY_KEY');
 /// servers that set GROUPIFY_DEV_ACCOUNT_LIFECYCLE_ENABLED=true (deletion also needs GROUPIFY_DEV_ACCOUNT_ERASURE_ENABLED=true),
 /// so the controls stay hidden unless the build passes --dart-define=GROUPIFY_DEV_ACCOUNT_LIFECYCLE=true.
 const accountLifecycle = bool.fromEnvironment('GROUPIFY_DEV_ACCOUNT_LIFECYCLE');
+
+/// Firebase identifiers for notifications while Groupify is closed (ADR-083), from the Firebase project's Android or iOS
+/// app. They identify the app to Firebase and ship inside it like any client identifier; restrict the API key to
+/// Firebase Cloud Messaging in Google Cloud. The server's service account key never goes here. Without all four, the app
+/// asks for no notification permission and registers nothing.
+const firebaseApiKey = String.fromEnvironment('GROUPIFY_FIREBASE_API_KEY');
+const firebaseAppId = String.fromEnvironment('GROUPIFY_FIREBASE_APP_ID');
+const firebaseProjectId = String.fromEnvironment('GROUPIFY_FIREBASE_PROJECT_ID');
+const firebaseSenderId = String.fromEnvironment('GROUPIFY_FIREBASE_SENDER_ID');
+
+/// Whether this build can receive notifications: phones only, with every Firebase identifier set.
+bool get pushConfigured => !kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS) &&
+    firebaseApiKey.isNotEmpty && firebaseAppId.isNotEmpty && firebaseProjectId.isNotEmpty && firebaseSenderId.isNotEmpty;

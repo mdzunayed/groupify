@@ -1,8 +1,9 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException, Optional, ServiceUnavailableException } from "@nestjs/common";
 
 import { CommunityAuthorizationService } from "../communities/community-authorization.service";
+import { PushNotifierService } from "../push/push-notifier.service";
 import { RideSignalsService } from "../realtime/ride-signals.service";
-import { ActiveRideAuthorizationService } from "./active-ride-authorization.service";
+import { ActiveRideAuthorizationService, type AuthorizedActiveRide } from "./active-ride-authorization.service";
 
 type EmergencyRow = { id: string; ride_id: string; triggered_by: string; request_key: string;
   triggered_at: Date; resolved_by: string | null; resolved_at: Date | null; location_sample_id: string | null;
@@ -29,11 +30,12 @@ function output(row: EmergencyRow): RideEmergencyRecord {
 @Injectable()
 export class RideEmergencyLedgerService {
   constructor(private readonly activeRides: ActiveRideAuthorizationService,
-    private readonly communities: CommunityAuthorizationService, @Optional() private readonly signals?: RideSignalsService) {}
+    private readonly communities: CommunityAuthorizationService, @Optional() private readonly signals?: RideSignalsService,
+    @Optional() private readonly push?: PushNotifierService) {}
 
   async activate(authorization: unknown, communityId: unknown, rideId: unknown, requestKey: unknown): Promise<RideEmergencyRecord> {
     const selectedKey = identifier(requestKey);
-    let fresh = undefined as string | undefined;
+    let fresh = undefined as AuthorizedActiveRide | undefined;
     const record = await this.activeRides.withParticipant(authorization, communityId, rideId, async (client, context) => {
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
         [JSON.stringify(["sos", context.rideId, context.accountId, selectedKey])]);
@@ -71,11 +73,14 @@ export class RideEmergencyLedgerService {
         INSERT INTO ride_emergency_recipients (emergency_id, ride_id, account_id)
         SELECT $1, $2, eligible.account_id FROM eligible
       `, [created.id, context.rideId, context.communityId, context.accountId]);
-      fresh = context.rideId;
+      fresh = context;
       return output(created);
     });
     // Only a new SOS: a retried request key changes nothing.
-    if (fresh) this.signals?.emit(fresh, "sos");
+    if (fresh) {
+      this.signals?.emit(fresh.rideId, "sos");
+      this.push?.notify({ type: "sos", communityId: fresh.communityId, rideId: fresh.rideId, actorAccountId: fresh.accountId });
+    }
     return record;
   }
 

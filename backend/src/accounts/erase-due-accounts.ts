@@ -100,6 +100,7 @@ export async function eraseDueAccount(candidate: Candidate, identity: Developmen
     await client.query("DELETE FROM ride_location_consents WHERE account_id = $1", [accountId]);
     await client.query("DELETE FROM ride_chat_recipients WHERE account_id = $1", [accountId]);
     await client.query("DELETE FROM ride_emergency_recipients WHERE account_id = $1", [accountId]);
+    await client.query("DELETE FROM push_devices WHERE account_id = $1", [accountId]);
     await client.query(`INSERT INTO ride_participants(ride_id, account_id, first_joined_at, joined_at, left_at, distance_m)
       SELECT ride_id, $2, first_joined_at, joined_at, left_at, distance_m FROM ride_participants WHERE account_id = $1`,
     [accountId, tombstone]);

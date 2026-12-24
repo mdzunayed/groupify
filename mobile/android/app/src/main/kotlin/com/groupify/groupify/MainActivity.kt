@@ -1,6 +1,8 @@
 package com.groupify.groupify
 
 import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.pm.PackageManager
 import android.os.Build
 import io.flutter.embedding.android.FlutterActivity
@@ -12,6 +14,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        createNotificationChannels()
         // Android 13 and later ask before an app shows notifications, including the one that says the location is being
         // shared while Groupify is in the background (ADR-080). Sharing works without it; the notification is then hidden.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "groupify/notifications").setMethodCallHandler { call, result ->
@@ -31,6 +34,26 @@ class MainActivity : FlutterActivity() {
             pendingNotificationAnswer = result
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFICATION_REQUEST)
         }
+    }
+
+    /**
+     * The channels the backend names in its notifications (ADR-083), so riders can silence chat without silencing SOS.
+     * Creating a channel that exists changes nothing.
+     */
+    private fun createNotificationChannels() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        manager.createNotificationChannels(listOf(
+            NotificationChannel("sos", "SOS alerts", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "A rider on your ride needs help."
+            },
+            NotificationChannel("rides", "Rides", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "A ride in your community has started."
+            },
+            NotificationChannel("chat", "Ride chat", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "New messages on a ride you are on."
+            },
+        ))
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {

@@ -7,6 +7,8 @@ import '../api/api_client.dart';
 import '../api/member_pictures.dart';
 import '../api/models.dart';
 import '../api/ride_names.dart';
+import '../config.dart';
+import '../live/push.dart';
 import '../live/ride_signals.dart';
 import 'account_data.dart';
 
@@ -29,12 +31,20 @@ const sessionTokenStorage = FlutterSecureStorage(webOptions: WebOptions(useSessi
 class AuthController extends ChangeNotifier {
   /// [signals] makes the ride events socket for a session. By default the app's own client gets the real socket and a
   /// test's client gets none, so tests never open a connection.
+  ///
+  /// [push] keeps the phone registered for notifications (ADR-083). By default only the app's own client on a build with
+  /// Firebase identifiers gets one.
   AuthController({FlutterSecureStorage? storage, FlutterSecureStorage? accountData, ApiClient? api,
-    RideSignalFeed Function(String? Function() token)? signals})
+    RideSignalFeed Function(String? Function() token)? signals, PushRegistration Function(ApiClient api)? push})
       : _storage = storage ?? sessionTokenStorage, _accountData = accountData ?? accountDataStorage,
         _makeSignals = signals ?? (api == null ? ((token) => RideSignals(tokenProvider: token)) : null) {
     this.api = api ?? ApiClient(tokenProvider: () => _token);
+    final make = push ?? (api == null && pushConfigured ? ((api) => PushRegistration(api: api, messaging: FirebasePushMessaging())) : null);
+    this.push = make?.call(this.api);
   }
+
+  /// Notification registration, or null when this build has none.
+  late final PushRegistration? push;
 
   static const _tokenKey = 'groupify.session';
   static const _accountKey = 'groupify.account';
@@ -77,6 +87,7 @@ class AuthController extends ChangeNotifier {
       _token = stored;
       status = AuthStatus.signedIn;
       await _remember(account!.accountId);
+      unawaited(push?.start());
     } on ApiException catch (error) {
       if (error.kind == ApiFailure.authentication) {
         // The session was revoked or ran out, possibly because the account was deactivated on another phone.
@@ -105,6 +116,7 @@ class AuthController extends ChangeNotifier {
     notice = null;
     status = AuthStatus.signedIn;
     await _remember(result.account.accountId);
+    unawaited(push?.start());
     notifyListeners();
   }
 
@@ -113,14 +125,21 @@ class AuthController extends ChangeNotifier {
   /// not matter, because this phone no longer holds the token.
   Future<void> signOut() async {
     final current = _token;
+    final device = push?.detach();
     try {
       await _storage.delete(key: _tokenKey);
     } catch (_) {}
     _setSignedOut();
-    if (current != null) unawaited(_revoke(current));
+    if (current != null) {
+      unawaited(_revoke(current, device));
+    } else if (device != null) {
+      unawaited(push!.release(device));
+    }
   }
 
-  Future<void> _revoke(String token) async {
+  Future<void> _revoke(String token, [String? device]) async {
+    // Notifications stop first, while the session can still say which phone to forget.
+    if (device != null) await push?.release(device, session: token);
     try {
       await api.logout(token);
     } catch (_) {
@@ -228,6 +247,10 @@ class AuthController extends ChangeNotifier {
   }
 
   void _setSignedOut() {
+    // A session that ended elsewhere, or an account just closed, cannot tell the server; the phone's token is deleted
+    // instead, so Firebase refuses it and the server forgets it at the next send. Sign out has detached it already.
+    final device = push?.detach();
+    if (device != null) unawaited(push!.release(device));
     final signals = _signals;
     if (signals is RideSignals) signals.close();
     _signals = null;

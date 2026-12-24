@@ -70,6 +70,11 @@ The app's [ride events socket](../docs/03-api/websocket.md) at `/v1/events` send
 chat, positions, SOS, the floor or the ride changed ([ADR-082](../docs/01-architecture/architecture-decisions/ADR-082-ride-signals-websocket.md)).
 It is on in every environment; set `GROUPIFY_WS_ENABLED=false` to turn it off.
 
+[Notifications](../docs/03-api/push-devices.md) for an SOS, a ride starting or a new chat message reach riders whose app is
+closed through Firebase Cloud Messaging ([ADR-083](../docs/01-architecture/architecture-decisions/ADR-083-fcm-push-notifications.md)).
+Set `GROUPIFY_FCM_PROJECT_ID` and `GROUPIFY_FCM_SERVICE_ACCOUNT_FILE` (the path of the Firebase service account's JSON key,
+kept on the server and never committed). Without them phones can still register, and nothing is sent.
+
 Development authentication uses MongoDB account documents, password hashes, fixed test OTP challenges and revocable sessions. It is disabled in production. See [configuration and evidence](../docs/authentication-backend.md).
 
 ## Local development

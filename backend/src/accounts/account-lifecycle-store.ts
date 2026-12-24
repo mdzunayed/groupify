@@ -56,6 +56,8 @@ export class AccountLifecycleStore {
         RETURNING id, state, deletion_cycle_id, deletion_requested_at, recovery_until
       `, [row.id]);
       const accepted = cycle(updated.rows[0]);
+      // A deactivated account gets no notifications; signing in again registers the phone again.
+      await client.query("DELETE FROM push_devices WHERE account_id = $1", [accepted.accountId]);
       if (requestErasure) await client.query(`INSERT INTO account_erasure_jobs
         (account_id, cycle_id, requested_at, due_at) VALUES ($1, $2, $3, $4)`,
       [accepted.accountId, accepted.cycleId, accepted.requestedAt, accepted.recoveryUntil]);

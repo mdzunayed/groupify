@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import type { Client } from "pg";
 
+import { PushNotifierService } from "../push/push-notifier.service";
 import { RideSignalsService } from "../realtime/ride-signals.service";
 import { ActiveRideAuthorizationService, type AuthorizedActiveRide } from "../rides/active-ride-authorization.service";
 
@@ -55,7 +56,8 @@ function messageIds(value: unknown): string[] {
 
 @Injectable()
 export class RideChatService {
-  constructor(private readonly activeRides: ActiveRideAuthorizationService, @Optional() private readonly signals?: RideSignalsService) {}
+  constructor(private readonly activeRides: ActiveRideAuthorizationService, @Optional() private readonly signals?: RideSignalsService,
+    @Optional() private readonly push?: PushNotifierService) {}
 
   send(authorization: unknown, communityId: unknown, rideId: unknown, requestKey: unknown, body: unknown): Promise<RideChatMessage> {
     return this.write(authorization, communityId, rideId, requestKey, body, "text");
@@ -105,7 +107,10 @@ export class RideChatService {
       return output(row, context.accountId);
     });
     // After commit, and only for a new message: a retried request key changes nothing.
-    if (created) this.signals?.emit(created.rideId, "chat");
+    if (created) {
+      this.signals?.emit(created.rideId, "chat");
+      this.push?.notify({ type: "chat", communityId: created.communityId, rideId: created.rideId, actorAccountId: created.accountId });
+    }
     return message;
   }
 
