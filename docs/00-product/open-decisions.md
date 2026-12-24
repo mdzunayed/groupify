@@ -36,6 +36,8 @@ Every question in the tables is an **Open question**. None is an approved produc
 
 ## Resolved decisions
 
+**Approved invite codes — OD-14 partially resolved on 2026-12-24.** Asked how a rider joins someone else's community, the owner chose "Invite code": a Leader or Co-leader shares a code and a rider who enters it joins as a Member at once, without an approval step. The answer approved the new invite table. Join requests, invite links, member removal, leaving, role changes and succession remain open. See [ADR-079](../01-architecture/architecture-decisions/ADR-079-community-invite-codes.md).
+
 **Approved design-implementation recommendations — OD-19 partially resolved, OD-04/OD-18/OD-20 direction set on 2026-12-15.** Shown the per-page designs and the ten conflicts in the [design implementation plan](../05-development/design-implementation-plan.md#1-decisions-needed-before-the-affected-pages), the owner approved every recommendation (D1–D10):
 - **D1** Montserrat replaces Inter as the app typeface.
 - **D2** Keep username/password plus test OTP in the design's layout; phone/SMS OTP waits for an approved provider (OD-04).

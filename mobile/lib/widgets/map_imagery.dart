@@ -48,9 +48,22 @@ MapImagery? debugMapImagery;
 /// and make no tile request.
 MapImagery? get mapImagery => debugMapImagery ?? MapImagery.fromKey(geoapifyKey);
 
-/// Geoapify tiles in [style], sharp on high-density screens.
+/// How long the tiles this phone has already shown keep loading without asking Geoapify again, so a map opened without
+/// signal still shows the places the rider looked at (ADR-081). Nothing is downloaded ahead of time.
+const offlineTileAge = Duration(days: 30);
+
+/// The most room the kept tiles may take on the phone.
+const offlineTileBytes = 300 * 1024 * 1024;
+
+/// flutter_map's own tile store, keeping tiles for [offlineTileAge] whatever the response's cache headers say. Without
+/// this a tile past its headers' age is asked for again, and offline it would not show at all.
+MapCachingProvider get mapTileCache =>
+    BuiltInMapCachingProvider.getOrCreateInstance(overrideFreshAge: offlineTileAge, maxCacheSize: offlineTileBytes);
+
+/// Geoapify tiles in [style], sharp on high-density screens, and kept on the phone for offline use.
 TileLayer mapTileLayer(BuildContext context, MapImagery imagery, MapStyle style) => TileLayer(
   urlTemplate: imagery.urlTemplate(style),
+  tileProvider: NetworkTileProvider(cachingProvider: mapTileCache),
   userAgentPackageName: 'com.groupify.groupify',
   retinaMode: RetinaMode.isHighDensity(context),
   maxNativeZoom: 20,

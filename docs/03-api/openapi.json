@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Groupify development HTTP API",
-    "version": "0.20.0",
+    "version": "0.21.0",
     "description": "Development API: MongoDB account authentication and PostgreSQL/PostGIS ride and location workflows. Fixed test OTP 222222 and local account authentication are enabled only with explicit development/test configuration."
   },
   "security": [],
@@ -41,6 +41,211 @@
     }
   ],
   "paths": {
+    "/v1/communities/{communityId}/invite": {
+      "get": {
+        "operationId": "readCommunityInvite",
+        "tags": [
+          "Communities"
+        ],
+        "summary": "Read the community's live invite code",
+        "description": "Requires current verified development session, active mapped account and current Leader or Co-leader membership (manage_invitations) of a community that is not archived (ADR-079). Returns the code while it works, or null when there is none or it has expired or been turned off. No query parameters or body.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/CommunityInviteState"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createCommunityInvite",
+        "tags": [
+          "Communities"
+        ],
+        "summary": "Make a new invite code",
+        "description": "Requires current verified development session, active mapped account and current Leader or Co-leader membership (manage_invitations) of a community that is not archived (ADR-079). Makes a new eight-character code that works for seven days and turns off the community's previous code. Riders who joined with an earlier code stay members. No query parameters or body.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "$ref": "#/components/responses/CommunityInvite"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "revokeCommunityInvite",
+        "tags": [
+          "Communities"
+        ],
+        "summary": "Turn off the invite code",
+        "description": "Requires current verified development session, active mapped account and current Leader or Co-leader membership (manage_invitations) of a community that is not archived (ADR-079). Turns off the live code, if any; riders who joined with it stay members. No query parameters or body.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "communityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No live invite code remains",
+            "headers": {
+              "X-Request-Id": {
+                "required": true,
+                "schema": {
+                  "$ref": "#/components/schemas/RequestId"
+                }
+              },
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
+    "/v1/invites/join": {
+      "post": {
+        "operationId": "joinCommunityWithInvite",
+        "tags": [
+          "Communities"
+        ],
+        "summary": "Join a community with its invite code",
+        "description": "Requires current verified development session and active mapped account. Case, spaces and dashes in the code are ignored. A live code adds the caller as a Member at once; a caller who is already a member gets the community back with alreadyMember true and an unchanged role. An unknown, expired or turned-off code, or one whose community is archived, gives 404 without saying which. After 10 such failures in 15 minutes the account gets 429 until the window passes (ADR-079). No query parameters.",
+        "security": [
+          {
+            "DevelopmentBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommunityInviteJoin"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/CommunityJoined"
+          },
+          "400": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "401": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "403": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "404": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "415": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "429": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "503": {
+            "$ref": "#/components/responses/HttpError"
+          },
+          "default": {
+            "$ref": "#/components/responses/HttpError"
+          }
+        }
+      }
+    },
     "/health/live": {
       "get": {
         "operationId": "getLiveness",
@@ -3656,6 +3861,102 @@
   },
   "components": {
     "schemas": {
+      "CommunityInvite": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "expiresAt"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8}$",
+            "description": "Eight characters without 0, O, 1 or I. Apps may show it as two groups of four."
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CommunityInviteState": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "invite"
+        ],
+        "properties": {
+          "invite": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "code",
+              "expiresAt"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "pattern": "^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8}$",
+                "description": "Eight characters without 0, O, 1 or I. Apps may show it as two groups of four."
+              },
+              "expiresAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "nullable": true,
+            "description": "The live code, or null."
+          }
+        }
+      },
+      "CommunityInviteJoin": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 32,
+            "description": "The code as typed; case, spaces and dashes are ignored."
+          }
+        }
+      },
+      "CommunityJoined": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "role",
+          "alreadyMember"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "Leader",
+              "Co-leader",
+              "Member"
+            ],
+            "description": "The caller's role at commit: Member after a new join."
+          },
+          "alreadyMember": {
+            "type": "boolean"
+          }
+        }
+      },
       "RequestId": {
         "type": "string",
         "format": "uuid",
@@ -6069,6 +6370,87 @@
       }
     },
     "responses": {
+      "CommunityInvite": {
+        "description": "The community's new invite code.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/CommunityInvite"
+            }
+          }
+        }
+      },
+      "CommunityInviteState": {
+        "description": "The community's live invite code, or null.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/CommunityInviteState"
+            }
+          }
+        }
+      },
+      "CommunityJoined": {
+        "description": "The community the caller is now a member of.",
+        "headers": {
+          "X-Request-Id": {
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RequestId"
+            }
+          },
+          "Cache-Control": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "no-store"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/CommunityJoined"
+            }
+          }
+        }
+      },
       "Healthy": {
         "description": "The process can serve requests (liveness), or every readiness condition passed.",
         "headers": {

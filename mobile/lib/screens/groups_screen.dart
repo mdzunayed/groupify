@@ -7,6 +7,7 @@ import '../main.dart';
 import '../theme.dart';
 import '../widgets/motion.dart';
 import '../widgets/common.dart';
+import '../widgets/invite_sheets.dart';
 import '../widgets/ride_art.dart';
 import '../widgets/road_sign.dart';
 import 'community_screen.dart';
@@ -90,6 +91,18 @@ class _GroupsScreenState extends State<GroupsScreen> {
     await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => CommunityScreen(community: created, startCreating: true)));
   }
 
+  /// "Join with a code" (ADR-079): adds the community the code belongs to and opens it.
+  Future<void> _join() async {
+    final joined = await showJoinSheet(context);
+    if (joined == null || !mounted) return;
+    final community = joined.community;
+    final known = _communities?.where((c) => c.id == community.id).firstOrNull;
+    if (known == null) setState(() => _communities = [...?_communities, community]);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(joined.alreadyMember
+        ? 'You are already in ${community.name}.' : 'You joined ${community.name}.')));
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => CommunityScreen(community: known ?? community)));
+  }
+
   @override
   Widget build(BuildContext context) {
     final communities = _communities;
@@ -101,13 +114,16 @@ class _GroupsScreenState extends State<GroupsScreen> {
       ScreenTitle('Groups', actions: [
         HeaderIcon(icon: _searching ? Icons.close : Icons.search, label: _searching ? 'Close search' : 'Search groups',
           onPressed: communities == null ? null : () => setState(() { _searching = !_searching; _query = ''; })),
+        HeaderIcon(icon: Icons.group_add_outlined, label: 'Join with a code', onPressed: communities == null ? null : _join),
         HeaderIcon(icon: Icons.add, label: 'Create a community', onPressed: communities == null ? null : _create),
       ]),
       SegmentTabs<_GroupsTab>(value: _tab, onChanged: (tab) => setState(() => _tab = tab),
         options: const [(_GroupsTab.mine, 'My Communities'), (_GroupsTab.discover, 'Discover')]),
       if (_tab == _GroupsTab.discover) ...[
-        // There is no community search yet (design page 18): say so, and offer the way forward that does exist.
+        // There is no community search yet (design page 18): say so, and offer the ways forward that do exist.
         const _DiscoverSoon(),
+        FilledButton.icon(onPressed: communities == null ? null : _join, icon: const Icon(Icons.group_add_outlined),
+          label: const Text('Join with a code')),
         OutlinedButton(onPressed: communities == null ? null : _create, style: GButtons.outlinedText(context,
           minimumSize: const Size.fromHeight(56)), child: const Text('Create a community')),
       ] else ...[
@@ -119,6 +135,9 @@ class _GroupsScreenState extends State<GroupsScreen> {
         if (communities != null && communities.isEmpty)
           InlineState(icon: Icons.groups_outlined, title: 'Start your first community',
             message: 'Name your group to plan rides together. You will lead it.', actionLabel: 'Create', onAction: _create),
+        if (communities != null && communities.isEmpty)
+          OutlinedButton.icon(onPressed: _join, icon: const Icon(Icons.group_add_outlined), label: const Text('Have a code? Join a community'),
+            style: GButtons.outlinedText(context, minimumSize: const Size.fromHeight(56))),
         if (visible.isNotEmpty) Column(children: [
           for (final community in visible) Padding(padding: const EdgeInsets.only(bottom: Space.md), child: _CommunityRow(
             community: community, onTap: () =>

@@ -5,6 +5,7 @@ import '../api/models.dart';
 import '../main.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/invite_sheets.dart';
 import '../widgets/member_avatar.dart';
 import '../widgets/motion.dart';
 import '../widgets/ride_art.dart';
@@ -105,6 +106,9 @@ class _CommunityScreenState extends State<CommunityScreen> {
     }
   }
 
+  /// Leaders and Co-leaders share the community's invite code (ADR-079).
+  Future<void> _invite() => showInviteSheet(context, community: widget.community);
+
   Future<void> _editDescription() async {
     final saved = await showModalBottomSheet<String?>(context: context, isScrollControlled: true, useSafeArea: true,
       sheetAnimationStyle: Motion.sheetFor(context),
@@ -160,9 +164,10 @@ class _CommunityScreenState extends State<CommunityScreen> {
         icon: const Icon(Icons.more_vert, color: Colors.white),
         // The same dark glass disc as Back over the art (RoundIcon).
         style: IconButton.styleFrom(backgroundColor: AppColors.night.withValues(alpha: 0.55), minimumSize: const Size(44, 44)),
-        onSelected: (value) => switch (value) { 'plan' => _createRide(), 'describe' => _editDescription(), _ => _load() },
+        onSelected: (value) => switch (value) { 'plan' => _createRide(), 'invite' => _invite(), 'describe' => _editDescription(), _ => _load() },
         itemBuilder: (_) => [
           if (role.canManage) const PopupMenuItem(value: 'plan', child: Text('Plan a ride')),
+          if (role.canManage) const PopupMenuItem(value: 'invite', child: Text('Invite riders')),
           if (role.canManage) PopupMenuItem(value: 'describe', child: Text(_description == null ? 'Add a description' : 'Edit description')),
           const PopupMenuItem(value: 'refresh', child: Text('Refresh')),
         ],
@@ -192,7 +197,12 @@ class _CommunityScreenState extends State<CommunityScreen> {
               : 'Rides your leaders plan show up here. Join a live ride to ride together.'), style: AppText.body.copyWith(fontSize: 14)),
           const SizedBox(height: Space.lg),
           role.canManage
-              ? OutlinedButton.icon(onPressed: _createRide, icon: const Icon(Icons.add), label: const Text('Plan Ride'))
+              ? Row(children: [
+                  Expanded(child: OutlinedButton.icon(onPressed: _createRide, icon: const Icon(Icons.add), label: const Text('Plan Ride'))),
+                  const SizedBox(width: Space.sm),
+                  Expanded(child: OutlinedButton.icon(onPressed: _invite, icon: const Icon(Icons.group_add_outlined),
+                    label: const Text('Invite riders'))),
+                ])
               : OutlinedButton.icon(onPressed: () => setState(() => _tab = _CommunityTab.past), icon: const Icon(Icons.history),
                   label: const Text('My Rides')),
           const SizedBox(height: Space.lg),
@@ -287,6 +297,10 @@ class _CommunityScreenState extends State<CommunityScreen> {
         InlineState.forError(_membersError!, title: 'Members could not be loaded', onRetry: _loadMembers),
       for (final member in members ?? const <Member>[])
         MemberRow(communityId: widget.community.id, member: member, you: member.accountId == me),
+      // A leader alone in their community is shown how riders get in.
+      if (members != null && members.length <= 1 && (_role ?? widget.community.role).canManage) Padding(
+        padding: const EdgeInsets.only(top: Space.md), child: InlineState(icon: Icons.group_add_outlined, title: 'Bring your riders in',
+          message: 'Share an invite code. Riders who enter it join as Members.', actionLabel: 'Invite', onAction: _invite)),
       if (_membersError != null && members != null) Padding(padding: const EdgeInsets.only(top: Space.sm),
         child: Text(_membersError!.message, style: context.type.muted.copyWith(color: context.colors.dangerText))),
       if (_membersCursor != null) Padding(padding: const EdgeInsets.only(top: Space.md), child: OutlinedButton(

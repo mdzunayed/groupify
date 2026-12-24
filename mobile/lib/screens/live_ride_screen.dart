@@ -17,6 +17,7 @@ import '../live/navigation.dart';
 import '../live/ptt.dart';
 import '../live/ride_chat.dart';
 import '../live/rider_positions.dart';
+import '../live/route_cache.dart';
 import '../live/sos.dart';
 import '../main.dart';
 import '../theme.dart';
@@ -42,9 +43,12 @@ enum LiveRideExit { left, ended }
 /// and SOS status stop when the screen closes or the app leaves the foreground.
 class LiveRideScreen extends StatefulWidget {
   const LiveRideScreen({super.key, required this.community, required this.rideId, this.positionSource, this.sosStore,
-    this.locationQueue, this.chatQueue, this.openSos = false, this.openPtt = false});
+    this.locationQueue, this.chatQueue, this.routeCache, this.openSos = false, this.openPtt = false});
   final Community community;
   final String rideId;
+
+  /// Where the ride and its route are kept for offline use (ADR-081): this platform's store, unless a test supplies one.
+  final RouteCache? routeCache;
 
   /// Where this phone's readings come from: the device, unless a test supplies a source.
   final PositionSource? positionSource;
@@ -94,6 +98,9 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
   /// Why the ride is no longer open to this rider (it ended, or they are no longer on it).
   String? _closed;
   String? _notice;
+
+  /// Whether the ride and route on screen are the copy kept on this phone (ADR-081).
+  bool _offlineCopy = false;
   _LiveTab _tab = _LiveTab.navigation;
   bool _expanded = true;
   bool _follow = true;
@@ -175,15 +182,34 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
 
   Future<void> _load() async {
     setState(() => _error = null);
+    final cache = widget.routeCache ?? RouteCache.platform();
+    Map<String, dynamic> rideJson;
     try {
       if (_api.appAccountId == null) await _api.bootstrap();
       // Without a signed-in account record, the ride account scopes the pending SOS instead.
       if (_signedIn == null) await _sos.start(_api.appAccountId!);
-      final result = await _api.ride(_c, _r);
+      rideJson = await _api.rideJson(_c, _r);
+      final result = ApiClient.parseRide(rideJson);
       if (!mounted) return;
-      setState(() { _ride = result.ride; _role = result.role; });
+      setState(() { _ride = result.ride; _role = result.role; if (_offlineCopy) { _offlineCopy = false; _notice = null; } });
     } on ApiException catch (error) {
-      if (mounted) setState(() => _error = error);
+      // No answer at all: the map shows the ride and route this phone kept (ADR-081), and polling tries the server again.
+      final copy = error.kind == ApiFailure.network && _signedIn != null ? await cache.read(_signedIn!, _c, _r) : null;
+      if (!mounted) return;
+      if (copy == null) {
+        setState(() => _error = error);
+        return;
+      }
+      setState(() {
+        _offlineCopy = true;
+        _ride = copy.ride;
+        _role = copy.role;
+        _route = copy.route;
+        _routeUnavailable = false;
+        _notice = 'Offline: this is the ride and route saved on this phone at ${clockTime(copy.savedAt)}. '
+          'Groupify keeps trying to reach the server.';
+      });
+      _fitContent();
       return;
     }
     unawaited(_names.refresh(_api, _c, _r));
@@ -196,10 +222,11 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
       WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _onPtt(); });
     }
     try {
-      final route = await _api.route(_c, _r);
+      final routeJson = await _api.routeJson(_c, _r);
       if (!mounted) return;
-      setState(() { _route = route; _routeUnavailable = false; });
+      setState(() { _route = RoutePlan.fromJson(routeJson); _routeUnavailable = false; });
       _fitContent();
+      if (_signedIn != null) unawaited(cache.keep(_signedIn!, _c, _r, ride: rideJson, route: routeJson));
     } on ApiException {
       if (mounted) setState(() => _routeUnavailable = true);
     }
@@ -207,6 +234,8 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
 
   Future<void> _refreshRide() async {
     if (_closed != null) return;
+    // Back online after showing the copy on this phone: load everything again.
+    if (_offlineCopy) return _load();
     try {
       final result = await _api.ride(_c, _r);
       if (!mounted) return;
@@ -243,13 +272,24 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
   void _onHide() {
     final wasSharing = _sharing.active;
     final wasShowing = _riders.visible;
-    unawaited(_sharing.stop());
+    // On Android the location carries on in a foreground service with a notification (ADR-080); elsewhere it stops.
+    final keepSharing = wasSharing && _sharing.source.background;
+    if (keepSharing) {
+      _sharing.enterBackground();
+    } else {
+      unawaited(_sharing.stop());
+    }
     _riders.hide();
     _chat.close();
     _sos.pause();
     _poll?.cancel();
     _keepAwake(false);
     if (!mounted || (!wasSharing && !wasShowing)) return;
+    if (keepSharing) {
+      setState(() => _notice = 'Your location kept being shared while Groupify was in the background.'
+        '${wasShowing ? ' Rider positions were cleared.' : ''}');
+      return;
+    }
     final what = [
       if (wasSharing) 'Location sharing stopped',
       if (wasShowing) '${wasSharing ? 'rider' : 'Rider'} positions were cleared',
@@ -259,6 +299,7 @@ class _LiveRideScreenState extends State<LiveRideScreen> {
 
   void _onShow() {
     if (_closed != null) return;
+    _sharing.enterForeground();
     _keepAwake(true);
     _startPolling();
     _sos.resume();

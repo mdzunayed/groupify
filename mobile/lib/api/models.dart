@@ -52,6 +52,22 @@ class Community {
     role: parseRole(json['role']), memberCount: (json['memberCount'] as num?)?.toInt(), description: json['description'] as String?);
 }
 
+/// A community's invite code (ADR-079): eight characters a Leader or Co-leader shares, working until [expiresAt].
+class Invite {
+  Invite({required this.code, required this.expiresAt});
+  final String code;
+  final DateTime expiresAt;
+
+  /// The code in two groups of four, as riders read and type it: 7K4Q-M2XP.
+  String get display => code.length == 8 ? '${code.substring(0, 4)}-${code.substring(4)}' : code;
+
+  factory Invite.fromJson(Map<String, dynamic> json) {
+    final code = json['code'] as String;
+    if (!RegExp(r'^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8}$').hasMatch(code)) throw const FormatException('Invite code');
+    return Invite(code: code, expiresAt: DateTime.parse(json['expiresAt'] as String).toLocal());
+  }
+}
+
 /// A community member as the other members see them (ADR-073): the name and picture from the rider's own profile.
 class Member {
   Member({required this.accountId, required this.displayName, required this.role, this.photoDigest});

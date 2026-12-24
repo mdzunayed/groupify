@@ -121,6 +121,8 @@ export async function eraseDueAccount(candidate: Candidate, identity: Developmen
       started_by = CASE WHEN started_by = $1 THEN $2 ELSE started_by END,
       ended_by = CASE WHEN ended_by = $1 THEN $2 ELSE ended_by END
       WHERE created_by = $1 OR started_by = $1 OR ended_by = $1`, [accountId, tombstone]);
+    // Codes the rider made stop working; riders who joined with them stay (ADR-079).
+    await client.query("DELETE FROM community_invites WHERE created_by = $1", [accountId]);
     await client.query("UPDATE communities SET created_by = $2 WHERE created_by = $1", [accountId, tombstone]);
     await client.query("DELETE FROM community_memberships WHERE account_id = $1", [accountId]);
     await client.query("DELETE FROM rider_profiles WHERE account_id = $1", [accountId]);

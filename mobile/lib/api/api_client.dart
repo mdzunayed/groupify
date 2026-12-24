@@ -219,6 +219,28 @@ class ApiClient {
     return _parse(() => data['description'] as String?);
   }
 
+  /// The community's live invite code, or null (Leader or Co-leader; ADR-079).
+  Future<Invite?> invite(String communityId) async {
+    final data = await _json('GET', '/v1/communities/$communityId/invite');
+    return _parse(() => data['invite'] == null ? null : Invite.fromJson(data['invite'] as Map<String, dynamic>));
+  }
+
+  /// A new invite code that works for seven days; the previous code stops working.
+  Future<Invite> createInvite(String communityId) async {
+    final data = await _json('POST', '/v1/communities/$communityId/invite');
+    return _parse(() => Invite.fromJson(data as Map<String, dynamic>));
+  }
+
+  /// Turns the invite code off; riders who joined with it stay.
+  Future<void> revokeInvite(String communityId) => _send('DELETE', '/v1/communities/$communityId/invite');
+
+  /// Joins the community whose code this is, as a Member. Case, spaces and dashes do not matter. An unknown, expired or
+  /// turned-off code fails with [ApiFailure.notFound]; too many wrong codes with [ApiFailure.rateLimited].
+  Future<({Community community, bool alreadyMember})> joinWithCode(String code) async {
+    final data = await _json('POST', '/v1/invites/join', body: {'code': code});
+    return _parse(() => (community: Community.fromJson(data as Map<String, dynamic>), alreadyMember: data['alreadyMember'] as bool));
+  }
+
   /// One page (up to 50) of a community's members, Leader first, then Co-leaders, then Members.
   Future<Page<Member>> members(String communityId, {String? after}) async {
     final data = await _json('GET', '/v1/communities/$communityId/members${_cursor(after)}');
@@ -267,10 +289,22 @@ class ApiClient {
       measuredRides: data['measuredRides'] as int? ?? 0, totalDistanceMeters: data['totalDistanceMeters'] as int? ?? 0));
   }
 
-  Future<({CommunityRole role, Ride ride})> ride(String communityId, String rideId) async {
+  Future<({CommunityRole role, Ride ride})> ride(String communityId, String rideId) async => parseRide(await rideJson(communityId, rideId));
+
+  /// The ride as the server sent it, checked with [parseRide]. Ride Details keeps a copy on the phone for when Groupify
+  /// cannot be reached (ADR-081).
+  Future<Map<String, dynamic>> rideJson(String communityId, String rideId) async {
     final data = await _json('GET', '/v1/communities/$communityId/rides/$rideId');
-    return _parse(() => (role: parseRole(data['role']), ride: Ride.fromJson(data['ride'] as Map<String, dynamic>)));
+    return _parse(() {
+      final json = data as Map<String, dynamic>;
+      parseRide(json);
+      return json;
+    });
   }
+
+  /// The caller's role and the ride from a [rideJson] answer.
+  static ({CommunityRole role, Ride ride}) parseRide(Map<String, dynamic> json) =>
+      (role: parseRole(json['role']), ride: Ride.fromJson(json['ride'] as Map<String, dynamic>));
 
   /// Creates a draft ride. `scheduledFor` null means an immediate ride. The key makes a retry return the same ride,
   /// so a retry must send the same title, type and time.
@@ -333,9 +367,16 @@ class ApiClient {
     });
   }
 
-  Future<RoutePlan> route(String communityId, String rideId) async {
+  Future<RoutePlan> route(String communityId, String rideId) async => RoutePlan.fromJson(await routeJson(communityId, rideId));
+
+  /// The route as the server sent it, checked with [RoutePlan.fromJson]; kept on the phone like [rideJson].
+  Future<Map<String, dynamic>> routeJson(String communityId, String rideId) async {
     final data = await _json('GET', '/v1/communities/$communityId/rides/$rideId/route');
-    return _parse(() => RoutePlan.fromJson(data as Map<String, dynamic>));
+    return _parse(() {
+      final json = data as Map<String, dynamic>;
+      RoutePlan.fromJson(json);
+      return json;
+    });
   }
 
   // ---- Live ride: location consent, samples, rider positions and chat ----

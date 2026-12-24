@@ -10,10 +10,10 @@ This is a snapshot of evidence in the repository and current development environ
 | P3 — Design system and app shell | **In progress, implemented slices in review:** approved vector/launch PNGs, light tokens/contrast, bundled Inter, reusable buttons/fields/notices, a real community summary on Home, protected navigation and text-profile UI. The supplied ride UI video informed image-first screens, staggered reduced-motion-aware entrances, card hierarchy and bottom navigation; see the [adaptation](../design/video-reference-adaptation.md). Physical-device accessibility/rendering remains unfinished. |
 | P4 — Backend foundation | **In progress:** health/readiness, PostGIS/Redis/MongoDB/migrations, safe correlated HTTP, OpenAPI0.19, module/process boundaries, pinned non-root container and default-off diagnostic WebSocket are in review. Current local validation has 74 backend checks and 162 real integration cases; actual-image readiness has been checked in both configured and unconfigured modes across recent increments. Redis fanout, production rate policy and deployment remain unfinished. |
 | P5 — Authentication and rider profiles | **In progress:** MongoDB development login/test OTP, revocable sessions, own text/photo profile, deactivation/recovery, opt-in deletion request, local MongoDB/PostGIS erasure and scheduled retention commands are implemented in the working branch. Clerk is removed from runtime. Deployment backups and restore suppression, partial erasure under scoped holds, production identity, Bangladesh legal review, supervised scheduling and physical Android proof remain. See [Phase 5 status](phase5-completion.md); no phase acceptance. |
-| P6 — Communities | **In progress:** atomic community creation, owner-approved active-rider creator eligibility, initial Leader and own-community discovery now have development HTTP/app flows. Invitations, other membership/role mutations, succession, full audit and shared-data deletion remain unfinished. No phase acceptance. |
+| P6 — Communities | **In progress:** atomic community creation, owner-approved active-rider creator eligibility, initial Leader, own-community discovery and owner-approved invite codes ([ADR-079](../01-architecture/architecture-decisions/ADR-079-community-invite-codes.md)) now have development HTTP/app flows. Other membership/role mutations, succession, full audit and shared-data deletion remain unfinished. No phase acceptance. |
 | P7 — Rides | **Implementation in review:** immediate/scheduled creation, destinations and ordered breakpoints, current-member read/join/leave, inherited roles, explicit start/end, durable lifecycle event feed and foreground app notices are implemented. Active-participant capability checks deny inactive/left/revoked contexts. Live identity, native device and owner acceptance remain unverified. See [ADR-028](../01-architecture/architecture-decisions/ADR-028-community-ride-workflows.md). |
-| P8 — Maps and route planning | **In progress:** MapLibre Android waypoint preview and map-point selection are being integrated with the P7 draft route. Road geometry, geocoding, licensed imagery, cache/offline access, provider costs and physical-device validation remain open. |
-| P9 — GPS and live location | **In progress:** explicit consent, guarded sample ingestion, manual 30-day purge, Android foreground sharing, encrypted pending retries, adaptive foreground watcher hints and current rider location view are in review. Background service/GPS, durable offline sync, licensed basemap, device proof and deployed purge scheduling remain undone. |
+| P8 — Maps and route planning | **In progress:** MapLibre Android waypoint preview and map-point selection are being integrated with the P7 draft route. The Flutter app now has Geoapify tiles, place search and road routes (ADR-067 to ADR-071) and offline routes: the last loaded ride and route, and tiles already shown for 30 days ([ADR-081](../01-architecture/architecture-decisions/ADR-081-offline-routes.md)). Downloading maps ahead of time, Geoapify's confirmation of tile keeping and physical-device validation remain open. |
+| P9 — GPS and live location | **In progress:** explicit consent, guarded sample ingestion, manual 30-day purge, Android foreground sharing, encrypted pending retries, adaptive foreground watcher hints, current rider location view and Android background/screen-off sharing in a location foreground service ([ADR-080](../01-architecture/architecture-decisions/ADR-080-android-background-location.md)) are in review. Background sharing on iOS, durable offline sync, licensed basemap, device proof and deployed purge scheduling remain undone. |
 | P10 — Walkie-talkie / PTT | **In progress:** an internal single-speaker control slot, fencing and owner-approved Leader/Co-leader interruption of a Member are in review. Development floor-control routes and the Flutter PTT screen (floor control only, no voice; [ADR-063](../01-architecture/architecture-decisions/ADR-063-ptt-floor-control-http.md)) are in review. Audio transport, media enforcement, peer priority, disconnect recovery and device evidence remain open. |
 | P11 — Group chat and notifications | **In progress:** current participants have development text, Leader announcement and explicit-recipient receipt APIs over an ordered ledger. The foreground rider view acknowledges client delivery, offers a deliberate read action and lets senders inspect aggregate counts. Android encrypted persist-before-send, multiple pending drafts and bounded foreground replay are in review; background sync, WebSocket/FCM, production identity and device evidence remain open. |
 | P12 — Emergency SOS | **In progress:** a scoped development activation receipt, active-participant emergency ledger, intended-recipient snapshot, optional consented sample reference and current Leader/Co-leader resolution route/control are in review. A joined Android rider can confirm SOS and persist a keyed request in an encrypted queue for automatic foreground retry. Current active participants can read unresolved status and an eligible last-known point or an explicit unavailable marker in the foreground rider view. Intended recipients can submit a foreground app acknowledgement; the triggerer can inspect aggregate app acknowledgments without a human-read or push-delivery claim. Current members who joined a completed ride can open its location-free SOS history. Background/recipient alert transport, device proof, history retention policy and full offline delivery remain open. |
@@ -28,6 +28,35 @@ See the newest dated entry for `task/p5-retention-policy-contract` and the
 [review branch index](review-branches.md). Entries below are
 historical commit snapshots; later recorded hosted results supersede their earlier
 pending CI statements. Implementations remain in review; acceptance belongs to the owner.
+
+## 2026-12-24 — Offline routes
+
+Ride Details and the live ride now work without signal for rides the rider has opened
+([ADR-081](../01-architecture/architecture-decisions/ADR-081-offline-routes.md)), as the owner chose: they keep the last ride
+and route they loaded in the account's encrypted store on the phone and show it, saying how old it is, when the server
+cannot be reached. Map tiles the phone has shown keep loading offline for 30 days (up to 300 MB); nothing is downloaded
+ahead of time. Geoapify's terms say nothing either way on keeping tiles, so confirming the 30 days with Geoapify is open.
+App tests (321) passed.
+
+## 2026-12-24 — Location sharing in the background on Android
+
+On Android, sharing a location now carries on with the screen off or Groupify in the background
+([ADR-080](../01-architecture/architecture-decisions/ADR-080-android-background-location.md)), as the owner approved under
+OD-23. The location watch runs in geolocator's location foreground service with an ongoing notification; there is no
+background location permission. Since Android does not let the service start again from the background, the watch is kept
+as it is there: battery saving only spaces the points sent until Groupify is on screen again, and an outage no longer
+cancels it. iOS and the web still stop. App tests (315) passed and a debug APK was built; the screen-off check on phones is
+still to do.
+
+## 2026-12-24 — Community invite codes
+
+Riders can now join each other's communities ([ADR-079](../01-architecture/architecture-decisions/ADR-079-community-invite-codes.md)).
+The owner chose invite codes with an instant join. Leaders and Co-leaders make, share, replace and turn off an
+eight-character code from Community Details; a rider enters it under Groups › Join with a code and joins as a Member. A new
+`community_invites` table keeps one live code per community for seven days, is cleared on erasure and refuses rollback
+while codes exist; 10 wrong codes in 15 minutes ask the account to wait. Backend unit and HTTP checks (101, with the two
+SIGTERM process checks failing on Windows only) and app tests (312) passed locally. The new database checks are written but
+were not run: Docker was not available on the development machine, so they run in CI.
 
 ## 2026-12-16 — Saved routes
 

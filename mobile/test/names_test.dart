@@ -102,6 +102,9 @@ Future<void> open(WidgetTester tester, ApiClient client, Widget screen) async {
 
 class StillSource implements PositionSource {
   @override
+  bool get background => false;
+
+  @override
   Future<PermissionResult> requestPermission() async => PermissionResult.granted;
 
   @override
